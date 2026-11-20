@@ -299,7 +299,7 @@ Section MemoryByteFacts.
           let ssz := store_size_dtyp dt in
           let asz := alloc_size_dtyp dt in
           let '(offset, acc) :=
-            accumulate_padding offset (if pad then Some a else None) acc in
+            accumulate_padding offset (if pad is Some _ then Some a else None) acc in
           '(coff, bs) <- ser dt f 0%N None acc ;;
           let '(offset'', bs') :=
             accumulate_padding_bytes (offset + coff)%N (asz - ssz) bs in
@@ -474,7 +474,7 @@ Section MemoryByteFacts.
       from 0 is [struct_fields_extent] on the nose. *)
   Definition sfe_step (pad : option N) : N -> dtyp -> N :=
     fun a t =>
-      (tapad (if pad then Some (preferred_alignment (dtyp_alignment t)) else None) a
+      (tapad (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) a
        + alloc_size_dtyp t)%N.
 
   Lemma struct_bytes_loop_nil : forall ser ta pad offset acc,
@@ -487,7 +487,7 @@ Section MemoryByteFacts.
       struct_bytes_loop ser ta pad (f::fs) (dt::dts) offset acc =
         let '(offset, acc) :=
           accumulate_padding offset
-            (if pad then Some (preferred_alignment (dtyp_alignment dt)) else None) acc in
+            (if pad is Some _ then Some (preferred_alignment (dtyp_alignment dt)) else None) acc in
         '(coff, bs) <- ser dt f 0%N None acc ;;
         let '(offset'', bs') :=
           accumulate_padding_bytes (offset + coff)%N
@@ -548,15 +548,15 @@ Section MemoryByteFacts.
       rewrite struct_bytes_loop_cons in Heq.
       (* leading alignment of the field *)
       destruct (accumulate_padding_spec offset
-                  (if pad then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
+                  (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
         as [P1 P2].
       destruct (accumulate_padding offset
-                  (if pad then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
+                  (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
         as [o1' a1]; cbn in P1, P2; subst o1'.
       pose proof (tapad_ge
-                    (if pad then Some (preferred_alignment (dtyp_alignment t)) else None)
+                    (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None)
                     offset) as G1.
-      remember (tapad (if pad then Some (preferred_alignment (dtyp_alignment t)) else None)
+      remember (tapad (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None)
                   offset) as o1 eqn:Ho1.
       (* the field itself, laid out from 0 *)
       cbn_ser Heq.
@@ -2280,7 +2280,7 @@ Section MemoryByteFacts.
       | [] => ret []
       | (dt::dts) =>
           let padding :=
-            if pad
+            if pad is Some _
             then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
             else 0%N
           in
@@ -2497,7 +2497,7 @@ Section MemoryByteFacts.
 
   Lemma read_struct_loop_cons : forall rd np pad offset dt dts dbs,
       read_struct_loop rd np pad offset (dt::dts) dbs
-      = (let padding := if pad
+      = (let padding := if pad is Some _
                         then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
                         else 0%N in
          let dbs' := drop padding dbs in
@@ -2559,7 +2559,7 @@ Section MemoryByteFacts.
       destruct HSer as [HSdt HSdts].
       rewrite struct_bytes_loop_cons, accumulate_padding_shape in Heq.
       cbv beta iota in Heq.
-      set (q := if pad then Some (preferred_alignment (dtyp_alignment dt)) else None)
+      set (q := if pad is Some _ then Some (preferred_alignment (dtyp_alignment dt)) else None)
         in Heq |- *.
       set (o1 := tapad q offset) in Heq |- *.
       set (p1 := List.repeat poison_memory_byte (N.to_nat (o1 - offset)))
@@ -2611,7 +2611,7 @@ Section MemoryByteFacts.
         rewrite Erev in Hpre |- *.
         rewrite <- !app_assoc in Hpre |- *.
         rewrite read_struct_loop_cons; cbv beta zeta.
-        assert (Epad : (if pad
+        assert (Epad : (if pad is Some _
                         then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
                         else 0%N) = (o1 - offset)%N).
         { subst o1 q; destruct pad; cbn [tapad]; unfold pad_to; lia. }

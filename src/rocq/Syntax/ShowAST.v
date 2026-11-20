@@ -1237,7 +1237,7 @@ tag ::= string constant
   Fixpoint remove_file_info (md : list (metadata T)) : list (metadata T) :=
     match md with
     | [] => []
-    | m::rest => if is_METADATA_File_info m then remove_file_info rest else
+    | m::rest => if is_METADATA_File_info m is Some _ then remove_file_info rest else
                  m::(remove_file_info rest)
     end.
   

@@ -301,7 +301,7 @@ Section MemoryByte.
             let ssz := store_size_dtyp dt in
             let asz := alloc_size_dtyp dt in
             let '(offset, acc) :=
-              accumulate_padding offset (if pad then Some a else None) acc in
+              accumulate_padding offset (if pad is Some _ then Some a else None) acc in
             (* The field is laid out relative to *its own* start, so the
                recursive call begins at 0 and the parent adds the field's
                extent.  Passing the absolute [offset] down would make a
@@ -866,7 +866,7 @@ Section MemoryByte.
             (* mirror of the writer: skip the field's leading padding, read its
                store-size bytes, then advance by its alloc size *)
             let padding :=
-              if pad
+              if pad is Some _
               then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
               else 0%N
             in

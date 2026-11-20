@@ -2241,7 +2241,7 @@ Section SerUnfold.
           let ssz := store_size_dtyp dt in
           let asz := alloc_size_dtyp dt in
           let '(offset, acc) :=
-            accumulate_padding offset (if pad then Some a else None) acc in
+            accumulate_padding offset (if pad is Some _ then Some a else None) acc in
           (* the field is laid out from its own start; the parent adds its
              extent (see [MemoryBytes.acc_dvalue_to_memory_bytes_h]) *)
           '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
@@ -2323,7 +2323,7 @@ Section SerUnfold.
       accumulate_struct_bytes tail_align pad (f::fs) (dt::dts) offset acc =
         let a := preferred_alignment (dtyp_alignment dt) in
         let '(offset, acc) :=
-          accumulate_padding offset (if pad then Some a else None) acc in
+          accumulate_padding offset (if pad is Some _ then Some a else None) acc in
         '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
         let '(offset'', bs') :=
           accumulate_padding_bytes (offset + coff)%N
