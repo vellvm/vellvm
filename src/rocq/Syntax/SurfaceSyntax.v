@@ -1397,6 +1397,7 @@ Section SurfaceSyntaxTest.
  Variable P: mcfg typ -> Prop.
  Variable Q: cfg typ -> Prop.
  Goal P add_twice.
+ Proof.
    unfold add_twice.
    unfold mcfg_of_tle.
    unfold modul_of_toplevel_entities.
@@ -1499,6 +1500,7 @@ Section SurfaceSyntaxTest.
         |}].
 
  Goal P test_branch.
+ Proof.
    unfold test_branch.
    (* Inspect interactively — surface-syntax printers exercised here:
         - compact [modul], [func], [cfg]

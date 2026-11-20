@@ -700,6 +700,7 @@ Section Denotation.
   Fixpoint select_switch
            (value : dvalue) (default_dest : block_id)
            (switches : list (dvalue * block_id)) : EOU block_id.
+  Proof.
     refine
       (match switches with
        | [] => ret default_dest

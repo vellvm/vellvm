@@ -5,6 +5,7 @@ From Vellvm Require Import
   Implementations.Sizeof.
 
 Instance ParamsV {IP : IPtr} {IPT : @IPtrTheory IP}: Params.
+Proof.
 econstructor; try typeclasses eauto.
 exact PITheoryV.
 Defined.

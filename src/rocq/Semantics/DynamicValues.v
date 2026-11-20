@@ -67,6 +67,7 @@ Definition inttyp (x:N) : Type :=
 #[refine]#[local] Instance Decidable_eq_N : forall (x y : N), Decidable (eq x y) := {
     Decidable_witness := N.eqb x y
   }.
+Proof.
 apply N.eqb_eq.
 Qed.
 
@@ -391,6 +392,7 @@ Section DValue.
     Defined.
 
     Lemma dvalue_bv_eq_dec : forall {sz} (bv1 bv2 : dvalue_bv sz), {bv1 = bv2} + {bv1 <> bv2}.
+    Proof.
       intros *.
       destruct bv1; destruct bv2; try solve [right; intros H; inversion H].
       - destruct (eq_dec_ptr p p0); subst; auto.
@@ -502,31 +504,37 @@ Section DValue.
       end.
     
     Lemma ibinop_eq_dec : forall (op1 op2:ibinop), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fbinop_eq_dec : forall (op1 op2:fbinop), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma icmp_eq_dec : forall (op1 op2:icmp), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fcmp_eq_dec : forall (op1 op2:fcmp), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fast_math_eq_dec : forall (op1 op2:fast_math), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma conversion_type_eq_dec : forall (op1 op2:conversion_type), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
@@ -803,6 +811,7 @@ Section DValue.
      Here the values must be integers. Helper defined
      in order to prevent eval_iop from being recursive. *)
   Definition eval_iop_integer_base (iop : ibinop) (v1 v2 : dvalue_base) : EOU dvalue_base.
+  Proof.
     refine
       (match v1, v2 with
        | @DVALUE_I sz1 i1, @DVALUE_I sz2 i2 =>

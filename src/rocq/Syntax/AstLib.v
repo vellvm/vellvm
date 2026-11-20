@@ -149,6 +149,7 @@ Module RawIDOrd <: UsualOrderedType.
     end Logic.eq_refl.
 
   Definition eq_dec : forall (x y : t), {x = y} + {x <> y}.
+  Proof.
     decide equality.
     - apply string_dec.
     - apply rel_dec_p.
@@ -228,6 +229,7 @@ Hypothesis IH_Vector     : forall sz t, P t -> P(TYPE_Vector sz t).
 Hypothesis IH_Identified : forall id, P(TYPE_Identified id).
 
 Lemma typ_ind : forall (t:typ), P t.
+Proof.
   fix IH 1.
   destruct t.
   - apply IH_I.
@@ -288,6 +290,7 @@ Hypothesis IH_Vector     : forall sz t, P t -> P(TYPE_Vector sz t).
 Hypothesis IH_Identified : forall id, P(TYPE_Identified id).
 
 Lemma typ_rect' : forall (t:typ), P t.
+Proof.
   fix IH 1.
   destruct t.
   - apply IH_I.
@@ -544,6 +547,7 @@ F0).
 Qed.
 
 Lemma exp_metadata_mut_ind : (forall (e:exp T), P e) /\ (forall (m:metadata T), Q m).
+Proof.
   split.
   - apply exp_ind_full; auto.
   - apply metadata_ind; auto.

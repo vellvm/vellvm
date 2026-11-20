@@ -100,6 +100,7 @@ Section DtypInd.
   Hypothesis IH_Struct : forall (p:bool) (fields: list dtyp), (forall u, In u fields -> P u) -> P (DTYPE_Struct p fields).
   Hypothesis IH_Array  : forall (v:bool) sz (t: dtyp), (P t) -> P (DTYPE_Array v sz t).  
   Lemma dtyp_ind : forall (dt:dtyp), P dt.
+  Proof.
     fix IH 1.
     remember P as P0 in IH.
     destruct dt; auto; subst.
@@ -118,6 +119,7 @@ Section DtypRec.
   Hypothesis IH_Struct : forall (p:bool) (fields: list dtyp), (forall u, In u fields -> P u) -> P (DTYPE_Struct p fields).
   Hypothesis IH_Array  : forall (v:bool) sz (t: dtyp), (P t) -> P (DTYPE_Array v sz t).  
   Lemma dtyp_rec : forall (dt:dtyp), P dt.
+  Proof.
     fix IH 1.
     remember P as P0 in IH.
     destruct dt; auto; subst.
@@ -246,6 +248,7 @@ Qed.
 #[refine]#[local] Instance Decidable_eq_N : forall (x y : N), Decidable (eq x y) := {
     Decidable_witness := N.eqb x y
   }.
+Proof.
 apply N.eqb_eq.
 Qed.
 
