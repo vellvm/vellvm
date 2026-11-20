@@ -17,6 +17,11 @@ Open Scope Z.
    scope because Rocq re-runs the prefix check at every
    [Import VIR_Notations] site, where local suppressions don't reach. *)
 Set Warnings "-notation-incompatible-prefix".
+(* Every notation in this file is [only printing]. The warnings below give
+   advice on levels that matters for parsing; here the levels only encode
+   printing precedence (where parentheses appear), so we keep them as
+   designed and silence the advice. *)
+Set Warnings "-closed-notation-not-level-0,-postfix-notation-not-level-1,-level-0-notation-not-closed".
 (* end hide *)
 
 (** * Surface syntax for VIR
