@@ -11,8 +11,8 @@ Check out the [Vellvm home page](https://vellvm.github.io/vellvm/) for more info
 # Installing / Compiling Vellvm
 
 ## Assumes:
-  - OCaml 4.14.1 (typically installed via `opam`, see below)
-  - Rocq 9.1.1
+  - OCaml 4.14.0+ (typically installed via `opam`, see below; currently developed with 5.4.0)
+  - Rocq 9.3.0
   - opam  2.0.0+
   - Clang 14.0.1+ (available for Mac OSX in XCode 4.2+, or installed via, e.g. `sudo apt-get install clang`)
   - `gnu-sed`
@@ -38,7 +38,7 @@ If this is the first time you are using opam you need to initialize it:
 Then:
 
 1. Create a vellvm development *opam switch* with:
-   `opam switch create vellvm ocaml-base-compiler.4.14.1`.
+   `opam switch create vellvm ocaml-base-compiler.5.4.0`.
 
 2. Make sure the switch is activated (see the instructions in the output of the previous command), e.g.:
    `eval $(opam env --switch=vellvm)` (omit the dollar sign if using fish shell)
@@ -47,9 +47,15 @@ Then:
    `opam repo add rocq-released https://rocq-prover.org/opam/released`.
 
 4. Install Rocq:
-   `opam pin add rocq-core 9.1.1`
+   `opam pin add rocq-core 9.3.0`
 
-5. Install opam dependencies (run in the root directory of the project):
+5. Pin the Interaction Trees library. Vellvm depends on the `rocq-itree`
+   package, the version of Interaction Trees built on `rocq-coinduction`
+   (rather than `coq-paco`). It has not been released yet, so pin it to a
+   checkout of its development branch:
+   `opam pin add rocq-itree <path or git URL of the InteractionTrees checkout>`
+
+6. Install opam dependencies (run in the root directory of the project):
    `opam install -y --verbose --deps-only .`
 
 Note: the dependency constraints in the opam file should be sufficient
