@@ -15,8 +15,8 @@ Module SemNotations.
   Notation "⟦ i '⟧i'"          := (denote_instr i).
   Notation "⟦ c '⟧c'"          := (denote_code c).
   Notation "⟦ t '⟧t'"          := (denote_terminator t).
-  Notation "⟦ phi '⟧Φ' from"   := (denote_phi from phi) (at level 0, from at next level).
-  Notation "⟦ phis '⟧Φs' from" := (denote_phis from phis) (at level 0, from at next level).
+  Notation "⟦ phi '⟧Φ' from"   := (denote_phi from phi) (at level 0, from at level 0).
+  Notation "⟦ phis '⟧Φs' from" := (denote_phis from phis) (at level 0, from at level 0).
   Notation "⟦ bk '⟧b'"         := (denote_block bk).
   Notation "⟦ bks '⟧bs'"       := (denote_ocfg bks).
   Notation "⟦ f '⟧cfg'"        := (denote_cfg f).
