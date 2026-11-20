@@ -137,6 +137,9 @@ Proof.
   reflexivity.
 Qed.
 
+Create HintDb bit_ints.
+Create Rewrite HintDb bit_ints.
+
 Section MakeInt.
 
 Context {wordsize: positive}.

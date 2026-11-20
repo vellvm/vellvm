@@ -121,6 +121,7 @@ Lemma Plt_ne:
 Proof.
   unfold Plt; intros. red; intro. subst y. eelim Pos.lt_irrefl; eauto.
 Qed.
+Create HintDb coqlib.
 Global Hint Resolve Plt_ne: coqlib.
 
 Lemma Plt_trans:

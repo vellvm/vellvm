@@ -76,6 +76,8 @@ Definition ll_float  := Floats.float32.
 Definition ll_double := Floats.float.
 
 (* Sizeof is needed for for ConcatBytes case *)
+Create HintDb dvalue.
+
 Section DValue.
   Context {Pa : Params}.
 
@@ -1730,6 +1732,8 @@ End DValue.
 
 Arguments DVALUE_I {Pa} sz.
 #[global] Hint Constructors dvalue_has_dtyp : dvalue.
+Create HintDb DVALUE_HAS_DTYP.
+Create Rewrite HintDb DVALUE_HAS_DTYP.
 #[global] Hint Resolve forall_repeat_true : DVALUE_HAS_DTYP.
 #[global] Hint Constructors dvalue_has_dtyp : DVALUE_HAS_DTYP.
 #[global] Hint Rewrite Nnat.Nat2N.id : DVALUE_HAS_DTYP.

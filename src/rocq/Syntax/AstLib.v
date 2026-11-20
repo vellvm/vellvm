@@ -67,6 +67,7 @@ Module RawIDOrd <: UsualOrderedType.
         Z.compare n1 n2
     end.
 
+  Create HintDb CMP.
   #[local]
     Hint Resolve
     Zcompare_antisym

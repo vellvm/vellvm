@@ -38,6 +38,7 @@ Section withParams.
 
   Import SemNotations.
 
+  #[local] Create Rewrite HintDb rwexp.
   #[local] Hint Rewrite @bind_ret_l : rwexp.
   #[local] Hint Rewrite @bind_bind : rwexp.
   #[local] Hint Rewrite @translate_ret : rwexp.
