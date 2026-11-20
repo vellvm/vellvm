@@ -928,7 +928,7 @@ Section Denotation.
          match observe u with
          | RetF a  => Ret (inr (inr a))
          | TauF u' => Ret (inl u')
-         | VisF X e k =>
+         | @VisF _ _ _ X e k =>
              match exc_of_event e with
              | Some x => Ret (inr (inl x))
              | None   => Vis e (fun y => Ret (inl (k y)))

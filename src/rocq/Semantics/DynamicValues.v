@@ -6,7 +6,7 @@ From Stdlib Require Import
   Numbers.HexadecimalString
   Lists.List. 
 
-Import BinInt.
+From Stdlib Require Import ZArith.BinInt.
 
 From Flocq.IEEE754 Require Import
   Bits
@@ -272,20 +272,20 @@ Section DValue.
 
   Definition dvalue_base_canonical (v : dvalue_base) : bool :=
     match v with
-    | DVALUE_B _ bv => dvalue_bv_canonical bv
+    | @DVALUE_B _ bv => dvalue_bv_canonical bv
     | _ => true
     end.
 
   Definition dvalue_base_has_dtyp_base (v:dvalue_base) (dt:dtyp_base) : bool :=
     match v, dt with
     | DVALUE_Pointer a, DTYPE_Pointer => true
-    | DVALUE_I sz _, DTYPE_I sz' => Pos.eqb sz sz'
+    | @DVALUE_I sz _, DTYPE_I sz' => Pos.eqb sz sz'
     | DVALUE_Iptr _, DTYPE_Iptr => true
     | DVALUE_Double _, DTYPE_FP FP_double => true
     | DVALUE_Float _, DTYPE_FP FP_float => true
     | DVALUE_Poison, _ => true  (* poison has any type! (maybe non-void?) *)
     | DVALUE_None, DTYPE_Void => true (* maybe DVALUE_None has no type? *)
-    | DVALUE_B sz _, DTYPE_B sz' => Pos.eqb sz sz'
+    | @DVALUE_B sz _, DTYPE_B sz' => Pos.eqb sz sz'
     | _, _ => false
     end.
   
@@ -333,13 +333,13 @@ Section DValue.
   Definition show_dvalue_base (dv : dvalue_base) : string :=
     match dv with
     | DVALUE_Pointer a => "addr " ++ show_ptr a
-    | DVALUE_I sz x => "i" ++ show (Zpos sz) ++ " " ++ show (unsigned x)
+    | @DVALUE_I sz x => "i" ++ show (Zpos sz) ++ " " ++ show (unsigned x)
     | DVALUE_Iptr x => "intptr " ++ show (to_Z x)
     | DVALUE_Double x => "double " ++ show x
     | DVALUE_Float x => "float " ++ show x
     | DVALUE_Poison => "poison"
     | DVALUE_None => "none"
-    | DVALUE_B sz x => "b" ++ show (Zpos sz) ++ " " ++ show x
+    | @DVALUE_B sz x => "b" ++ show (Zpos sz) ++ " " ++ show x
     end.      
 
   #[global] Instance showDvalueBase : Show dvalue_base
@@ -490,7 +490,7 @@ Section DValue.
       match v with
       | DVALUE_Poison => false
       (* a byte value with some poison bits *)
-      | DVALUE_B _ (BYTE_Mixed bits) => negb (existsb is_poison_bit bits)
+      | @DVALUE_B _ (BYTE_Mixed bits) => negb (existsb is_poison_bit bits)
       | _ => true
       end.
 
@@ -547,31 +547,31 @@ Section DValue.
   (*
   Definition is_DVALUE_I1 (d:dvalue) : bool :=
     match d with
-    | DVALUE_I 1 _ => true
+    | @DVALUE_I 1 _ => true
     | _ => false
     end.
 
   Definition is_DVALUE_I8 (d:dvalue) : bool :=
     match d with
-    | DVALUE_I 8 _ => true
+    | @DVALUE_I 8 _ => true
     | _ => false
     end.
 
   Definition is_DVALUE_I16 (d:dvalue) : bool :=
     match d with
-    | DVALUE_I 16 _ => true
+    | @DVALUE_I 16 _ => true
     | _ => false
     end.
 
   Definition is_DVALUE_I32 (d:dvalue) : bool :=
     match d with
-    | DVALUE_I 32 _ => true
+    | @DVALUE_I 32 _ => true
     | _ => false
     end.
 
   Definition is_DVALUE_I64 (d:dvalue) : bool :=
     match d with
-    | DVALUE_I 64 _ => true
+    | @DVALUE_I 64 _ => true
     | _ => false
     end.
 
@@ -579,7 +579,7 @@ Section DValue.
 
   Definition is_DVALUE_IX (d:dvalue_base) : bool :=
     match d with
-    | DVALUE_I _ _ => true
+    | @DVALUE_I _ _ => true
     | _ => false
     end.
   
@@ -597,7 +597,7 @@ Section DValue.
 
   Definition dvalue_base_int_unsigned (dv : dvalue_base) : Z
     := match dv with
-       | DVALUE_I sz x => unsigned x
+       | @DVALUE_I sz x => unsigned x
        | DVALUE_Iptr x => to_unsigned x
        | _ => 0
        end.
@@ -805,7 +805,7 @@ Section DValue.
   Definition eval_iop_integer_base (iop : ibinop) (v1 v2 : dvalue_base) : EOU dvalue_base.
     refine
       (match v1, v2 with
-       | DVALUE_I sz1 i1, DVALUE_I sz2 i2 =>
+       | @DVALUE_I sz1 i1, @DVALUE_I sz2 i2 =>
            _
        | DVALUE_Iptr i1, DVALUE_Iptr i2 =>
            eval_int_op iop i1 i2
@@ -821,7 +821,7 @@ Section DValue.
            if iop_is_div iop
            then
              y <- match v2 with
-                 | DVALUE_I sz2 i2 => ret (@Integers.signed sz2 i2)
+                 | @DVALUE_I sz2 i2 => ret (@Integers.signed sz2 i2)
                  | DVALUE_Iptr i2 => ret (to_Z i2)
                  | _ => raise_error "ill_typed-iop: division"
                  end;;
@@ -1427,7 +1427,7 @@ Section DValue.
      (Contrast getelementptr, whose indices are signed: [Gep.gep_index].) *)
   Definition vector_index (dv : dvalue) : option Z :=
     match dv with
-    | DVALUE_Base (DVALUE_I _ i) => Some (unsigned i)
+    | DVALUE_Base (@DVALUE_I _ i) => Some (unsigned i)
     | _ => None
     end.
   

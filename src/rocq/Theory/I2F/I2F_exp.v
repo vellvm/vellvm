@@ -26,7 +26,6 @@ From Vellvm Require Import
   Theory.MemoryBytesFacts
   Theory.I2F.Refinement.
 
-From Paco Require Import paco.
 
 Ltac rstep :=
   first [apply ruttc_trigger; eauto 10; try easy |

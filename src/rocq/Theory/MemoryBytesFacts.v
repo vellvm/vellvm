@@ -797,7 +797,7 @@ Section MemoryByteFacts.
     | DVALUE_Double d => fun idx => BYTE_I (repr (extract_byte_Z (unsigned (Float.to_bits d)) idx))
     | DVALUE_Poison => fun idx => poison_memory_byte
     | DVALUE_None => fun idx => poison_memory_byte
-    | DVALUE_B sz bits => memory_byte_of_dvalue_bv bits
+    | @DVALUE_B _ sz bits => memory_byte_of_dvalue_bv bits
     end.
 
   Lemma acc_base_unfold : forall dtb dv offset acc,

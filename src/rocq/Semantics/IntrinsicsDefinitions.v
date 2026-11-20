@@ -618,7 +618,7 @@ Section Intrinsics.
     | [] => Some []
     | v :: vs =>
         match dvalue_to_ival v, dvalues_to_ivals vs with
-        | Some i, Some is => Some (i :: is)
+        | Some i, Some ivs => Some (i :: ivs)
         | _, _ => None
         end
     end.

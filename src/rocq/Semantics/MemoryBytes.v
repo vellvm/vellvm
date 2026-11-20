@@ -194,7 +194,7 @@ Section MemoryByte.
       | DVALUE_Poison => fun idx => poison_memory_byte
       | DVALUE_None => fun idx => poison_memory_byte
                         (* was: raise_error "dvalue_extract_byte on DVALUE_None" *)
-      | DVALUE_B sz bits => memory_byte_of_dvalue_bv bits
+      | @DVALUE_B _ sz bits => memory_byte_of_dvalue_bv bits
       end in
     (byte_size + offset, N.rev_loop_acc byte_gen byte_size 0 acc).
 
@@ -242,7 +242,7 @@ Section MemoryByte.
     match dv with
     | DVALUE_Base (DVALUE_I _ x) =>
         ret (memory_bits_from (fun i => Bit_bit (repr (extract_bit_vint x i))) (Npos m) 0)
-    | DVALUE_Base (DVALUE_B _ bv) => ret (dvalue_bv_to_memory_bits bv)
+    | DVALUE_Base (@DVALUE_B _ _ bv) => ret (dvalue_bv_to_memory_bits bv)
     | DVALUE_Base DVALUE_Poison => ret (repeat Bit_psn (Pos.to_nat m))
     | _ => raise_error ("packed vector: element is not an integer or byte value: " ++ show dv)
     end.
