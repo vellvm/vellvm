@@ -165,7 +165,7 @@ Section Refinement.
   Qed.
   
   (* Exceptions are dvalues, and calls/intrinsics answer in [exc + dvalue] *)
-  Notation I2F_exc_dvalue := (sum_rel I2F_dvalue I2F_dvalue).
+  Abbreviation I2F_exc_dvalue := (sum_rel I2F_dvalue I2F_dvalue).
 
   (** Relating pure computations in the [EOU] monad, mirroring the cut
       structure of [ruttc] (see [I2F_refine_lift]): lockstep on returns

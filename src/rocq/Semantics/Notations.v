@@ -4,7 +4,7 @@ From Vellvm Require Import
   
 Module SemNotations.
 
-  Notation ℑs  := interp_mcfg.
+  Abbreviation ℑs  := interp_mcfg.
 
   Notation "⟦ e 'at?' t '⟧e'"  := (denote_exp t e).
   Notation "⟦ e 'at' t '⟧e'"   := (denote_exp (Some t) e).

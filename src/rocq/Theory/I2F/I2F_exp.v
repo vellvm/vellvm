@@ -73,10 +73,10 @@ Section FreezeUnfold.
   Variable E : Type -> Type.
   Variables (HD : @DrawE Pa -< E) (HF : FailureE -< E) (HO : OOME -< E) (HU : UBE -< E).
 
-  Local Notation FRZ := (@freeze Pa E HD HF HO HU).
-  Local Notation FRZB := (@freeze_base Pa E HD HF HO HU).
-  Local Notation RAISE := (@raise E _ HF).
-  Local Notation MISMATCH := "freeze_fields: mismatched field types and values".
+  Local Abbreviation FRZ := (@freeze Pa E HD HF HO HU).
+  Local Abbreviation FRZB := (@freeze_base Pa E HD HF HO HU).
+  Local Abbreviation RAISE := (@raise E _ HF).
+  Local Abbreviation MISMATCH := "freeze_fields: mismatched field types and values".
 
   (** The [DVALUE_Struct] loop: walks the values and the field types in
       lockstep, accumulating in reverse. *)
@@ -2407,7 +2407,7 @@ Proof.
   - (* B *) now apply I2F_memory_byte_of_dvalue_bv.
 Qed.
 
-Local Notation SER :=
+Local Abbreviation SER :=
   (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
      forall dt offset pad_to acc acc',
        Forall2 I2F_memory_byte acc acc' ->

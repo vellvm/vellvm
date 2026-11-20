@@ -38,9 +38,9 @@ Section Extra_ops.
 Variable prec emax : Z.
 Context (prec_gt_0_ : Prec_gt_0 prec).
 Context (prec_lt_emax_ : Prec_lt_emax prec emax).
-Notation emin := (emin prec emax).
-Notation fexp := (fexp prec emax).
-Notation binary_float := (binary_float prec emax).
+Abbreviation emin := (emin prec emax).
+Abbreviation fexp := (fexp prec emax).
+Abbreviation binary_float := (binary_float prec emax).
 
 (** Remarks on [is_finite] *)
 

@@ -71,9 +71,9 @@ Definition option_ub {X : Type} (s : string) (x : option X) :=
      currently we want it to result into a Poison dvalue if any byte resulted in poison.
      We are likely to follow a finer grained approach soon.
  *)
-Notation MaybePoison := option.
-Notation Pois := None.
-Notation NoPois := Some.
+Abbreviation MaybePoison := option.
+Abbreviation Pois := None.
+Abbreviation NoPois := Some.
 Definition EOUP Z := EOU (option Z).
 
 #[global] Instance EOUP_Monad : Monad EOUP :=

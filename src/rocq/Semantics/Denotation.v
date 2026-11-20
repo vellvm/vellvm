@@ -93,7 +93,7 @@ Definition fast_mode_object : fast_mode :=
 
 Section Denotation.
   Context {Pa : Params}.
-  #[local] Notation lift := EOU_to_itree.
+  #[local] Abbreviation lift := EOU_to_itree.
 
   (** ** Ident lookups
       Look-ups depend on the nature of the [ident], that may be local or global.

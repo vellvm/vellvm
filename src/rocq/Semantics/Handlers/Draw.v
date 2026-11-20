@@ -27,8 +27,8 @@ Section PARAMS.
     fun T '(Draw τ) => EOU_to_itree (default_dvalue_of_dtyp τ).
   
   Variable (E G: Type -> Type).
-  Notation Effin := (E +' DrawE +' G).
-  Notation Effout := (E +' G).
+  Abbreviation Effin := (E +' DrawE +' G).
+  Abbreviation Effout := (E +' G).
   Context `{FailureE -< G} `{OOME -< G} `{UBE -< G}.
   
   Definition E_trigger : forall R, E R -> itree Effout R :=

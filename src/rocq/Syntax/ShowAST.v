@@ -49,7 +49,7 @@ Fixpoint concat_str_sep (sep:string) (l : list string) : string :=
 
 (*  ------------------------------------------------------------------------- *)
 
-Notation sd := string_to_DString.
+Abbreviation sd := string_to_DString.
 
 #[global] Instance Show_Pos : Show positive.
 split.

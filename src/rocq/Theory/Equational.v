@@ -292,7 +292,7 @@ Section withParams.
            apply raiseOOM_has_all_posts ||
            apply raiseUB_has_all_posts ||
            apply raiseLLVM_has_all_posts).
-    #[local] Notation TT1 := (fun _ => True).
+    #[local] Abbreviation TT1 := (fun _ => True).
     #[local] Infix "⊕"  := (sum_pred) (at level 10). 
     #[local] Infix "⊗"  := (prod_pred) (at level 10). 
     
