@@ -112,6 +112,7 @@ Section DtypInd.
     - eapply IH_Array. auto.
   Qed.
 End DtypInd.
+Register Scheme dtyp_ind as ind_dep for dtyp.
 
 Section DtypRec.
   Variable P : dtyp -> Set.
@@ -135,6 +136,7 @@ Section DtypRec.
     - apply IH_Array. auto.
   Qed.
 End DtypRec.
+Register Scheme dtyp_rec as rec_dep for dtyp.
 
 Definition dtyp_base_eqb (dt1 dt2 : dtyp_base) : bool :=
   match @dtyp_base_eq_dec dt1 dt2 with

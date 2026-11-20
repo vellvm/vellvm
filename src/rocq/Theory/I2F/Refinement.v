@@ -471,6 +471,7 @@ Section Refinement.
     I2F_refine_MCFG I2F_dvalue.
 
 End Refinement.
+Register Scheme I2F_dvalue_ind as ind_nodep for I2F_dvalue.
 
 Hint Constructors I2F_memory_bit : core.
 Hint Constructors I2F_dvalue_base : core.

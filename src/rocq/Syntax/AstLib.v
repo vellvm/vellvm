@@ -267,6 +267,7 @@ Proof.
 Qed.
 
 End TypInd.
+Register Scheme typ_ind as ind_dep for typ.
 
 Section TypRect.
 
@@ -608,6 +609,7 @@ Section ExpInd.
   Qed.
   
 End ExpInd.
+Register Scheme exp_ind as ind_dep for exp.
 
 (* Utility function to determine whether a typ is void or is a function type returning void.
    This is needed in the parser to determine whether a function call instruction should
