@@ -85,7 +85,7 @@ Proof.
     assert (idx = 0%N) by lia; subst.
     rewrite E8 in Hm; cbn in Hm.
     rewrite Hm, Z.mod_same by lia.
-    rewrite Zmod_0_r; reflexivity.
+    rewrite Z.mod_0_r; reflexivity.
   - (* wider: [repr 256] is 256 and the outer [mod] is the identity *)
     assert (H256 : (256 < 2 ^ Z.pos sz)%Z).
     { apply Z.lt_le_trans with (2 ^ 9)%Z; [cbn; lia |].
@@ -138,7 +138,7 @@ Proof.
       - apply Z.mod_mul; apply Z.pow_nonzero; lia.
       - rewrite <- Z.pow_add_r by lia.
         replace (8 - Z.pos sz + Z.pos sz)%Z with 8%Z by lia; reflexivity. }
-    rewrite H0, Zmod_0_r.
+    rewrite H0, Z.mod_0_r.
     apply Z.mod_small; split; [lia |].
     apply Z.le_lt_trans with (Integers.unsigned x); [| lia].
     apply Z.div_le_upper_bound; [lia | nia].
@@ -1297,8 +1297,7 @@ Section MemoryByteFacts.
       replace (@Integers.modulus 8) with 256%Z by reflexivity.
       rewrite Z.mod_mod by lia.
       (* [2 ^ (sz mod 8)] divides 256 *)
-      symmetry; apply Znumtheory.Zmod_div_mod;
-        [apply Z.pow_pos_nonneg; lia | lia |].
+      apply Z.mod_mod_divide.
       exists (2 ^ (8 - Z.of_N (Npos sz mod 8)))%Z.
       rewrite <- Z.pow_add_r by lia.
       replace (8 - Z.of_N (Npos sz mod 8) + Z.of_N (Npos sz mod 8))%Z with 8%Z by lia.
@@ -3011,7 +3010,7 @@ Section MemoryByteFacts.
     - subst sz; assert (i = 0%N) by lia; subst i.
       replace (2 ^ Z.pos 1)%Z with 2%Z in * by reflexivity.
       replace (2 ^ Z.of_N 0)%Z with 1%Z by reflexivity.
-      rewrite Z.div_1_r, Z.mod_same, Zmod_0_r by lia.
+      rewrite Z.div_1_r, Z.mod_same, Z.mod_0_r by lia.
       rewrite !Z.mod_small by lia; reflexivity.
     - assert (H2 : (2 < 2 ^ Z.pos sz)%Z).
       { apply Z.lt_le_trans with (2 ^ 2)%Z; [cbn; lia |].
