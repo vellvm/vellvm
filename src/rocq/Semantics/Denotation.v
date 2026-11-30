@@ -171,7 +171,7 @@ Section Denotation.
                      ret (DVALUE_Base v)
     (* LangRef: byte constants are "strictly equivalent to integer
        constants", so [bN k] carries the bits of [iN k]. *)
-    | DTYPE_B sz   => ret (DVALUE_Base (@DVALUE_B _ sz (BYTE_I (repr (denote_int_syntax x)))))
+    | DTYPE_B sz   => ret (DVALUE_Base (DVALUE_B sz (BYTE_I (repr (denote_int_syntax x)))))
     | typ          => raise_error ("bad type for constant int: " ++ show typ)
     end.
 

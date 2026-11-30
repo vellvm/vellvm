@@ -797,7 +797,7 @@ Section MemoryByteFacts.
     | DVALUE_Double d => fun idx => BYTE_I (repr (extract_byte_Z (unsigned (Float.to_bits d)) idx))
     | DVALUE_Poison => fun idx => poison_memory_byte
     | DVALUE_None => fun idx => poison_memory_byte
-    | @DVALUE_B _ sz bits => memory_byte_of_dvalue_bv bits
+    | DVALUE_B sz bits => memory_byte_of_dvalue_bv bits
     end.
 
   Lemma acc_base_unfold : forall dtb dv offset acc,
@@ -3259,7 +3259,7 @@ Section MemoryByteFacts.
     - (* a byte value *)
       apply Pos.eqb_eq in Hty; subst.
       match type of Hcan with
-      | context [DVALUE_B ?bv] => destruct bv as [p idx | y | bs]
+      | context [DVALUE_B _ ?bv] => destruct bv as [p idx | y | bs]
       end; cbn in Hcan.
       + exfalso; apply N.eqb_eq in Hcan; contradiction.
       + assert (Hb : bits = List.map (@Bit_bit Pa) (int_elt_bits y)).

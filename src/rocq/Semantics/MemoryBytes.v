@@ -194,7 +194,7 @@ Section MemoryByte.
       | DVALUE_Poison => fun idx => poison_memory_byte
       | DVALUE_None => fun idx => poison_memory_byte
                         (* was: raise_error "dvalue_extract_byte on DVALUE_None" *)
-      | @DVALUE_B _ sz bits => memory_byte_of_dvalue_bv bits
+      | DVALUE_B sz bits => memory_byte_of_dvalue_bv bits
       end in
     (byte_size + offset, N.rev_loop_acc byte_gen byte_size 0 acc).
 
@@ -242,7 +242,7 @@ Section MemoryByte.
     match dv with
     | DVALUE_Base (DVALUE_I _ x) =>
         ret (memory_bits_from (fun i => Bit_bit (repr (extract_bit_vint x i))) (Npos m) 0)
-    | DVALUE_Base (@DVALUE_B _ _ bv) => ret (dvalue_bv_to_memory_bits bv)
+    | DVALUE_Base (DVALUE_B _ bv) => ret (dvalue_bv_to_memory_bits bv)
     | DVALUE_Base DVALUE_Poison => ret (repeat Bit_psn (Pos.to_nat m))
     | _ => raise_error ("packed vector: element is not an integer or byte value: " ++ show dv)
     end.
@@ -761,7 +761,7 @@ Section MemoryByte.
            of a last, partial byte), so the value's own bits can still all be
            poison. *)
         if dvalue_bv_all_poison dv then ret DVALUE_Poison
-        else ret (@DVALUE_B _ sz dv)
+        else ret (DVALUE_B sz dv)
     end.
 
   
@@ -832,8 +832,8 @@ Section MemoryByte.
     | DTYPE_B _ =>
         if forallb is_poison_bit bits then DVALUE_Base DVALUE_Poison
         else if forallb is_int_bit bits
-             then DVALUE_Base (@DVALUE_B _ m (BYTE_I (repr (int_bits_to_Z bits))))
-             else DVALUE_Base (@DVALUE_B _ m (BYTE_Mixed m bits))
+             then DVALUE_Base (DVALUE_B m (BYTE_I (repr (int_bits_to_Z bits))))
+             else DVALUE_Base (DVALUE_B m (BYTE_Mixed m bits))
     | _ =>
         match memory_bits_to_Z bits with
         | raise_ret (NoPois z) => DVALUE_Base (DVALUE_I m (repr z))
