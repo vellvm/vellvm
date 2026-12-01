@@ -60,4 +60,5 @@ META.rocq-vellvm
 .#*
 
 CLAUDE.md
+!src/lean/CLAUDE.md
 cleanup_survey.md
