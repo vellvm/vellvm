@@ -55,6 +55,7 @@ refactor"), `provenance.md`, `memory-model.md`,
 | `draw_default`, `refine_draw` | `Semantics/Handlers/Draw.v` | The scheduler; no longer an event handler |
 | `interp_mcfg` (model), `MCFGexec`, `interp_mcfg_exec` | `Semantics/InterpretationStack.v` | |
 | `denote_gen`, `model_gen`, `interpreter_gen` | `Semantics/TopLevel.v` | |
+| `default_dvalue_draw_ok` | `Theory/FreezeFacts.v` (new) | Universe-checked; nothing admitted. `Print Assumptions` lists only standard-library axioms (classical logic, functional extensionality, the real numbers) |
 | `interp_mcfg_exec_refines` | `Theory/CTree/ExecRefinement.v` (new) | Compiles; in `_RocqProject`, listed before the unported itree theory |
 | Driver | `ml/interpreter.ml`, `ml/debugger.ml`, `ml/test.ml`, `ml/extracted/Extract.v`, `Makefile` | The `[@@unboxed]` post-processing now targets `CTreeDefinitions` |
 
@@ -80,9 +81,14 @@ refactor"), `provenance.md`, `memory-model.md`,
 Consequences:
 
 - The `draw_ok` filter sits after the `Br`, so it still runs in the
-  executable. If the default failed it, the executable would be stuck. That
-  it never does (`draw_ok dt v = true` when
-  `default_dvalue_of_dtyp dt = raise_ret v`) is **not proved**.
+  executable. If the default failed it, the executable would be stuck. It
+  never does: `default_dvalue_draw_ok` (`Theory/FreezeFacts.v`) proves
+  `draw_ok dt v = true` when `default_dvalue_of_dtyp dt = raise_ret v`.
+  The proof needed one new axiom in the `PITheory` interface,
+  `null_provenance : ptr_provenance null = nil_prov` (true by `reflexivity`
+  in `PITheoryV`). The lemma is about values only; it has not been lifted
+  to a statement about trees (that `refine_draw (draw_value dt)` returns
+  the default).
 - The scheduler answers with a value or `Stuck`, never an event, because an
   event is not simulated by the branch. So a `freeze` at a type with no
   default no longer raises "Unimplemented default type"; the tree is stuck
@@ -123,7 +129,8 @@ Consequences:
 
 ### What is left
 
-- Prove that the default value passes `draw_ok`.
+- Lift `default_dvalue_draw_ok` to trees: the executable semantics is not
+  stuck at a `freeze` whose type has a default.
 - Restate the handlers' structural lemmas (`interp_global_bind`, `_ret`,
   `_Tau`, `_vis`, `_trigger`, the `eutt` congruences; likewise for local
   and intrinsics). They were removed from the handler files because they

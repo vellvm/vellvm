@@ -45,6 +45,7 @@ Section withIPtr.
   Instance PITheoryV : @PITheory ProvenanceV PointerV PIV.
   Proof.
     constructor.
+    - reflexivity.
     - cbn; intros * EQ.
       repeat break_match; abs_eq.
       destruct a; abs_eq.

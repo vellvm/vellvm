@@ -83,6 +83,7 @@
 ./rocq/Semantics/Notations.v
 ./rocq/Semantics.v
 
+./rocq/Theory/FreezeFacts.v
 ./rocq/Theory/CTree/ExecRefinement.v
 
 ./rocq/Utils/rutt_cutoff.v

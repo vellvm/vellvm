@@ -56,6 +56,9 @@ Class PI {P : Provenance} {A : @Pointer P} :=
 
 Class PITheory {P : Provenance} {A : @Pointer P} {P2I : @PI P A} :=
   {
+    (* The null pointer carries no provenance. *)
+    null_provenance : ptr_provenance null = nil_prov;
+
     int_to_ptr_provenance :
     forall (x : Z) (p : prov) (a : ptr),
       int_to_ptr x p = ret a ->
