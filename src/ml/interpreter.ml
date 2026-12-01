@@ -17,7 +17,7 @@ let pointer_v = Pointer0.coq_PointerV iptr
 open LLVMEvents
 
 open Format
-open ITreeDefinition
+open CTreeDefinitions
 open Result
 
 let ocaml_str = Camlcoq.camlstring_of_coqstring
@@ -56,7 +56,7 @@ let debug_flag = ref false
 let debug (msg : string) =
   if !debug_flag then Printf.printf "DEBUG: %s\n%!" msg
 
-(** The `step` function walks through an itree and handles some
+(** The `step` function walks through a ctree and handles some
     remaining events.
 
     In particular, `step` handles `debugE`, `failE`, and
@@ -64,7 +64,10 @@ let debug (msg : string) =
     TopLevel.interpreter function extracted from Coq.
 
     Calling `step` could either loop forever, return an error,
-    or return the dvalue result returned from the itree.
+    or return the dvalue result returned from the ctree.
+
+    The tree is the executable semantics ([InterpretationStack.MCFGexec]):
+    its choices have been resolved, so it has no branching node.
  *)
 
 let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()))
@@ -73,13 +76,22 @@ let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_obje
 type interp_state =
   (Memory.state * ((Stack.stack_frame * Stack.stack) * Global.global_env)) * DV.dvalue
 
-let single_step (m : (__ coq_MCFGEbot, interp_state) itree)
-    : ((__ coq_MCFGEbot, interp_state) itree,
-       (DV.dvalue, exit_condition) result) Either.t =
-  let open ITreeDefinition in
+type exec_tree = (__ coq_MCFGEbot, __, interp_state) ctree
+
+let single_step (m : exec_tree)
+    : (exec_tree, (DV.dvalue, exit_condition) result) Either.t =
+  let open CTreeDefinitions in
   match observe m with
+  (* No choice is left in the executable semantics *)
+  | BrF (_, _) ->
+     failwith "single_step: unresolved choice in the executable semantics"
+  (* A stuck tree: the scheduler had no value to choose *)
+  | StuckF ->
+     let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
+     print_string (loc_str ^ ": stuck: no value to choose (freeze at a type with no default value?)\n");
+     Either.right (Error (Failed loc_str))
   (* Internal steps compute as nothing *)
-  | TauF x ->
+  | StepF x | GuardF x ->
      if !debug_flag then begin
          let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
          if loc_str <> !current_line then begin
@@ -137,7 +149,7 @@ let single_step (m : (__ coq_MCFGEbot, interp_state) itree)
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      Either.right (Error (Failed loc_str))
 
-let rec step (m : (__ coq_MCFGEbot, interp_state) itree)
+let rec step (m : exec_tree)
     : (DV.dvalue, exit_condition) result =
   match single_step m with
   | Either.Left x -> step x

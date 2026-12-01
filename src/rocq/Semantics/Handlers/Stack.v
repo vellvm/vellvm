@@ -1,9 +1,10 @@
 (* begin hide *)
 From ITree Require Import
-  ITree
-  Events.StateFacts
-  Eq.Eqit
-  Events.State.
+  Basics.CategoryOps.
+
+From CTree Require Import
+  CTree
+  Interp.Fold.
 
 From Vellvm Require Import
   Utils
@@ -48,29 +49,29 @@ Section StackMap.
   Definition local_stack_object : debug_local_stack :=
     mk_debug_local_stack (fun (_:stack_frame) => tt) (fun (_:unit) => []) (fun (_:stack_frame) => tt) (fun (_:unit) => tt).
 
-  Definition handle_stack {E} `{FailureE -< E} : StackE ~> stateT (stack_frame * stack) (itree E) :=
+  Definition handle_stack {E B} `{FailureE -< E} : StackE ~> stateT (stack_frame * stack) (ctree E B) :=
     fun _ e '(env, stk) =>
       match e with
       | StackPush args =>
           let init := List.fold_right (fun '(x,dv) => Maps.add x dv) Maps.empty args in
           let frame := Build_stack_frame init None (Some (printer_object.(printer_get_loc) tt)) in
           ret (local_stack_object.(local_stack_push) frame);;
-          Ret ((frame, env::stk), tt)
+          ret ((frame, env::stk), tt)
       | StackPop =>
           match stk with
           | [] => raise "Tried to pop too many stack frames."
           | (env'::stk') =>
               ret (local_stack_object.(local_stack_pop) tt);;
-              Ret ((env',stk'), tt)
+              ret ((env',stk'), tt)
           end
       | StackRaise x =>
           let new_frame := Build_stack_frame env.(stack_vars) (Some x) env.(stack_loc) in
-          Ret ((new_frame, stk), tt)
+          ret ((new_frame, stk), tt)
       | StackGetExc =>
           (* Consuming read: clear the slot so a landingpad reached without a
              fresh [StackRaise] errors out instead of seeing a stale payload. *)
           let new_frame := Build_stack_frame env.(stack_vars) None env.(stack_loc) in
-          Ret ((new_frame, stk), env.(stack_exc))
+          ret ((new_frame, stk), env.(stack_exc))
       end.
 
   Definition upd_local_sf (env : stack_frame) (l : local_env) : stack_frame :=
@@ -85,9 +86,9 @@ Section StackMap.
      debugger sees an up-to-date top frame. The sync is a no-op in pure Rocq
      (see [local_stack_object]) and is replaced by a ref-cell update on
      extraction. *)
-  Definition handle_local_stack {E} `{FailureE -< E}
-    (h : LocalE ~> stateT local_env (itree E)) :
-    LocalE ~> stateT (stack_frame * stack) (itree E) :=
+  Definition handle_local_stack {E B} `{FailureE -< E}
+    (h : LocalE ~> stateT local_env (ctree E B)) :
+    LocalE ~> stateT (stack_frame * stack) (ctree E B) :=
     fun _ e '(env, stk) =>
       ('(lenv, r) <- h _ e env.(stack_vars);;
        let new_frame := upd_local_sf env lenv in
@@ -96,22 +97,22 @@ Section StackMap.
 
   Open Scope monad_scope.
   Section PARAMS.
-    Variable (E F G : Type -> Type).
+    Variable (E F G B : Type -> Type).
     Context `{FailureE -< E +' F +' G}.
     Abbreviation Effin := (E +' F +' (LocalE +' StackE) +' G).
     Abbreviation Effout := (E +' F +' G).
 
-    Definition E_trigger {S} : forall R, E R -> (stateT S (itree Effout) R) :=
+    Definition E_trigger {S} : forall R, E R -> (stateT S (ctree Effout B) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).
 
-    Definition F_trigger {S} : forall R, F R -> (stateT S (itree Effout) R) :=
+    Definition F_trigger {S} : forall R, F R -> (stateT S (ctree Effout B) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).
 
-    Definition G_trigger {S} : forall R , G R -> (stateT S (itree Effout) R) :=
+    Definition G_trigger {S} : forall R , G R -> (stateT S (ctree Effout B) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).
 
     Definition interp_local_stack_h
-      (h : LocalE ~> stateT local_env (itree Effout)) :=
+      (h : LocalE ~> stateT local_env (ctree Effout B)) :=
       (case_ E_trigger
              (case_ F_trigger
                     (case_ (case_ (handle_local_stack h)
@@ -119,7 +120,7 @@ Section StackMap.
                            G_trigger))).
 
     Definition interp_local_stack  :
-      (itree Effin) ~> stateT (stack_frame * stack) (itree Effout) :=
+      (ctree Effin B) ~> stateT (stack_frame * stack) (ctree Effout B) :=
       interp_state (interp_local_stack_h handle_local_debug).
 
   End PARAMS.

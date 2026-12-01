@@ -32,7 +32,7 @@ let make_test name link_files ll_ast t : (string * assertion) option =
     Interpreter.step
       (TopLevel.interpreter_gen Interpreter.params dtyp
          entry
-         (Monad.ret (Obj.magic ITreeDefinition.coq_Monad_itree) args) linked_ast )
+         (Monad.ret (Obj.magic CTreeDefinitions.coq_Monad_ctree) args) linked_ast )
   in
   Assertion.make_test_h run name ll_ast t
 

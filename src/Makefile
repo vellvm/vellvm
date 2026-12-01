@@ -46,8 +46,8 @@ extracted: $(EXTRACTDIR)/STAMP
 $(EXTRACTDIR)/STAMP: $(EXEC_VOFILES) $(EXTRACTDIR)/Extract.v
 	@echo "Extracting"
 	$(ROCQEXEC) $(EXTRACTDIR)/Extract.v
-	@echo "Post-processing extraction: unbox the itree node wrapper"
-	perl -i -pe 's/^(\| Coq_go of .* itreeF)$$/$$1 [\@\@unboxed]/' $(EXTRACTDIR)/ITreeDefinition.ml $(EXTRACTDIR)/ITreeDefinition.mli
+	@echo "Post-processing extraction: unbox the ctree node wrapper"
+	perl -i -pe 's/^(\| Coq_go of .* ctreeF)$$/$$1 [\@\@unboxed]/' $(EXTRACTDIR)/CTreeDefinitions.ml $(EXTRACTDIR)/CTreeDefinitions.mli
 	touch $(EXTRACTDIR)/STAMP
 
 $(VELLVM_EXE): extracted ml/dune ml/extracted/dune ml/testing/dune

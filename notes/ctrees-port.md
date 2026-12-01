@@ -1,0 +1,352 @@
+# Porting Vellvm from itrees to ctrees: plan
+
+Goals: (1) use the choice nodes of ctrees to model the nondeterminism in the
+LLVM IR semantics; (2) obtain the executable semantics as a ctrees refinement
+of the model.
+
+Status (2026-12-01, branch `ctrees`): steps 1–6 of "Order of work" are done
+in the working tree and **not committed**. The semantics builds on ctrees,
+the extracted interpreter runs, and its test output is identical to the
+pre-port build. The theory (step 7) is not ported. See "Current state"
+next; the sections after it are the original plan, kept as written, with
+corrections marked "(Update)".
+
+How this was produced: `Denotation.v`, `LLVMEvents.v`, `Operations/Freeze.v`,
+`Handlers/Draw.v`, `Handlers/Memory.v`, `Interfaces/Memory.v`,
+`InterpretationStack.v`, the end of `TopLevel.v` and `ml/extracted/Extract.v`
+were read; other files were only grepped for itree uses. On the library side,
+`Core/CTreeDefinitions.v`, `Core/Index.v`, `Interp/Fold.v`, `Interp/Refine.v`,
+`Interp/Internalize.v` and the start of `Interp/ITree.v` were read from the
+installed `rocq-ctree` 2.0-dev (pinned to `~/Code/ctrees#rocq9.3`);
+`FoldCTree.v` and `FoldStateT.v` were only skimmed for statement names.
+
+Related notes: `vellvm-optimization.md` ("Requirements on the ctrees
+refactor"), `provenance.md`, `memory-model.md`,
+`meeting-notes/testing-and-ctrees-20261008.md`.
+
+## Current state
+
+### What is done
+
+- **Decisions 1–4 were taken as recommended**: a `DrawB` branch with a
+  `Stuck` filter, open `E` and `B` in the smart constructors and handlers,
+  `Guard` (`CTree.iter`) for block jumps, and `mrec` from the ctrees library
+  (now installed; `RecursionFacts.v` still has one `Admitted`, which the
+  definitions do not depend on).
+- **Builds**: everything `Semantics.vo` depends on (`make interp`), plus
+  extraction and the OCaml driver.
+- **Tests**: `./vellvm -L libll -test-dir ../tests` gives 3819/3854 passed.
+  The output is byte-identical (after normalising the test path) to the
+  same run on the pre-port commit `954671fb`, built in a scratch worktree.
+  The 35 failures are all "UB expected" cases under `tests/ub` and predate
+  the port.
+- **Performance was not measured.** The ctree run of the full suite took
+  about 72 s wall; the baseline run was not timed.
+
+### Where each thing lives
+
+| Item | File | Notes |
+|---|---|---|
+| `trigger_cast`, `stateT` instances, `interp_state` | `Utils/CTreeUtil.v` (new) | Exported by `Utils.v` in place of `ITreeUtil.v`, which stays for `rutt_cutoff.v` |
+| `DrawB`, `draw`, `CFGtop`/`MCFGtop`/`MCFGbot`, `EOU_to_ctree` | `Semantics/LLVMEvents.v` | `DrawE` is gone from `CFGEtop`/`MCFGEtop`; trees are `ctree _ DrawB` |
+| `draw_ok`, `draw_value`, `freeze` | `Semantics/Operations/Freeze.v` | The filter and the only `Br` in the denotation |
+| `run_exc`, `exc_of_event`, `denote_mcfg` | `Semantics/Denotation.v` | Six-case `run_exc`; `LLVMExcE` is now the 8th summand |
+| Event handlers | `Semantics/Handlers/{Global,Local,Stack,Intrinsics,Memory}.v` | Open in `E` and `B`; memory still resolves every `Mchoose` deterministically |
+| `draw_default`, `refine_draw` | `Semantics/Handlers/Draw.v` | The scheduler; no longer an event handler |
+| `interp_mcfg` (model), `MCFGexec`, `interp_mcfg_exec` | `Semantics/InterpretationStack.v` | |
+| `denote_gen`, `model_gen`, `interpreter_gen` | `Semantics/TopLevel.v` | |
+| `interp_mcfg_exec_refines` | `Theory/CTree/ExecRefinement.v` (new) | Compiles; in `_RocqProject`, listed before the unported itree theory |
+| Driver | `ml/interpreter.ml`, `ml/debugger.ml`, `ml/test.ml`, `ml/extracted/Extract.v`, `Makefile` | The `[@@unboxed]` post-processing now targets `CTreeDefinitions` |
+
+### Where the `Draw` choice is resolved
+
+1. `draw_value dt` (`Freeze.v`) emits `Br (Draw dt)` over every `dvalue`,
+   then `if draw_ok dt v then ret v else Stuck`. `draw_ok` requires `v` to
+   be canonical at `dt`, well defined (no poison), and free of provenance
+   (each pointer in it is the `nil_prov` pointer at its address, decided
+   through `int_to_ptr` because `prov` has no decidable equality).
+2. `Denotation.v` carries the branch unchanged; `run_exc` and `mrec` pass
+   `Br` through.
+3. `interp_mcfg` (`interp_intrinsics`, then the fused `interp_state`) only
+   handles `Vis` nodes. Its result, `MCFGbot = ctree MCFGEbot DrawB`, still
+   has every `Draw` branch. This is the model.
+4. `interp_mcfg_exec t s := refine_draw (interp_mcfg t s)` resolves them:
+   `refine draw_default`, where `draw_default (Draw dt)` is
+   `default_dvalue_of_dtyp dt`, or `Stuck` if the type has no default. The
+   result is `MCFGexec = ctree MCFGEbot void1`.
+5. `model_gen` stops after 3; `interpreter_gen`, which the driver runs,
+   includes 4.
+
+Consequences:
+
+- The `draw_ok` filter sits after the `Br`, so it still runs in the
+  executable. If the default failed it, the executable would be stuck. That
+  it never does (`draw_ok dt v = true` when
+  `default_dvalue_of_dtyp dt = raise_ret v`) is **not proved**.
+- The scheduler answers with a value or `Stuck`, never an event, because an
+  event is not simulated by the branch. So a `freeze` at a type with no
+  default no longer raises "Unimplemented default type"; the tree is stuck
+  and the driver prints a message and reports `Failed`.
+- Resolving the choice is a third pass over the tree. The old `fused_draw`
+  did it inside the fused pass. Fusing it back with `fold_state` needs a
+  lemma relating that to `refine`.
+
+### The refinement theorem
+
+`Theory/CTree/ExecRefinement.v` proves
+`interp_mcfg_exec t s ≲ interp_mcfg t s` from the library's
+`refine_ctree_ssim` and `draw_default_ssim` (the scheduler is simulated by
+`branch c`). It says nothing about the executable not being stuck.
+
+### Problems found
+
+- **Universe checking in the ctrees library.** `Interp/FoldCTree.v`,
+  `FoldStateT.v`, `Refine.v`, `RecursionFacts.v` (and `Internalize.v`,
+  `ITree.v`, `Misc/Head.v`) are compiled with `Unset Universe Checking`.
+  Requiring any of the first four in a universe-checked file fails, even
+  with nothing else loaded:
+  `Cannot enforce CTreeDefinitions.ctree.u0 < CTreeDefinitions.ctree.u2
+  because CTreeDefinitions.ctree.u2 = CTreeDefinitions.ctree.u0`.
+  `CTree`, `Interp.Fold`, `Interp.Recursion`, `Eq`, `Eq.Main.SSim` and
+  `Eq.IterFacts` load fine. Workaround: the four `stateT` instances and
+  `interp_state` are copied word for word into `Utils/CTreeUtil.v`, so the
+  semantics stays universe-checked, and only `ExecRefinement.v` turns
+  checking off. Remove the copies when the library is fixed.
+- **Name clashes.** Importing `CTree` makes `br` an abbreviation, so it
+  cannot be a binder (`TERM_Br_1 br` was renamed in `Denotation.v`), and it
+  shadows `block`. `Syntax/Traversal.v` therefore requires the library
+  without importing it and uses qualified names.
+- **`case_` at `ctree E B`.** `case_` does not typecheck on handlers of type
+  `E ~> ctree F B` (a universe subtyping failure on the un-eta-expanded
+  functor); `interp_intrinsics_h` is written as an explicit `match`. The
+  `stateT` handlers are unaffected.
+
+### What is left
+
+- Prove that the default value passes `draw_ok`.
+- Restate the handlers' structural lemmas (`interp_global_bind`, `_ret`,
+  `_Tau`, `_vis`, `_trigger`, the `eutt` congruences; likewise for local
+  and intrinsics). They were removed from the handler files because they
+  were statements about itrees; a comment marks each place.
+- Port the theory: `Theory/Equational.v`, `Utils/rutt_cutoff.v`,
+  `Theory/I2F/*`. These do not build now. `Utils/Tactics.v`,
+  `Utils/RelationsUtil.v` and the `map_monad_itree` section of
+  `Utils/ListUtil.v` are itree-only and untouched.
+- Measure performance against the pre-port build; consider fusing
+  `refine_draw` into the fused pass.
+- The runtime message "ILL-FORMED itree ERROR" in `Denotation.v` was left
+  alone.
+- `ITreeDefinition.ml` is still extracted (something in the closure still
+  uses itrees); harmless.
+
+## What the library gives us
+
+- **Tree type.** `ctree E B R` has constructors `Ret`, `Stuck`, `Step`,
+  `Guard`, `Vis` and `Br`. `CTree.iter` guards with `Guard` (silent);
+  `CTree.iterS` guards with `Step` (an observable τ). The `MonadIter`
+  instance is `CTree.iter`.
+- **Interpretation.** `Interp/Fold.v` defines `fold h g`, `interp h` (events
+  only; branches re-emitted through `MonadBr`), `refine g` (branches only;
+  events re-emitted through `MonadTrigger`) and `translate`.
+  `Interp/FoldStateT.v` has `fold_state`, `interp_state`, `refine_state`.
+- **Goal 2 is already supported.** `Interp/Refine.v` proves
+  `refine h t ≲ t` whenever `forall c, h c ≲ branch c`
+  (`refine_ctree_ssim`), and the stateful analogue `refine_state_ssim`. The
+  executable semantics is `refine` applied to the model with a scheduler.
+- **`mrec` is missing.** The installed `rocq9.3` branch has no `mrec`,
+  `interp_mrec` or `rec`. The ctrees repo has `origin/mrec` (2025-11-25, one
+  commit, "most of a port of ITrees mrec to CTrees") adding
+  `Interp/Recursion.v` and `Interp/RecursionFacts.v`; the latter has two
+  `Admitted` (`unfold_interp_mrec_h`, `rec_as_interp`). It branches from a
+  2025-11-14 base, so it needs rebasing onto `rocq9.3`.
+- **Names.** `CTree.v` re-exports ITree's `Basics`, `Subevent` and `Sum`, so
+  `+'`, `-<`, `~>` and `subevent` are unchanged. `Ret`, `Vis`, `observe`,
+  `trigger`, `translate`, `interp`, `RetF`, `VisF` clash if both libraries
+  are imported in one file.
+- **Universes.** Six files under `Interp/` use `Unset Universe Checking`, so
+  universe errors on the Vellvm side are possible.
+- **Embedding.** `Interp/ITree.v` has
+  `embed : itree (C +' E) ~> ctree E (B01 +' C)`, which turns a chosen
+  family of events into `brS` nodes (see "Alternative" below).
+
+## Changes in `Denotation.v`
+
+Most of the file is do-notation over smart constructors (`gread`, `lread`,
+`lwrite`, `load`, `store`, `alloca`, `call`, `intrinsic`, `raise`, `raiseUB`,
+`raiseLLVM`, `stack_*`, `convert`, `freeze`, `apply_attrs`,
+`check_call_return`, `lift`, …) and monad-generic combinators (`map_monad`,
+`loop_monad`). It ports unchanged once those are retargeted in the files
+listed in the next section. The real changes are:
+
+| Lines | Item | Change |
+|---|---|---|
+| 7–10 | Imports | Swap to `CTree`. `Interp.Recursion` has no installed counterpart. `Events.Exception` looks unused apart from a comment (not checked by compiling). (Update: `Interp.Recursion` is now installed; `Events.Exception` was indeed unused.) |
+| 96 | `lift := EOU_to_itree` | Rename to a ctree version. |
+| 381–383 | `OP_Freeze` → `freeze` | The only nondeterministic point reachable from this file. The change is in `Operations/Freeze.v`: the two `draw` calls (poison, and per-bit freezing of a mixed byte) become `Br` nodes. |
+| 387 | `denote_closed_exp` | The `Ret v` match still works (`Ret` is `go (RetF x)` in both libraries). No other use of it was found in `src/rocq`. |
+| 393 | `withCall := translate inr1` (defined in `LLVMEvents.v`) | Use the ctree `translate`. |
+| 876 | `denote_ocfg_map` uses `ITree.iter` | `CTree.iter` or `CTree.iterS` (decision 3). |
+| 920 | `exc_of_event` | If `DrawE` leaves the event signature, `LLVMExcE` becomes the 8th summand of `CFGEtop`: drop one `inr1`. |
+| 926 | `run_exc` | Matches on `RetF`/`TauF`/`VisF`; needs six cases. `Br` passes through (`Br c (fun x => Ret (inl (k x)))`), `Stuck` stays `Stuck`, and `Guard`/`Step` replace `Tau`. |
+| 960 | `pop_call_frame : itree E unit` | Type annotation only. |
+| 1030 | `denote_mcfg` uses `mrec` | Blocked until `mrec` exists for ctrees (decision 4). |
+
+The header comment and section comments also describe the semantics as
+itree-based and need rewording.
+
+## Decisions to make first
+
+1. **Branch signature for `freeze`.** Recommendation:
+   `DrawB (dt : dtyp) : DrawB dvalue` with a plain `br`, followed by `Stuck`
+   on any value that is ill-typed, non-canonical, or contains poison. The
+   alternative is a branch over a sigma type of well-typed values, which is
+   harder to extract and to schedule. Either way, the scheduler's proof
+   obligation is that `default_dvalue_of_dtyp` passes the filter.
+   `dvalue_is_canonical` (a boolean, used by the test harness) is a
+   candidate for the filter; whether it rejects poison was not checked.
+   Sub-question: `br` (silent) or `brS` (choice followed by a `Step`);
+   `internalize` uses `brS`.
+2. **Where `B` is fixed.** Recommendation: `freeze` polymorphic in `B` with
+   `DrawB -< B`, and `CFGtop := ctree CFGEtop DrawB`. The `interp`
+   congruence lemmas are stated with `B -< C`, so the memory handler can
+   widen `B` later for `Cnext_key` and `Cfresh_prov`.
+3. **`Guard` or `Step` for block jumps.** Recommendation: `Guard`, the
+   library's `MonadIter` default, which keeps jumps invisible to strong
+   bisimulation. The catch is the one recorded in the 2026-10-08 meeting
+   notes: `Guard^ω ≲ t` for every `t`, so termination sensitivity has to
+   come from the refinement chosen later. With `Step`, each jump is an
+   observable τ, and block-merging transformations are no longer strongly
+   bisimilar.
+4. **Where `mrec` lives.** Recommendation: rebase `Recursion.v` from
+   `origin/mrec` onto `rocq9.3` (definitions only) and re-pin. The two
+   admitted facts can wait until the theory is ported. The fallback is a
+   local `interp_mrec` in Vellvm (about fifteen lines).
+
+### Alternative: keep the denotation on itrees
+
+`vellvm-optimization.md` (requirement 4 of "Requirements on the ctrees
+refactor") prefers a deterministic denotation that stays on itrees, so that
+proofs at the levels with no nondeterminism can use the existing `ruttc`.
+`embed` would turn `DrawE` into a choice with almost no change to
+`Denotation.v`. A middle route keeps `DrawE` as an event in a ctree
+denotation and applies `internalize` afterwards. This plan is for the native
+port; the alternative is recorded in case that preference still holds.
+
+## Files that must change before `Denotation.v` compiles
+
+(Update: `Traversal.v` and `ListUtil.v` did not need to change for
+`Denotation.v` to compile. `Traversal.v` was ported anyway; `ListUtil.v`
+was left.)
+
+- **`Utils/ITreeUtil.v`, `Utils.v`**: `trigger_cast` and the ITree
+  re-export.
+- **`Semantics/LLVMEvents.v`**: every smart constructor is typed
+  `itree E _`; also `CFGtop`/`MCFGtop` (and the `bot` versions), `withCall`,
+  `EOU_to_itree`, and `DrawE` becoming `DrawB`.
+- **`Operations/Freeze.v`**: the `draw` calls (decision 1).
+- **`Operations/Conversion.v`, `Attributes.v`, `IntrinsicsDefinitions.v`**:
+  signature changes only (`itree E _`, `EOU_to_itree`,
+  `semantic_function`).
+- **`Syntax/Traversal.v`**: the `Endo_itree` instance (`ITree.map` and
+  `translate`).
+- **`Utils/ListUtil.v`**: the `map_monad_itree` section (eutt lemmas, used
+  by the theory only).
+
+## Downstream of `Denotation.v`
+
+- **`TopLevel.v`, `Libraries.v`**: mechanical, plus one `ITree.iter` in
+  `Libraries.v`.
+- **`Handlers/*`, `InterpretationStack.v`**: move to the ctree
+  `interp`/`interp_state`. `Handlers/Draw.v` becomes the `Draw` scheduler.
+  `Handlers/Intrinsics.v` has `Tau`-specific lemmas to restate.
+  `memM_interp`'s `Mchoose` cases become real branches for the model (the
+  commented-out `memM_model` anticipates this).
+- **Executable semantics**: `refine` with a scheduler. The `Draw` scheduler
+  is stateless (`default_dvalue_of_dtyp`, which is in `EOU`, so the
+  scheduler's target needs the failure events). `Cnext_key` depends on the
+  memory state, which `interp_state` has already consumed by the time a
+  later `refine` runs: either the branch carries the information it needs,
+  or the choice is resolved in a fused `fold_state`. See "Looking ahead"
+  below: the answer is a second handler, not `refine`.
+- **Extraction**: `ml/interpreter.ml:80` matches `RetF`/`TauF`/`VisF` and
+  needs the new constructors (`BrF` should be unreachable after `refine`).
+  `fold` is built from `iter` plus `fmap`, which allocates more per node
+  than the itree `interp`; re-run the perf suite.
+- **Theory**: `Theory/Equational.v`, `Utils/rutt_cutoff.v` and
+  `Theory/I2F/*` (about 9,000 lines on `eutt`/`rutt`/`ruttc`) need a ctree
+  simulation with heterogeneous events and cutoffs. This is the largest
+  cost; leave it until the semantics compile.
+
+## Looking ahead: memory choices and provenance
+
+Checked against `provenance.md` (sections 5–7), `Interfaces/Memory.v`,
+`Handlers/Memory.v` and the uses of `next_key`/`fresh_prov` in
+`Implementations/Memory.v`. The four decisions above stand; what changes is
+the shape of goal 2 and the scope of the port.
+
+- **The port should leave memory deterministic.** `memM_interp` keeps
+  resolving every `Mchoose` as it does today, so the port is
+  behaviour-preserving and `freeze` is the only new `Br`. The branching
+  handler (`memM_model`) and `AngelE` arrive with the provenance work
+  (`provenance.md` section 7, step 5). The port only has to avoid closing
+  doors.
+- **Decision 2 becomes a hard requirement, for `E` as well as `B`.** The
+  model memory handler will emit branches (`Cnext_key`, `Cfresh_prov`) and
+  an event (`AngelE`, for `Cexposed_prov`) that must survive every later
+  handler. So handlers and `MCFGEbot` must be stated over open signatures
+  (`DrawB -< B`, `UBE -< E`, …), not closed sums, and nothing downstream may
+  assume the bottom tree has no branches.
+- **`refine` covers `Draw` only.** The memory answer sets depend on the
+  memory state (free ranges, unused ids, the exposed set), and the
+  executable scheduler in `provenance.md` 6.6 *changes* that state (it binds
+  a provenance variable at first use). That is not a post-hoc scheduler over
+  branch nodes. The executable semantics is instead the same denotation
+  interpreted with a second, deterministic interpretation of `memS`, and the
+  refinement is a handler-level simulation. The library has the right
+  theorem: `ssim_interp_state_h` (`Interp/FoldStateT.v`) gives
+  `interp_state h t st ≲ interp_state h' t st'` from a per-event simulation
+  between two handlers with different states, events and branch
+  signatures. This settles the question left open under "Executable
+  semantics" above.
+- **`≲` is only the demonic half.** For the angelic choice, `exec ⊑ model`
+  needs the `refines`/alternating simulation of `provenance.md` 6.3–6.4,
+  which the library does not have. Goal 2's final theorem is therefore two
+  layers: `refine_ctree_ssim` and `ssim_interp_state_h` for branches, and a
+  new relation for `AngelE`.
+- **Decision 1 is consistent with the provenance design.** `Stuck` as the
+  empty demonic choice is what 6.1 assumes. The filter should be one named
+  predicate, because the provenance model changes it: a drawn pointer is
+  "any address with no provenance" rather than today's `null`.
+- **Keep UB and OOM behind their smart constructors.** Section 6.1 makes UB
+  the empty angelic choice (`angel void`) and suggests OOM may become the
+  empty demonic one. `raiseUB` and `raiseOOM` already hide the event, so
+  nothing in `Denotation.v` should match on `UBE` or `OOME` directly (today
+  only `exc_of_event` matches on an event, and on `LLVMExcE`).
+- **Decision 3 is not resolved by provenance either.** Section 6.4 hits the
+  same `Guard^ω` problem for one-sided angel moves, and the working-group
+  note on allocation elision turning OOM into an infinite loop makes
+  termination sensitivity a requirement on the refinement, whichever guard
+  is used.
+- **Decision 4 is reinforced.** The obligations in 6.5 include congruence
+  for `mrec`, so `mrec` and its facts belong in the ctrees library, not in a
+  local copy.
+- **One later change to `Denotation.v`.** `OP_GetElementPtr` is pure today
+  (`lift (eval_gep …)`, also used by `INSTR_VAArg`). Checking `inbounds`
+  against object bounds and liveness needs the memory state, so it will
+  become a `MemoryE` event. Expressions already live in a signature with
+  `MemoryE`, so this does not affect the port.
+- **The infinite-to-finite proofs should not be ported as they are.** They
+  require identical answers to every `Mchoose` (`I2F_Mchoose`); with real
+  branching this becomes a simulation (`provenance.md`, gap 7).
+
+## Order of work
+
+1. Settle decisions 1–4. (Done.)
+2. Land `Recursion.v` in ctrees and re-pin. (Done.)
+3. Port `Utils` and `LLVMEvents.v`. (Done.)
+4. Port `Freeze.v`, `Conversion.v`, `Attributes.v`,
+   `IntrinsicsDefinitions.v`, `Traversal.v`. (Done.)
+5. Port `Denotation.v`; checkpoint when `Denotation.vo` builds. (Done.)
+6. Port the handlers, `InterpretationStack.v` and `TopLevel.v`, then
+   `refine`, extraction and the tests. (Done; see "Current state".)
+7. Port the theory. (Not started, apart from `ExecRefinement.v`.)

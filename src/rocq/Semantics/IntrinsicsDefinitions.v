@@ -7,7 +7,7 @@ From ExtLib Require Import
   Programming.Eqv
   Data.String.
 
-From ITree Require Import ITree.
+From CTree Require Import CTree.
 
 From Vellvm Require Import
   Utils
@@ -24,7 +24,6 @@ From Flocq.IEEE754 Require Import
   Binary
   Bits.
 
-Import EqvNotation.
 (* end hide *)
 
 (** * Intrinsics VIR provides an easily extensible support for instrinsics.
@@ -417,7 +416,7 @@ Section Intrinsics.
  
   Open Scope string_scope.
 
-  Context {E} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE -< E} `{MemoryE -< E}.
+  Context {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE -< E} `{MemoryE -< E}.
     
   (* Each (pure) intrinsic is defined by a function of the following type.
 
@@ -432,7 +431,7 @@ Section Intrinsics.
    *)
   Definition pure_base_function := list dvalue_base -> EOU (dvalue_base + dvalue_base).
   Definition pure_function      := list dvalue -> EOU (dvalue + dvalue).
-  Definition semantic_function  := list dvalue -> option ptr -> itree E (dvalue + dvalue).
+  Definition semantic_function  := list dvalue -> option ptr -> ctree E B (dvalue + dvalue).
 
 
   (* Intrinsics semantic functions -------------------------------------------- *)
@@ -658,7 +657,7 @@ Section Intrinsics.
       end.
   
   Definition pure_to_semantic : pure_function -> semantic_function :=
-    fun f args _ => EOU_to_itree (f args).
+    fun f args _ => EOU_to_ctree (f args).
 
   Definition pure_base_to_semantic : pure_base_function -> semantic_function :=
     fun f => pure_to_semantic (pure_base_to_pure f).

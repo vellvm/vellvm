@@ -19,6 +19,7 @@
 ./rocq/Utils/IntMaps.v
 ./rocq/Utils/Assoc.v
 ./rocq/Utils/ITreeUtil.v
+./rocq/Utils/CTreeUtil.v
 ./rocq/Utils.v
 
 ./rocq/Syntax/LLVMAst.v
@@ -81,6 +82,8 @@
 ./rocq/Semantics/TopLevel.v
 ./rocq/Semantics/Notations.v
 ./rocq/Semantics.v
+
+./rocq/Theory/CTree/ExecRefinement.v
 
 ./rocq/Utils/rutt_cutoff.v
 ./rocq/Theory/MemoryBytesFacts.v

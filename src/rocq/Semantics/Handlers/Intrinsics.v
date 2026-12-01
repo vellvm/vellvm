@@ -16,11 +16,11 @@ From Vellvm Require Import
   Semantics.IntrinsicsDefinitions.
 
 From ITree Require Import
-  ITree
-  InterpFacts
-  Eq.Eqit.
+  Basics.CategoryOps.
 
-Import EqvNotation.
+From CTree Require Import
+  CTree
+  Interp.Fold.
 (* end hide *)
 
 (** * Handler for intrinsics
@@ -54,16 +54,16 @@ Import EqvNotation.
 *)
 Section Intrinsics.
   Context {Pa : Params}.
-  Context {E} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemoryE -< E} `{IntrinsicE -< E}.
+  Context {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemoryE -< E} `{IntrinsicE -< E}.
 
   Definition handle_intrinsics :
-    IntrinsicE ~> itree E :=
+    IntrinsicE ~> ctree E B :=
     fun X (e : IntrinsicE X) =>
-      match e in IntrinsicE Y return X = Y -> itree E Y with
+      match e in IntrinsicE Y return X = Y -> ctree E B Y with
       | Intrinsic t fname args varargs =>
           match named_intrinsic_semantics t fname with
           | Some f => fun pf => f (List.map snd args) varargs
-          | None => fun pf => (eq_rect X (fun a => itree E a) (trigger e)) _ pf
+          | None => fun pf => (eq_rect X (fun a => ctree E B a) (trigger e)) _ pf
           end
       end eq_refl.
 
@@ -71,110 +71,29 @@ End Intrinsics.
 
 Section PARAMS.
   Context {Pa : Params}.
-  Variable (E F : Type -> Type).
+  Variable (E F B : Type -> Type).
   Context `{MemoryE -< F} `{FailureE -< F} `{UBE -< F} `{OOME -< F} `{LLVMExcE -< F}.
   Abbreviation Eff := (E +' IntrinsicE +' F).
 
-  Definition E_trigger : Handler E Eff := fun _ e => trigger e.
-  Definition F_trigger : Handler F Eff := fun _ e => trigger e.
+  Definition E_trigger : E ~> ctree Eff B := fun _ e => trigger e.
+  Definition F_trigger : F ~> ctree Eff B := fun _ e => trigger e.
 
-  Definition interp_intrinsics_h :=
-    (case_ E_trigger (case_ handle_intrinsics F_trigger)).
+  Definition interp_intrinsics_h : Eff ~> ctree Eff B :=
+    fun _ e =>
+      match e with
+      | inl1 e => E_trigger e
+      | inr1 (inl1 e) => handle_intrinsics e
+      | inr1 (inr1 e) => F_trigger e
+      end.
 
-  Definition interp_intrinsics :
-    forall R, itree Eff R -> itree Eff R :=
+  Definition interp_intrinsics : ctree Eff B ~> ctree Eff B :=
     interp interp_intrinsics_h.
 
-  Section Structural_Lemmas.
-
-    Lemma interp_intrinsics_bind :
-      forall (R S : Type) (t : itree Eff R) (k : R -> itree _ S),
-        interp_intrinsics (ITree.bind t k) ≅ ITree.bind (interp_intrinsics t) (fun r : R => interp_intrinsics (k r)).
-    Proof using.
-      intros; apply interp_bind.
-    Qed.
-
-    Lemma interp_intrinsics_ret :
-      forall (R : Type) (x: R),
-        interp_intrinsics (Ret x: itree Eff _) ≅ Ret x.
-    Proof using.
-      intros; apply interp_ret.
-    Qed.
-
-    Lemma interp_intrinsics_Tau :
-      forall {R} (t: itree Eff R),
-        interp_intrinsics (Tau t) ≅ Tau (interp_intrinsics t).
-    Proof using.
-      intros.
-      unfold interp_intrinsics; rewrite interp_tau; reflexivity.
-    Qed.
-
-    Lemma interp_intrinsics_vis_eqit:
-      forall {X R} (e : Eff X)
-        (kk : X -> itree Eff R),
-        interp_intrinsics (Vis e kk) ≅
-          ITree.bind (interp_intrinsics_h e) (fun x : X => Tau (interp_intrinsics (kk x))).
-    Proof using.
-      intros.
-      unfold interp_intrinsics.
-      rewrite interp_vis.
-      reflexivity.
-    Qed.
-
-    Lemma interp_intrinsics_vis:
-      forall X R (e : Eff X)
-        (kk : X -> itree Eff R),
-        interp_intrinsics (Vis e kk) ≈
-          ITree.bind (interp_intrinsics_h e) (fun x : X => interp_intrinsics (kk x)).
-    Proof using.
-      intros.
-      rewrite interp_intrinsics_vis_eqit.
-      apply eutt_eq_bind.
-      intros ?; tau_steps; reflexivity.
-    Qed.
-
-    Lemma interp_intrinsics_trigger:
-      forall X (e : Eff X),
-        interp_intrinsics (ITree.trigger e) ≈ interp_intrinsics_h e.
-    Proof using.
-      intros *.
-      unfold interp_intrinsics.
-      rewrite interp_trigger.
-      reflexivity.
-    Qed.
-
-    Lemma interp_intrinsics_bind_trigger_eqit:
-      forall X R (e : Eff X) (kk : X -> itree Eff R),
-        interp_intrinsics (ITree.bind (trigger e) kk) ≅
-          ITree.bind (interp_intrinsics_h e) (fun x : X => Tau (interp_intrinsics (kk x))).
-    Proof using.
-      intros *.
-      unfold interp_intrinsics.
-      rewrite bind_trigger.
-      rewrite interp_vis.
-      reflexivity.
-    Qed.
-
-    Lemma interp_intrinsics_bind_trigger:
-      forall X R (e : Eff X) (kk : X -> itree Eff R),
-        interp_intrinsics (ITree.bind (trigger e) kk) ≈
-          ITree.bind (interp_intrinsics_h e) (fun x : X => interp_intrinsics (kk x)).
-    Proof using.
-      intros.
-      rewrite interp_intrinsics_bind_trigger_eqit.
-      apply eutt_eq_bind.
-      intros ?; tau_steps; reflexivity.
-    Qed.
-
-    #[global] Instance eutt_interp_intrinsics {R} {b} :
-      Proper (eqit Logic.eq b b ==> eqit Logic.eq b b) (@interp_intrinsics R).
-    Proof using.
-      do 2 red; intros * EQ.
-      unfold interp_intrinsics.
-      destruct b; try rewrite EQ; try reflexivity.
-    Qed.
-
-  End Structural_Lemmas.
+  (* The structural lemmas about this interpreter (unfolding on [bind],
+     [Ret], [Tau], [Vis], and its [eutt] congruence) were statements about
+     itrees.  Their ctree counterparts are instances of the library's
+     [interp] lemmas (CTree.Interp.FoldCTree); they are to be restated
+     with the theory (see notes/ctrees-port.md). *)
 
 End PARAMS.
 

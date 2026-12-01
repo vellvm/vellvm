@@ -22,7 +22,7 @@ From Vellvm Require Export
   Utils.BoolUtil
   Utils.OptionUtil
   Utils.RelationsUtil
-  Utils.ITreeUtil.
+  Utils.CTreeUtil.
 
 #[export] Set Implicit Arguments.
 (* #[export] Set Contextual Implicit. *)

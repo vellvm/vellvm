@@ -8,13 +8,13 @@ From ExtLib Require Import
   Data.Map.FMapAList.
 
 From ITree Require Import
-  ITree
-  Eq.Eqit
-  Events.State
-  Events.StateFacts
-  Basics.MonadState.
+  Basics.CategoryOps.
 
-Import Basics.Basics.Monads.
+From CTree Require Import
+  CTree
+  Interp.Fold.
+
+Import ITree.Basics.Basics.Monads.
 
 From Vellvm Require Import
   Utils
@@ -33,14 +33,14 @@ From Vellvm Require Import
 
 Section withParams.
   Context {Pa : Params}.
-  Context  {E} `{FailureE -< E} `{UBE -< E} `{OOME -< E}.
+  Context  {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E}.
   Existing Instance MemoryModelPrimitivesV.
   
-  Definition handle_memory {E} (h : memM ~> stateT state (itree E))
-    : MemoryE ~> stateT state (itree E) :=
+  Definition handle_memory {E B} (h : memM ~> stateT state (ctree E B))
+    : MemoryE ~> stateT state (ctree E B) :=
     fun T e => h _ (handle_memoryM e).
 
-  Definition fresh_provenance : stateT state (itree E) provenance :=
+  Definition fresh_provenance : stateT state (ctree E B) provenance :=
     fun σ => let p' := next_provenance σ.(state_provenance) in
           ret ({| state_memory_stack := σ.(state_memory_stack) ;
                  state_provenance := p' |} ,p').
@@ -61,7 +61,7 @@ Section withParams.
     end.
 
   Fixpoint memM_interp
-    : memM ~> stateT state (itree E) :=
+    : memM ~> stateT state (ctree E B) :=
     fun T m σ => match m with
               | Mret x => ret (σ, x)
               | Moom s => raiseOOM s
@@ -78,10 +78,12 @@ Section withParams.
               end
   .
  
-(* TODO: Same signature for the model,
-   but branching based on ctrees instead. *)
+(* TODO: Same signature for the model, but with [Mchoose] as real choices
+   (branches for [Cnext_key] and [Cfresh_prov], an angelic event for
+   [Cexposed_prov]); see notes/ctrees-port.md and notes/provenance.md.
+   [memM_interp] above then becomes the executable scheduler. *)
   (*   Fixpoint memM_model *)
-  (*   : memM ~> stateT state (itree E). *)
+  (*   : memM ~> stateT state (ctree E B). *)
   (*   fun T m σ => match m with *)
   (*             | Mret x => ret (σ, x) *)
   (*             | Moom s => raiseOOM s *)
@@ -94,8 +96,8 @@ Section withParams.
   (*             end *)
   (* . *)
   
-  Definition handle_intrinsic {E} (h : memM ~> stateT state (itree E))
-    : IntrinsicE ~> stateT state (itree E) :=
+  Definition handle_intrinsic {E B} (h : memM ~> stateT state (ctree E B))
+    : IntrinsicE ~> stateT state (ctree E B) :=
     fun T e => h _ (handle_intrinsicM e).
 
 End withParams.
@@ -104,22 +106,22 @@ Section PARAMS.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   
-  Variable (E F G: Type -> Type).
+  Variable (E F G B : Type -> Type).
   Context  `{FailureE -< G} `{UBE -< G} `{OOME -< G}.
   Abbreviation Effin := (E +' IntrinsicE +' MemoryE +' G).
   Abbreviation Effout := (E +' G).
 
-  Definition E_trigger {M} : forall R, E R -> (stateT M (itree Effout) R) :=
+  Definition E_trigger {M} : forall R, E R -> (stateT M (ctree Effout B) R) :=
     fun R e m => r <- trigger e ;; ret (m, r).
 
-  Definition G_trigger {M} : forall R, G R -> (stateT M (itree Effout) R) :=
+  Definition G_trigger {M} : forall R, G R -> (stateT M (ctree Effout B) R) :=
     fun R e m => r <- trigger e ;; ret (m, r).
   
-  Definition interp_memory_h : Effin ~> stateT state (itree Effout) :=
+  Definition interp_memory_h : Effin ~> stateT state (ctree Effout B) :=
     case_ E_trigger
       (case_ (handle_intrinsic memM_interp) (case_ (handle_memory memM_interp) G_trigger)).
   
-  Definition interp_memory : itree Effin ~> stateT state (itree Effout) :=
+  Definition interp_memory : ctree Effin B ~> stateT state (ctree Effout B) :=
     interp_state interp_memory_h.
 
 End PARAMS.

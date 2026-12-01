@@ -3,9 +3,8 @@
 (* begin hide *)
 From Stdlib Require Import Program.
 From ExtLib Require Import Structures.Maps.
-From ITree Require Import
-  ITree
-  Events.State.
+From CTree Require Import
+  CTree.
 
 From Vellvm Require Import Handlers.
 From Vellvm Require Import
@@ -27,7 +26,7 @@ From Vellvm Require Import
    This file ties things together to concretely defines the semantics of a [Vellvm]
    program. It covers two main tasks to do so: to initialize the memory, and to
    chain together the successive interpreters.
-   As such, the raw denotation of a [Vellvm] program in terms of an [itree] is
+   As such, the raw denotation of a [Vellvm] program in terms of a [ctree] is
    progressively stripped out of its events.
    We provide two such chains of interpretations: a model, that handles the
    internal non-determinism due to under-defined values into the non-determinism
@@ -123,7 +122,7 @@ Section withParams.
 
     The initialization phase allocates and initializes globals, and allocates
    function pointers. This initialization phase is internalized in [Vellvm], it
-   is an [itree] as any other.  *)
+   is a [ctree] as any other.  *)
 
   (** Allocate space for a global *)
   Definition allocate_global (g:global dtyp) : MCFGtop unit :=
@@ -267,7 +266,7 @@ Section withParams.
 
   (**
    We are now ready to define our semantics. Guided by the events and handlers,
-   we work in layers: the first layer is defined as the uninterpreted [itree]
+   we work in layers: the first layer is defined as the uninterpreted [ctree]
    resulting from the denotation of the LLVM program. Each successive handler
    then transform a tree at layer n to a tree at layer (n+1).
    *)
@@ -306,21 +305,40 @@ Section withParams.
 
   (**
      Now that we know how to denote a whole llvm program, we can _interpret_
-     the resulting [itree].
+     the resulting [ctree].
 
-     arg_gen is an itree so that main args can be allocated prior to
+     arg_gen is a ctree so that main args can be allocated prior to
      interpretation (on the correct interpretation level).
+
+     [model_gen] interprets the events and keeps the choices: it is the
+     model.  [interpreter_gen] is the executable semantics, which refines
+     it by resolving them (see [interp_mcfg_exec]).
    *)
-  Definition interpreter_gen
+  Definition denote_gen
+    (ret_typ : dtyp)
+    (entry : function_id)
+    (arg_gen : MCFGtop (list (dtyp * dvalue)))
+    (prog: ll_toplevel_entities) : MCFGtop dvalue :=
+    args <- arg_gen;;
+    denote_vellvm ret_typ entry args
+      (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog))).
+
+  Definition initial_fused_state : FusedS :=
+    (initial_state, ((Build_stack_frame Maps.empty None None,[]), Maps.empty)).
+
+  Definition model_gen
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
     (prog: ll_toplevel_entities) : MCFGbot (Res dvalue) :=
-    let t :=
-      args <- arg_gen;;
-      denote_vellvm ret_typ entry args
-        (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)))
-    in interp_mcfg t (initial_state, ((Build_stack_frame Maps.empty None None,[]), Maps.empty)).
+    interp_mcfg (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
+
+  Definition interpreter_gen
+    (ret_typ : dtyp)
+    (entry : function_id)
+    (arg_gen : MCFGtop (list (dtyp * dvalue)))
+    (prog: ll_toplevel_entities) : MCFGexec (Res dvalue) :=
+    interp_mcfg_exec (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   (**
      Finally, the reference interpreter assumes no user-defined intrinsics and starts
@@ -329,7 +347,7 @@ Section withParams.
   Definition interpreter_param
              (args : list string)
              (prog : ll_toplevel_entities)
-              : MCFGbot _ 
+              : MCFGexec _
     := interpreter_gen (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
 
 End withParams.

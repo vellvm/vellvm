@@ -1,7 +1,6 @@
 module DV = DynamicValues
 open LLVMEvents
 
-open ITreeDefinition
 open Result
 open Interpreter
 
@@ -185,7 +184,7 @@ let help_msg : string =
     "\t h : display this help message\n"
 
 let rec debugger
-    (m : (__ coq_MCFGEbot, Interpreter.interp_state) itree)
+    (m : Interpreter.exec_tree)
     : (DV.dvalue, exit_condition) result =
   let command = read_command () in
   match command with
