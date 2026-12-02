@@ -108,6 +108,18 @@ Any assertion, run under another scheduler of the model:
 The flags `-ghost-allocas` and `-fail-allocas` do the same for
 `-interpret`.
 
+## ASSERT FINITE
+
+```
+; ASSERT FINITE EQ: ...
+; ASSERT FINITE OOM: ...
+```
+
+Any assertion, run in the finite model: addresses are unsigned integers of
+the pointer width of the file's `target datalayout`, and an address outside
+that range is out of memory (see `tests/datalayout/finite-p16.ll`). The
+flag `-finite` runs everything that way.
+
 ## ASSERT UB
 
 ```

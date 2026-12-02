@@ -381,8 +381,14 @@ Definition modules_layout (ms : list ll_toplevel_entities) : string + data_layou
 Definition sched_place := SS_place.
 Definition sched_ghost := SS_ghost.
 Definition sched_fail := SS_fail.
-Definition interpreter dl := interpreter_param (Pa := @ParamsV dl IPZ IPZTheory).
-Definition dvalue_eqb dl := @DynamicValues.dvalue_eqb (@ParamsV dl IPZ IPZTheory).
+(* The parameters of the executable semantics: the program's layout, in the
+   finite or the infinite model. *)
+Definition exec_params (finite : bool) (dl : data_layout) : Params :=
+  if finite then ParamsFinite dl else ParamsInfinite dl.
+
+Definition interpreter finite dl := interpreter_param (Pa := exec_params finite dl).
+Definition dvalue_eqb finite dl := @DynamicValues.dvalue_eqb (exec_params finite dl).
 (* [dvalue_is_canonical t v]: [v] is a value of type [t] in canonical form;
    the test harness checks it of every result it compares. *)
-Definition dvalue_is_canonical dl := @DynamicValues.dvalue_is_canonical (@ParamsV dl IPZ IPZTheory).
+Definition dvalue_is_canonical finite dl :=
+  @DynamicValues.dvalue_is_canonical (exec_params finite dl).

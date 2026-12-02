@@ -576,10 +576,34 @@ width should come from it.
   `i64` is 4-byte aligned in a struct.
 - Tests: `tests/datalayout/`, one file per layout.
 
-Not done: big-endian; the finite pointer type is still `IP64Bit` whatever
-the layout (next step); `Theory/MemoryBytesFacts.v` and `Theory/I2F/*`
+Not done: big-endian; `Theory/MemoryBytesFacts.v` and `Theory/I2F/*`
 (unported) still mention `max_preferred_dtyp_alignment`, now
 `struct_alignment`, and `ParamsV` without a layout.
+
+### The finite model, from the layout
+
+- `IPBit sz` (`Implementations/IPtrFinite.v`) is the `IPtr` of `sz`-bit
+  unsigned integers, with `IPBitTheory sz`. `IP64Bit` is `IPBit 64`.
+- `ParamsFinite dl` uses `IPBit` at the layout's pointer index width;
+  `ParamsInfinite dl` uses `IPZ`. `TopLevel.exec_params finite dl` picks
+  one, and `interpreter` takes the flag: the finite model is executable.
+- Driver: `-finite`. Harness: the prefix `ASSERT FINITE <assertion>`.
+- Tests: `tests/datalayout/finite-p16.ll` (16-bit pointers: the last
+  address, `inttoptr` and GEP past it, objects that do not fit).
+
+Findings from running the whole suite with `-finite` (64-bit pointers):
+seven more tests fail, all the same way. A GEP that steps below address 0
+(`getelementptr i8, ptr null, i64 -1`) is out of memory in the finite
+model. In LLVM it wraps to the top of the address space; in the infinite
+model the address is the negative integer, which `ptrtoint` then reduces
+modulo the width of the integer type. Two things to decide when the
+refinement is redone:
+
+- whether finite GEP wraps (then infinite and finite addresses are related
+  modulo `2^width`, not equal) or stays OOM (covered by the OOM cut);
+- `ptrtoint` in the infinite model ignores the pointer width: with 16-bit
+  pointers address -1 converts to `2^64 - 1` at `i64`, where LLVM gives
+  65535.
 
 ### What is left
 

@@ -239,5 +239,5 @@ let vellvm_debugger
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  let prog = (TopLevel.interpreter !Interpreter.layout (Interpreter.coq_stack_sched !Interpreter.stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog) in
+  let prog = (TopLevel.interpreter !Interpreter.finite !Interpreter.layout (Interpreter.coq_stack_sched !Interpreter.stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog) in
   debugger prog

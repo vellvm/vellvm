@@ -16,18 +16,22 @@ let iptr   = IPtrInfinite.coq_IPZ
    semantics for it.  Set by [set_layout] before a program is run; LLVM's
    default layout until then. *)
 let layout = ref DataLayout.default_layout
-let params = ref (ParamsV.coq_ParamsV DataLayout.default_layout iptr)
+(* Run in the finite model: addresses and [iptr] values are unsigned
+   integers of the layout's pointer width.  Otherwise they are unbounded. *)
+let finite = ref false
+let params = ref (TopLevel.exec_params false DataLayout.default_layout)
 
 (* [modules]: the program first, then what it is linked with.  The first
    module that declares a layout decides.  As LLVM's linker does, the others
    are not required to agree: the result is the layout strings of those
    that differ, for a warning. *)
-let set_layout modules : string list =
+let set_layout ?finite:(fin = !finite) modules : string list =
   match TopLevel.modules_layout modules with
   | Datatypes.Coq_inl msg -> failwith (Camlcoq.camlstring_of_coqstring msg)
   | Datatypes.Coq_inr dl ->
      layout := dl;
-     params := ParamsV.coq_ParamsV dl iptr;
+     finite := fin;
+     params := TopLevel.exec_params fin dl;
      List.filter_map (fun m ->
          match TopLevel.modules_layout [m], TopLevel.module_layout_string m with
          | Datatypes.Coq_inr dl', Some s when not (TopLevel.layout_eqb dl dl') ->
@@ -202,4 +206,4 @@ let interpret
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  step (TopLevel.interpreter !layout (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)
+  step (TopLevel.interpreter !finite !layout (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)
