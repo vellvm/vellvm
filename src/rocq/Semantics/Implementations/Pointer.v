@@ -59,6 +59,11 @@ Section withIPtr.
       intros ?; break_match; abs_eq.
       inv H.
       now apply from_Z_to_Z.
+    - intros x1 x2 x p1 p2 p a1 a2 H1 H2 R; cbn in *.
+      destruct (from_Z x1) eqn:F1; cbn in H1; try discriminate.
+      destruct (from_Z x2) eqn:F2; cbn in H2; try discriminate.
+      edestruct from_Z_between as [i Hi]; [exact F1 | exact F2 | exact R |].
+      rewrite Hi; eexists; reflexivity.
   Qed.
   
   Existing Instance overlaps_ptoi.

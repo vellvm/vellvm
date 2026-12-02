@@ -149,6 +149,15 @@ Proof.
     cbn in *; subst.
   (* TODO : do we need this? Should we assume and leverage it more broadly? *)
     rewrite (proof_irrelevance _ intrange intrange0); auto.
+  - intros z1 z2 z i1 i2 F1 F2 R; cbn in *; unfold from_Z_bits in *.
+    assert (B : forall x, ((x <=? @Integers.max_unsigned sz)%Z && (x >=? 0)%Z = true)
+                     <-> (0 <= x <= @Integers.max_unsigned sz)%Z)
+      by (intros; rewrite Bool.andb_true_iff, Z.leb_le, Z.geb_le; lia).
+    destruct ((z1 <=? Integers.max_unsigned)%Z && (z1 >=? 0)%Z) eqn:E1; [| discriminate].
+    destruct ((z2 <=? Integers.max_unsigned)%Z && (z2 >=? 0)%Z) eqn:E2; [| discriminate].
+    apply B in E1, E2.
+    assert (E : (0 <= z <= @Integers.max_unsigned sz)%Z) by lia.
+    apply B in E; rewrite E; eexists; reflexivity.
 Qed.
 
 (* The 64-bit instance, by name *)

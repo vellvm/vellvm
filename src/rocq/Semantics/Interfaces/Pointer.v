@@ -80,6 +80,15 @@ Class PITheory {P : Provenance} {A : @Pointer P} {P2I : @PI P A} :=
     forall (x : Z) (p : prov) (a : ptr),
       int_to_ptr x p = ret a ->
       ptr_to_int a = x;
+
+    (* The addresses that pointers can have are an interval, whatever the
+       provenance. *)
+    int_to_ptr_between :
+    forall (x1 x2 x : Z) (p1 p2 p : prov) (a1 a2 : ptr),
+      int_to_ptr x1 p1 = ret a1 ->
+      int_to_ptr x2 p2 = ret a2 ->
+      (x1 <= x <= x2)%Z ->
+      exists a, int_to_ptr x p = ret a;
   }.
 
 Open Scope Z.

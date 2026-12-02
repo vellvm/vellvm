@@ -38,7 +38,7 @@ Section withParams.
         try apply ssim_stuck.
       eapply ssim_br_r with (x := v).
       now apply ssim_ret.
-    - destruct c; cbn; try destruct ss;
+    - destruct c; cbn; try destruct ss; repeat destruct (addr_ok_check _);
         (eapply ssim_br_r; now apply ssim_ret).
   Qed.
 

@@ -30,4 +30,5 @@ Proof.
   constructor; cbn; auto.
   - intros z i FROM; inversion FROM; auto.
   - intros z1 z2 i Z1 Z2; inversion Z1; inversion Z2; subst; auto.
+  - intros; eexists; reflexivity.
 Qed.

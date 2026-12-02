@@ -441,12 +441,11 @@ for now.
   Ghost; accesses and `ptrtoint` consult it (`Stuck` on a ghost).
   Done, see "The allocation record" and "Ghosts in the model".
 - The placement choice answers one of: an address, failure, or a ghost
-  address. Done (`Place`). The restriction of the finite model to
-  representable addresses is not.
-- In the executable semantics `mem_sched` never answers "ghost" and never
-  answers "failure" (done). It should answer "failure" in the finite
-  model when no representable address is left; today that case is an OOM
-  raised by `int_to_ptr` after the address is chosen. (Not started.)
+  address, and only addresses that exist. Done, see "Placement in the
+  finite model".
+- In the executable semantics `mem_sched` never answers "ghost". It
+  answers "failure" exactly when the object's addresses do not exist at
+  the bump allocator's address, so never in the infinite model. Done.
 - A progress theorem for the executable semantics. (Not started.)
 
 ### The allocation record
@@ -548,6 +547,31 @@ Limits:
   returns is `Stuck` where a real alloca gives UB. The UB is still there
   on the branch that places the object.
 - A load of pointer bytes at an integer type does not see the ghost.
+
+### Placement in the finite model
+
+- `addr_ok z`: some pointer has address `z` (`int_to_ptr z` succeeds).
+  Always true in the infinite model; the pointer width in the finite one.
+- `place_ok` asks, of `Placed z` and of `Ghost z` alike, that the object's
+  addresses exist, including the one past its end (`object_addr_ok`: the
+  two ends, which is enough because addresses are an interval). That last
+  address is asked for because LLVM objects do not wrap and `inbounds`
+  reaches it.
+- New laws: `from_Z_between` (`IPtrTheory`) and `int_to_ptr_between`
+  (`PITheory`), the interval property, proved for `IPZ` and `IPBit sz`.
+- `mem_sched` checks the two ends at the bump allocator's address and
+  answers `NoPlace` if either does not exist. It does not look for room
+  lower down, so it may fail while freed memory could hold the object.
+- `interp_mcfg_exec_refines` still holds for every setting.
+
+Not covered: `NextKey` (heap, globals, size-0 stack objects) is not
+restricted and has no failure answer. There the model may still pick an
+address that does not exist and `int_to_ptr` raises OOM afterwards, as
+before. That waits for the `malloc` decision.
+
+Not proved: that after a `Placed` answer the allocation cannot raise OOM
+(`int_to_ptr` and `get_consecutive_ptrs` succeed); `object_addr_ok_between`
+is the lemma it needs. Part of the progress theorem.
 
 ### Data layout
 

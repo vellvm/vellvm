@@ -21,6 +21,7 @@ From Vellvm Require Import
   Syntax
   Params
   Semantics.LLVMEvents
+  Semantics.EOU
   Semantics.DynamicValues
   Interfaces.Memory
   Implementations.Memory.
@@ -60,20 +61,49 @@ Definition key_ok {A} (m : IntMap A) (size align : N) (z : Z) : Prop :=
   (align = 0%N \/ (z mod Z.of_N align = 0)%Z) /\
   forall i, (0 <= i < Z.of_N size)%Z -> ~ IM.In (z + i)%Z m.
 
-(* [a] may be where a new stack object goes.  Failing is always allowed,
-   whatever the memory.  The address of a ghost is as
-   that of an object of size 0: not null's, aligned, and nothing more, since
-   the ghost takes no room. *)
-Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
-  match a with
-  | Placed z => key_ok m size align z
-  | Ghost z => key_ok m 0 align z
-  | NoPlace => True
-  end.
-
 Section MemB.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
+
+  (* [z] is an address a pointer can have.  Every integer is one in the
+     infinite model; in the finite model, those of the pointer width. *)
+  Definition addr_ok (z : Z) : Prop :=
+    exists p : ptr, int_to_ptr z nil_prov = raise_ret p.
+
+  Definition addr_ok_check (z : Z) : Datatypes.option (addr_ok z) :=
+    match int_to_ptr z nil_prov as r
+          return Datatypes.option (exists p : ptr, r = raise_ret p) with
+    | raise_ret p => Datatypes.Some (ex_intro _ p eq_refl)
+    | _ => Datatypes.None
+    end.
+
+  (* The addresses of an object at [z] of [size] bytes exist, including the
+     one past its end.  That is said by the two ends, since addresses are an
+     interval ([object_addr_ok_between]). *)
+  Definition object_addr_ok (z : Z) (size : N) : Prop :=
+    addr_ok z /\ addr_ok (z + Z.of_N size).
+
+  Lemma object_addr_ok_between : forall z size i,
+      object_addr_ok z size -> (0 <= i <= Z.of_N size)%Z -> addr_ok (z + i).
+  Proof.
+    intros z size i [[p1 H1] [p2 H2]] R.
+    eapply int_to_ptr_between; [exact H1 | exact H2 | lia].
+  Qed.
+
+  (* [a] may be where a new stack object goes.
+     - [Placed z]: [z] is a free address for it ([key_ok]) and the object's
+       addresses exist.  In the finite model this is what bounds the stack.
+     - [Ghost z]: the address is as that of an object of size 0 (not
+       null's, aligned, and nothing more, since the ghost takes no room),
+       but the addresses of the object it stands for must exist too: they
+       are those of the pointers derived from it.
+     - [NoPlace]: failing is always allowed, whatever the memory. *)
+  Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
+    match a with
+    | Placed z => key_ok m size align z /\ object_addr_ok z size
+    | Ghost z => key_ok m 0 align z /\ object_addr_ok z size
+    | NoPlace => True
+    end.
 
   Variant MemB : Type -> Type :=
     (* the address of a new block, given the allocated memory *)
@@ -181,7 +211,8 @@ Section withParams.
 
       [ss] says how stack objects are placed.  [SS_place], the setting of
       the executable semantics: at the bump allocator's address; never a
-      ghost, never a failure.  [SS_ghost]: every stack object is a ghost,
+      ghost, and a failure only when the object's addresses do not exist
+      there, which happens in the finite model alone.  [SS_ghost]: every stack object is a ghost,
       at the address the bump allocator would have used (so the next object
       placed gets the same address).  [SS_fail]: every stack allocation
       fails.  All three refine the model; the last two are there to
@@ -193,14 +224,18 @@ Section withParams.
           Ret (exist _ (next_key_with_alignment m align)
                  (next_key_with_alignment_ok m size align))
       | Place m size align =>
-          match ss with
-          | SS_place =>
-              Ret (exist (place_ok m size align) (Placed (next_key_with_alignment m align))
-                     (next_key_with_alignment_ok m size align))
-          | SS_ghost =>
-              Ret (exist (place_ok m size align) (Ghost (next_key_with_alignment m align))
-                     (next_key_with_alignment_ok m 0 align))
-          | SS_fail => Ret (exist (place_ok m size align) NoPlace I)
+          let z := next_key_with_alignment m align in
+          (* the bump allocator's address, if the object's addresses exist
+             there; otherwise the allocation fails.  (It does not look for
+             room lower down.) *)
+          match ss, addr_ok_check z, addr_ok_check (z + Z.of_N size) with
+          | SS_place, Datatypes.Some lo, Datatypes.Some hi =>
+              Ret (exist (place_ok m size align) (Placed z)
+                     (conj (next_key_with_alignment_ok m size align) (conj lo hi)))
+          | SS_ghost, Datatypes.Some lo, Datatypes.Some hi =>
+              Ret (exist (place_ok m size align) (Ghost z)
+                     (conj (next_key_with_alignment_ok m 0 align) (conj lo hi)))
+          | _, _, _ => Ret (exist (place_ok m size align) NoPlace I)
           end
       | FreshProv cur =>
           Ret (exist _ (next_provenance cur) (provenance_lt_next_provenance cur))

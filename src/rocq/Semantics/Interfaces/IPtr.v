@@ -62,6 +62,14 @@ Class IPtrTheory {IP : IPtr} :=
     to_Z_to_unsigned :
     forall x,
       to_Z x = to_unsigned x;
+
+    (* The representable integers are an interval. *)
+    from_Z_between :
+    forall (z1 z2 z : Z) (i1 i2 : iptr),
+      from_Z z1 = ret i1 ->
+      from_Z z2 = ret i2 ->
+      (z1 <= z <= z2)%Z ->
+      exists i, from_Z z = ret i;
     
   }.
 
