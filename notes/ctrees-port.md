@@ -252,18 +252,197 @@ use (`Print Assumptions` on `denote_ocfg_prefix` and
   `Step`s through) and the loop of `puts`, which reads memory at each
   iteration.
 
+### Refinement: decisions and open questions
+
+Discussed after the `Equational.v` port, before touching `ruttc`.
+
+**What refinement has to cover.**
+
+- Infinite-to-finite: the same program in two models. Lockstep.
+- Within a model (infinite, and finite), at each interpretation level:
+  different programs, source and optimized. This replaces the notions of
+  refinement dropped when `undef` was removed from the semantics. It must
+  absorb merged blocks, removed jumps, removed or added allocations, and a
+  value relation in which anything refines poison.
+- The two must compose: an optimization proved in the infinite model,
+  followed by infinite-to-finite, gives "finite target refines infinite
+  source".
+
+**Decided.**
+
+- `ruttc` (`Utils/rutt_cutoff.v`) is not ported as it is. Its two cuts are
+  the empty cases of the two kinds of choice (`provenance.md` 6.2):
+  - the left cut (source UB relates to anything) is the empty angelic
+    choice in the source;
+  - the right cut (target OOM relates to anything) is the empty demonic
+    choice in the target.
+- Block jumps and internal calls are `Step`s (see "Decision 3 revised").
+- One relation family, used at every level and in both models, with
+  infinite-to-finite as an instance:
+  - a heterogeneous label relation. The library's `lrel` (`Rask`, `Rrcv`,
+    `RR`) covers events, answers and returned values, including "anything
+    refines poison" and ignoring the final state in the returned value;
+  - the two angel rules of `provenance.md` 6.4 (source angel: for all;
+    target angel: prover picks), the one-sided moves inductive;
+  - a cut for OOM in the target, as a rule of the relation;
+  - weak in `Step` (finite runs are ignored) and divergence-preserving.
+- UB is `angel void` at every level. Pure UB from the denotation (division
+  by zero) exists before the memory handler and the angel only appears at
+  the memory level; one shape for both means "`interp` is monotone" is
+  proved once per handler.
+- OOM stays a visible event, distinct from `Stuck`. Erasing it to `Stuck`
+  (`oom_to_stuck fin ≲ inf`) would do for infinite-to-finite with plain
+  `ssim`, where a stuck target refines everything. Within a model a target
+  that stops must be justified, and then OOM has to remain
+  distinguishable.
+- Arithmetic OOM (`IPtrFinite`: `from_Z`, overflow of add and mul) is
+  deterministic and the infinite side has nothing to match it with: it is
+  handled by the cut.
+
+**Open.**
+
+- Allocation failure: see "Allocation failure and ghost allocations"
+  below. Nothing there is agreed yet.
+- The scheduler cannot fail today. `refine_ctree_ssim` needs
+  `mem_sched c ≲ branch c`; an allocator that gives up while addresses are
+  free would emit an OOM the branch does not have. Either the model's
+  choice includes failure, or the scheduler is complete.
+- `Stuck` in the source. A source angel is "for all": if one of its
+  answers leads to a source `Stuck`, the target must have no behaviour
+  either. So OOM-as-`Stuck` would only be safe on the target side. The
+  infinite model's arithmetic (`IPZ`) raises no OOM; the rest of the
+  infinite model has not been checked.
+- Weak simulation. The library has weak bisimulation (`Eq/WBisim.v`) and
+  no weak simulation, and nothing angelic or UB-aware. `cssim`
+  (`Eq/CSSim.v`: the target is live whenever the source is) is the nearest
+  thing to a liveness clause.
+- Branch labels. `MemB` labels carry the memory, which differs between
+  source and target. `Br` should not be a visible transition, in which
+  case the labels need not match; to be checked against the library.
+
+**Order proposed (not yet agreed).** (1) Settle allocation failure. (2) Define the relation
+and prove it sound for `refines` (`provenance.md` 6.3). (3) Add `AngelE`
+and `Cexposed_prov`, with UB as `angel void`. (4) Redo infinite-to-finite
+against it.
+
+### Allocation failure and ghost allocations
+
+Analysis; nothing in this section is agreed yet.
+
+**The three outcomes considered.** An allocation, demonically:
+(1) succeeds at some free, aligned address; (2) fails with a visible OOM
+and stops; (3) returns without allocating, and the program carries on.
+
+**(3) cannot return poison.** A demonic choice in the source is the
+prover's, and source UB is refined by anything. If the source may pick
+"poison, no allocation", the prover picks it at any `alloca` that is later
+stored through; the store is UB, so every program that uses stack memory is
+refined by every target. The reading "that branch can be pruned"
+(`memory-model.md`) needs the opposite of UB: using the pointer must have
+*no behaviour* (`Stuck`). A stuck source branch cannot simulate a live
+target, so the prover can only pick it when the pointer is never used.
+Call this (3*): the allocation returns a *ghost* pointer.
+
+**Effect on the relation.** All three are demonic branches: no new rule.
+
+- (2) does not remove the OOM cut: a target allocation with no source
+  counterpart (inlining, spills) and arithmetic OOM still need it. (2)
+  buys two other things: the scheduler may fail, and a full finite memory
+  is a branch with (2) left, not an empty branch.
+- (3*) makes `Stuck` mean "no behaviour" in targets too: a target that
+  picks a ghost and uses it is stuck, and that must be vacuously fine. So
+  the liveness clause is about divergence only, not about stopping.
+- (3*) needs a progress theorem for the executable ("the scheduler never
+  picks a ghost and the executable is not stuck"), since stuck targets
+  refine everything.
+
+**Within one model.**
+
+| Transformation | Justified by |
+|---|---|
+| Remove an unused `alloca` (the example of `memory-model.md`) | (3*): the source picks the ghost, memories agree |
+| mem2reg, SROA | Two steps: rewrite loads and stores with the allocation still real, then remove the unused `alloca` by (3*) |
+| Fold `%a == %b` to false for distinct allocas, then remove them | Fold with real addresses, then (3*) |
+| Elide an unused allocation in a loop ("OOM becomes an infinite loop") | (3*): the source picks ghosts and diverges too |
+| Add an allocation (inlining, spills) | The OOM cut |
+| Reorder two allocations | (1): the source picks the target's addresses |
+| Remove an `alloca` whose address is observed | Not justified, correctly |
+| Merge allocas with disjoint lifetimes | None of the three; needs lifetime markers that release the address |
+
+Within the finite model, arithmetic OOM in the source is deterministic, so
+removing a dead computation that overflows is not a refinement, whatever
+the options: optimizations are proved in the infinite model and
+transferred.
+
+**Between infinite and finite.**
+
+- (1): the finite answer set is restricted to representable addresses; it
+  is a subset of the infinite one, so the source picks the same address.
+- (2): matched by the source picking (2), no cut. Necessary once (1) is
+  restricted: otherwise a full memory is an empty branch, the model has no
+  behaviour there and the executable's OOM is not a behaviour of the
+  model. The infinite model must offer (2) as well.
+- (3*): matched one for one.
+- The cut is then needed for arithmetic OOM only.
+
+**Ghost status as part of provenance.** It belongs in the allocation
+record that a provenance id names (the table `provenance.md` calls for,
+gap 3: base, size, liveness), not in the provenance value of the pointer.
+
+| Record status | Meaning | Access through a pointer with this id |
+|---|---|---|
+| Live (base, size) | ordinary allocation | allowed if in bounds, else UB |
+| Dead | freed, or lifetime ended | UB |
+| Ghost | allocation that took no address | `Stuck` |
+
+- Derived pointers need nothing: GEP and copies through memory keep the id.
+- Load, store, `free`, lifetime markers and `ptrtoint` go through the
+  memory state, so one lookup decides between UB and `Stuck`.
+- `ptrtoint` on a ghost is `Stuck`, so a ghost id never enters the exposed
+  set and `inttoptr` cannot pick it: no interaction with the angel.
+- A ghost consumes a fresh id (`Cfresh_prov`) and writes no bytes. The
+  executable scheduler never creates one.
+
+**The address of a ghost.** `icmp`, the `nusw`/`nuw` checks of GEP,
+`ptrtoaddr` and a load of stored pointer bytes at an integer type read the
+address without the memory state, so they cannot see the record. Options:
+
+1. Mark the pointer itself and make these operations `Stuck`. Strict. The
+   pure operations live in `EOU`, which has no "no behaviour" outcome: it
+   needs a fourth one, plumbed through `lift`.
+2. Turn those operations into memory events. Planned for `inbounds`
+   already; for `icmp` it is a larger change to `Denotation.v`.
+3. Give the ghost an arbitrary valid address (non-null, aligned, chosen
+   demonically) that is not reserved, so later allocations may overlap it.
+   Pure operations are untouched; only memory accesses and `ptrtoint` are
+   `Stuck`.
+
+Proposed: option 3 to start with. It is the cheapest, should justify the
+same optimizations (an `alloca` whose only uses are comparisons is removed
+by folding first), and can be tightened to option 1 without changing the
+record. Its cost is in what the model promises the programmer: a
+never-accessed `alloca` may be a ghost whose address equals another
+allocation's, so `a == b` on two such allocas may be true in the model
+(the alloca-equality territory that is open upstream).
+
+**To decide.**
+
+- Adopt (1) + (2) + (3*)?
+- Is "two never-accessed allocas may compare equal" acceptable (option 3),
+  or the strict version (option 1)?
+- `malloc`: there, "return null without allocating" is real behaviour and
+  may be the better third outcome. Not looked at.
+
 ### What is left
 
 - Lift `default_dvalue_draw_ok` to trees: the executable semantics is not
   stuck at a `freeze` whose type has a default. (Deferred.)
-- Port `Utils/rutt_cutoff.v` and `Theory/I2F/*`. These do not build now and
-  come after everything else in `_RocqProject`, so a plain `make` fails
-  there. This needs a decision first: which ctree relation replaces `ruttc`
-  (heterogeneous events, with a cutoff). `ssim`/`sbisim` take a label
-  relation (`lrel`: `Rask`, `Rrcv`, `RR`), which covers the heterogeneous
-  part; the cutoff does not have a counterpart yet.
-  `Utils/Tactics.v`, `Utils/RelationsUtil.v` and the `map_monad_itree`
-  section of `Utils/ListUtil.v` are itree-only and untouched.
+- `Utils/rutt_cutoff.v` and `Theory/I2F/*` do not build and come after
+  everything else in `_RocqProject`, so a plain `make` fails there. They
+  are not to be ported as they are: see "Refinement: decisions and open
+  questions". `Utils/Tactics.v`, `Utils/RelationsUtil.v` and the
+  `map_monad_itree` section of `Utils/ListUtil.v` are itree-only and
+  untouched.
 - Angelic choice for `Cexposed_prov`, with the provenance work.
 - The runtime message "ILL-FORMED itree ERROR" in `Denotation.v` was left
   alone.
