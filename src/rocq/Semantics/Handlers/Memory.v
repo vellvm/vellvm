@@ -217,12 +217,12 @@ Section withParams.
       placed gets the same address).  [SS_fail]: every stack allocation
       fails.  All three refine the model; the last two are there to
       exercise those branches in tests. *)
-  Definition mem_sched (ss : stack_sched) : MemB ~> ctree E B :=
+  Definition mem_answer (ss : stack_sched) : forall T, MemB T -> T :=
     fun T c =>
       match c with
       | NextKey m size align =>
-          Ret (exist _ (next_key_with_alignment m align)
-                 (next_key_with_alignment_ok m size align))
+          exist _ (next_key_with_alignment m align)
+            (next_key_with_alignment_ok m size align)
       | Place m size align =>
           let z := next_key_with_alignment m align in
           (* the bump allocator's address, if the object's addresses exist
@@ -230,16 +230,19 @@ Section withParams.
              room lower down.) *)
           match ss, addr_ok_check z, addr_ok_check (z + Z.of_N size) with
           | SS_place, Datatypes.Some lo, Datatypes.Some hi =>
-              Ret (exist (place_ok m size align) (Placed z)
-                     (conj (next_key_with_alignment_ok m size align) (conj lo hi)))
+              exist (place_ok m size align) (Placed z)
+                (conj (next_key_with_alignment_ok m size align) (conj lo hi))
           | SS_ghost, Datatypes.Some lo, Datatypes.Some hi =>
-              Ret (exist (place_ok m size align) (Ghost z)
-                     (conj (next_key_with_alignment_ok m 0 align) (conj lo hi)))
-          | _, _, _ => Ret (exist (place_ok m size align) NoPlace I)
+              exist (place_ok m size align) (Ghost z)
+                (conj (next_key_with_alignment_ok m 0 align) (conj lo hi))
+          | _, _, _ => exist (place_ok m size align) NoPlace I
           end
       | FreshProv cur =>
-          Ret (exist _ (next_provenance cur) (provenance_lt_next_provenance cur))
+          exist _ (next_provenance cur) (provenance_lt_next_provenance cur)
       end.
+
+  Definition mem_sched (ss : stack_sched) : MemB ~> ctree E B :=
+    fun T c => Ret (mem_answer ss c).
 
   Definition handle_intrinsic {E B} (h : memM ~> stateT state (ctree E B))
     : IntrinsicE ~> stateT state (ctree E B) :=

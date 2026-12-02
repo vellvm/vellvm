@@ -446,7 +446,8 @@ for now.
 - In the executable semantics `mem_sched` never answers "ghost". It
   answers "failure" exactly when the object's addresses do not exist at
   the bump allocator's address, so never in the infinite model. Done.
-- A progress theorem for the executable semantics. (Not started.)
+- A progress theorem for the executable semantics. Done for the memory
+  handlers, not for whole programs: see "Progress of the memory handlers".
 
 ### The allocation record
 
@@ -571,7 +572,8 @@ before. That waits for the `malloc` decision.
 
 Not proved: that after a `Placed` answer the allocation cannot raise OOM
 (`int_to_ptr` and `get_consecutive_ptrs` succeed); `object_addr_ok_between`
-is the lemma it needs. Part of the progress theorem.
+is the lemma it needs. (Not needed for the progress theorem as proved:
+OOM is a visible failure there, not a stuck state.)
 
 ### Data layout
 
@@ -628,6 +630,63 @@ refinement is redone:
 - `ptrtoint` in the infinite model ignores the pointer width: with 16-bit
   pointers address -1 converts to `2^64 - 1` at `i64`, where LLVM gives
   65535.
+
+### Progress of the memory handlers
+
+`Stuck` means "no behaviour", and a stuck target refines everything, so
+the executable semantics must be shown never to get there through a ghost.
+Proved for one event at a time; not yet for a whole program.
+
+`Theory/MemoryProgress.v`, on the memory monad (no trees):
+
+- `ghost_free σ`: no allocation record of `σ` is a ghost.
+  `initial_state_ghost_free`.
+- `safe Q σ m`: `m` run from `σ` never reaches `Mstuck` and ends in `Q`,
+  whatever the answers to its choices, provided no placement is answered
+  `Ghost`. OOM, UB and errors are allowed ends. `gsafe m`: from a
+  ghost-free state, safe and ending ghost-free.
+- `handle_memoryM_safe`, `handle_intrinsicM_safe`: `gsafe` of every
+  `MemoryE` and `IntrinsicE` event (so of `memcpy`, `memmove`, `memset`,
+  `malloc`, `free`, lifetimes and the rest).
+- `mem_run ss m σ`: the monad run with the scheduler's answers
+  (`mem_answer ss`, factored out of `mem_sched`), as a function to an
+  outcome (`MO_ret`, `MO_oom`, `MO_ub`, `MO_err`, `MO_stuck`).
+  `mem_run_memory_progress`, `mem_run_intrinsic_progress`: for
+  `ss <> SS_ghost` and a ghost-free state the outcome is not `MO_stuck`
+  and its state is ghost-free.
+
+`Theory/CTree/MemoryExec.v`, the bridge to trees:
+
+- `refine_memM_model`: `refine g (memM_model m σ) ≃ out_tree (mem_run ss
+  m σ)` for any `g` that answers `MemB` as `mem_answer ss` does
+  (`exec_sched ss` does: `exec_sched_mem`).
+- `memory_event_progress`, `intrinsic_event_progress`: the scheduled tree
+  of an event from a ghost-free state is the tree of an outcome that is
+  not stuck.
+
+The statement holds for `SS_place` and `SS_fail`, in both the finite and
+the infinite model, and fails for `SS_ghost` as it should. No axioms
+beyond those already used (`eq_rect_eq`; the handlers' closure also has
+functional extensionality and the classical reals of the float library).
+
+What a whole-program theorem still needs:
+
+- Lifting through `interp_state` (the handler is run at every memory
+  event, with `ghost_free` as the invariant of the state), through
+  `interp_intrinsics`, and through `refine`: `refine` of `interp_state`
+  is not `interp_state` of `refine`, so this is a coinductive proof about
+  `interp_mcfg_exec`, not a corollary. `has_post` (`Theory/CTree/
+  HasPost.v`) carries invariants but says nothing about `Stuck`; a
+  "not stuck" predicate on trees up to `≃` is the missing piece.
+- The other source of `Stuck` in the executable: `freeze` at a type with
+  no default value (`draw_default`). This is real, not a proof gap, so
+  the statement must exclude it or the lemma `default_dvalue_draw_ok`
+  must be lifted (deferred). These two are the only places the
+  semantics writes `Stuck` (`Handlers/Draw.v`, and `Mstuck` in
+  `Handlers/Memory.v`).
+- With both, the statement is: from the initial state,
+  `interp_mcfg_exec SS_place` of a program with no such `freeze` has no
+  reachable `Stuck`.
 
 ### What is left
 

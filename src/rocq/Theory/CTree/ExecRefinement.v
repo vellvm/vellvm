@@ -38,8 +38,7 @@ Section withParams.
         try apply ssim_stuck.
       eapply ssim_br_r with (x := v).
       now apply ssim_ret.
-    - destruct c; cbn; try destruct ss; repeat destruct (addr_ok_check _);
-        (eapply ssim_br_r; now apply ssim_ret).
+    - unfold mem_sched. eapply ssim_br_r. now apply ssim_ret.
   Qed.
 
   Theorem interp_mcfg_exec_refines ss {R} (t : MCFGtop R) s :
