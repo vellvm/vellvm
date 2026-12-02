@@ -121,15 +121,17 @@ Section withParams.
 
   (* [freeze] gives the default value of the type ([draw_default]); memory
      is allocated by a bump allocator ([mem_sched]). *)
-  Definition exec_sched : ModelB ~> MCFGexec :=
+  Definition exec_sched (ghosts : bool) : ModelB ~> MCFGexec :=
     fun _ c =>
       match c with
       | inl1 c => draw_default c
-      | inr1 c => mem_sched c
+      | inr1 c => mem_sched ghosts c
       end.
 
-  Definition interp_mcfg_exec {R} (t: MCFGtop R) s : MCFGexec (Res R) :=
-    refine exec_sched (interp_mcfg t s).
+  (* [ghosts]: make every stack object a ghost (see [mem_sched]); [false]
+     for the ordinary executable semantics. *)
+  Definition interp_mcfg_exec (ghosts : bool) {R} (t: MCFGtop R) s : MCFGexec (Res R) :=
+    refine (exec_sched ghosts) (interp_mcfg t s).
 
 End withParams.
 

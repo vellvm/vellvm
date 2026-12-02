@@ -72,6 +72,28 @@ This represents a test case asserting that the result of calling function
 This represents a test case asserting that the result of calling function
 `@function_name` with the given inputs fails.
 
+## ASSERT STUCK
+
+```
+; ASSERT STUCK: call <typ> <@function_name> (<typ_1> <lit_1>, ..., <typ_n> <lit_n>)
+```
+
+Asserts that the call has no behaviour: the interpreter gets stuck, which
+is neither an error nor UB. Under the ordinary scheduler this only happens
+at a `freeze` whose type has no default value.
+
+## ASSERT GHOST
+
+```
+; ASSERT GHOST EQ: ...
+; ASSERT GHOST STUCK: ...
+```
+
+Any assertion, run under the scheduler that makes every `alloca` a ghost:
+the object takes no memory, and accessing it is stuck (see
+`tests/memory/ghost-alloca.ll`). The flag `-ghost-allocas` does the same
+for `-interpret`.
+
 ## ASSERT UB
 
 ```

@@ -186,6 +186,26 @@ Section GEP.
         (off' =? 0) && gep_inbounds_null_ok off' steps'
     end.
 
+  (* The part of [inbounds] that does need them.  LangRef: "The base
+     pointer has an in bounds address of the allocated object that it is
+     based on", and so has the result of each step, where the "in bounds
+     addresses for an allocated object are all the addresses that point
+     into the object, plus the address one past the end".  The object is
+     the range [lo, hi); the memory supplies it (see the [InBounds] event). *)
+  Fixpoint gep_inbounds_obj_ok (lo hi addr off : Z) (steps : list (Z * Z)) : bool :=
+    (lo <=? addr + off) && (addr + off <=? hi)
+    && match steps with
+       | [] => true
+       | (k, size) :: steps' => gep_inbounds_obj_ok lo hi addr (off + k * size) steps'
+       end.
+
+  Definition gep_in_bounds (t : dtyp) (a : ptr) (vs : list dvalue) (base : Z) (size : N) : bool :=
+    match gep_steps t vs with
+    | raise_ret (NoPois steps) =>
+        gep_inbounds_obj_ok base (base + Z.of_N size) (ptr_to_int a) 0 steps
+    | _ => true
+    end.
+
   (* The rules about truncating an index wider than the index type, which
      [gep_steps] has already done.  LangRef [nusw]: "the truncation to the
      pointer index type preserves the signed value (trunc nsw)"; [nuw]: "the

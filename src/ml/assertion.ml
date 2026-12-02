@@ -3,6 +3,8 @@
      ; ASSERT EQ: texp = <call>
      ; ASSERT SUCCEEDS: <call>
      ; ASSERT FAILS: call i64 @run()
+     ; ASSERT STUCK: <call>
+     ; ASSERT GHOST <any of the above>
      
   See README.md for more details. *)
 open VellvmLib
@@ -18,6 +20,10 @@ type test =
   | SuccessTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
   | FailsTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
   | UBTest of int * function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  (* the call has no behaviour: the executable semantics is stuck *)
+  | StuckTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  (* the test, run with the scheduler that makes every alloca a ghost *)
+  | GhostTest of test
 
 let ocaml_of_EOU (c : 'x EOU.coq_EOU) : 'x =
   match c with
@@ -64,6 +70,8 @@ let rec parse_assertion (line : string) : test list =
       ; parse_succeeds_assertion line
       ; parse_fails_assertion line
       ; parse_ub_assertion line
+      ; parse_stuck_assertion line
+      ; parse_ghost_assertion line
       ]
     in
     List.flatten assertions
@@ -130,6 +138,27 @@ and parse_fails_assertion (line : string) : test list =
     (* let _ = print_endline "parsed rhs" in *)
     let fn, args = instr_to_call_data r in
     [FailsTest (fn, args)]
+
+and parse_stuck_assertion (line : string) : test list =
+  (* ws* "ASSERT" ws+ "STUCK" ws* ':' ws*  (anything+ as r) *)
+  let regex = "^[ \t]*;[ \t]*ASSERT[ \t]+STUCK[ \t]*:[ \t]*\\(.*\\)" in
+  if not (Str.string_match (Str.regexp regex) line 0) then []
+  else
+    let rhs = Str.matched_group 1 line in
+    let r =
+      try Llvm_lexer.parse_test_call (Lexing.from_string rhs)
+      with _ -> failwith (Printf.sprintf "ill-formed assert stuck: %s" rhs)
+    in
+    let fn, args = instr_to_call_data r in
+    [StuckTest (fn, args)]
+
+and parse_ghost_assertion (line : string) : test list =
+  (* ws* "ASSERT" ws+ "GHOST" ws+ (an assertion, without its "ASSERT") *)
+  let regex = "^[ \t]*;[ \t]*ASSERT[ \t]+GHOST[ \t]+\\(.*\\)" in
+  if not (Str.string_match (Str.regexp regex) line 0) then []
+  else
+    let rest = Str.matched_group 1 line in
+    List.map (fun t -> GhostTest t) (parse_assertion ("; ASSERT " ^ rest))
 
 and parse_ub_assertion (line : string) : test list =
   (* ws* "ASSERT" ws+ "UB" ws+ N+ ws* ':' ws*  (anything+ as r) *)
@@ -216,8 +245,12 @@ let dvalue_eq_assertion name (ty:DynamicTypes.dtyp) (expected : DV.dvalue) (got 
   end
 
 
-let make_test_h run name ll_ast t : (string * Assert.assertion) option =
+(* [run ghosts]: run a call; with [ghosts], under the scheduler that makes
+   every alloca a ghost. *)
+let rec make_test_h ?(ghosts = false) run name ll_ast t : (string * Assert.assertion) option =
   let open Format in
+  let run_ghosts = run in
+  let run = run ghosts in
   (* TODO: ll_ast is of type list (toplevel_entity typ (block typ * list (block typ))) *)
   (* Can just replace this with the newer ones? *)
   let run_to_value dtyp entry args ll_ast () : DV.dvalue =
@@ -264,6 +297,22 @@ let make_test_h run name ll_ast t : (string * Assert.assertion) option =
        | Error e -> failwith (Result.string_of_exit_condition e)
      in
      Some (expected_str, result)
+
+  | StuckTest (entry, args) ->
+     let str =
+       Printf.sprintf "STUCK %s(%s)" (Interpreter.string_of_function_id entry) (args_str args)
+     in
+     let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in
+     Some (str, fun () ->
+                match run t_void entry args ll_ast with
+                | Error (Stuck _) -> ()
+                | Error e -> failwith (Result.string_of_exit_condition e)
+                | Ok dv ->
+                   failwith (Printf.sprintf "expected to be stuck, but got %s" (Interpreter.string_of_dvalue dv)))
+
+  | GhostTest t ->
+     Option.map (fun (str, a) -> ("GHOST " ^ str, a))
+       (make_test_h ~ghosts:true run_ghosts name ll_ast t)
 
   | FailsTest (entry, args) ->
       let str =

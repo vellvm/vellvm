@@ -49,6 +49,10 @@ let string_of_bytes (bytes : Integers.bit_int list) : bytes =
 
 let debug_flag = ref false
 
+(* Run with the scheduler that makes every stack object a ghost (see
+   [mem_sched] in Handlers/Memory.v). *)
+let ghost_allocas = ref false
+
 (** Print a debug message to stdout if the `debug_flag` is enabled.
 
     This is used to implement `debugE` events.
@@ -88,8 +92,8 @@ let single_step (m : exec_tree)
   (* A stuck tree: the scheduler had no value to choose *)
   | StuckF ->
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
-     print_string (loc_str ^ ": stuck: no value to choose (freeze at a type with no default value?)\n");
-     Either.right (Error (Failed loc_str))
+     print_string (loc_str ^ ": stuck: no behaviour (freeze at a type with no default value, or an access through a ghost pointer)\n");
+     Either.right (Error (Stuck loc_str))
   (* Internal steps compute as nothing *)
   | StepF x | GuardF x ->
      if !debug_flag then begin
@@ -171,4 +175,4 @@ let interpret
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  step (TopLevel.interpreter (List.map Camlcoq.coqstring_of_camlstring args) prog)
+  step (TopLevel.interpreter !ghost_allocas (List.map Camlcoq.coqstring_of_camlstring args) prog)

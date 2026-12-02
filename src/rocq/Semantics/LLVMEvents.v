@@ -89,6 +89,14 @@ Section withParams.
     | Load   (t : dtyp) (a : dvalue) : MemoryE dvalue
     | Store (t : dtyp) (a : dvalue) (v : dvalue) : MemoryE unit
     | Conv (cv : impure_conversion) (t_from : dtyp) (v : dvalue) (t_to : dtyp) : MemoryE dvalue
+    (* The part of [getelementptr inbounds] that depends on the memory:
+       [r] is the result of the [getelementptr] of type [t] from [a] with
+       indices [vs], computed without the bounds of the object [a] is based
+       on.  The answer is [r], or poison if a step leaves the object. *)
+    | InBounds (t : dtyp) (a : dvalue) (vs : list dvalue) (r : dvalue) : MemoryE dvalue
+    (* The object [a] points to becomes read-only.  Not an instruction: it
+       ends the initialization of a [constant] global (see TopLevel.v). *)
+    | Seal (a : dvalue) : MemoryE unit
   .
   
   Definition mem_push {E B} `{MemoryE -< E}                      : ctree E B _ := trigger MemPush.
@@ -97,6 +105,8 @@ Section withParams.
   Definition load     {E B} `{MemoryE -< E} t a                  : ctree E B _ := trigger (Load t a).
   Definition store    {E B} `{MemoryE -< E} t a v                : ctree E B _ := trigger (Store t a v).
   Definition conv  {E B} `{MemoryE -< E} cv t_from v t_to     : ctree E B _ := trigger (Conv cv t_from v t_to).
+  Definition in_bounds {E B} `{MemoryE -< E} t a vs r         : ctree E B _ := trigger (InBounds t a vs r).
+  Definition seal  {E B} `{MemoryE -< E} a                    : ctree E B _ := trigger (Seal a).
   
   (* The choice resolving the non-determinism of [freeze]: an arbitrary value
      meant to be of type [dt].  It is a branching node of the tree, not an

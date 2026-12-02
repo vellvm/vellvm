@@ -379,7 +379,9 @@ Section Denotation.
     | OP_GetElementPtr flags dt1 (dt2, ptrval) idxs =>
         vptr <- denote_exp (Some dt2) ptrval ;;
         vs <- map_monad (fun '(dt, index) => denote_exp (Some dt) index) idxs ;;
-        lift (eval_gep flags dt1 vptr vs)
+        r <- lift (eval_gep flags dt1 vptr vs) ;;
+        (* being in bounds of the object depends on the memory *)
+        if gep_inbounds flags then in_bounds dt1 vptr vs r else ret r
 
      | OP_ExtractElement (dt_vec, vecop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;

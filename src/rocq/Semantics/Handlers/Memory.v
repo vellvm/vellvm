@@ -60,6 +60,15 @@ Definition key_ok {A} (m : IntMap A) (size align : N) (z : Z) : Prop :=
   (align = 0%N \/ (z mod Z.of_N align = 0)%Z) /\
   forall i, (0 <= i < Z.of_N size)%Z -> ~ IM.In (z + i)%Z m.
 
+(* [a] may be where a new stack object goes.  The address of a ghost is as
+   that of an object of size 0: not null's, aligned, and nothing more, since
+   the ghost takes no room. *)
+Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
+  match a with
+  | Placed z => key_ok m size align z
+  | Ghost z => key_ok m 0 align z
+  end.
+
 Section MemB.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
@@ -67,6 +76,8 @@ Section MemB.
   Variant MemB : Type -> Type :=
     (* the address of a new block, given the allocated memory *)
     | NextKey (m : memory) (size align : N) : MemB {z : Z | key_ok m size align z}
+    (* where a new stack object goes, given the allocated memory *)
+    | Place (m : memory) (size align : N) : MemB {a : placement | place_ok m size align a}
     (* a provenance not used so far, given the last one used *)
     | FreshProv (cur : provenance) : MemB {p : provenance | provenance_lt cur p}.
 
@@ -135,7 +146,8 @@ Section withParams.
 
   Definition with_provenance (σ : state) (p : provenance) : state :=
     {| state_memory_stack := σ.(state_memory_stack) ;
-       state_provenance := p |}.
+       state_provenance := p ;
+       state_allocs := σ.(state_allocs) |}.
 
   (** The model: the choices of [memS] are choices of the tree. *)
   Fixpoint memM_model `{MemB -< B}
@@ -145,11 +157,15 @@ Section withParams.
               | Moom s => raiseOOM s
               | Mub s => raiseUB s
               | Merr s => raise s
+              | Mstuck => Stuck
               | Mget   k => memM_model (k σ) σ
               | Mput σ' k => memM_model (k tt) σ'
               | Mchoose (Cnext_key size align) k =>
                   z <- branch (NextKey σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
                   memM_model (k (proj1_sig z)) σ
+              | Mchoose (Cplace size align) k =>
+                  a <- branch (Place σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
+                  memM_model (k (proj1_sig a)) σ
               (* the state remembers the last provenance used, so that the
                  next one differs from all the earlier ones *)
               | Mchoose Cfresh_prov k =>
@@ -159,13 +175,25 @@ Section withParams.
               | Mchoose Cexposed_prov k => memM_model (k None) σ
               end.
 
-  (** The scheduler: the address and provenance of a bump allocator. *)
-  Definition mem_sched : MemB ~> ctree E B :=
+  (** The scheduler: the address and provenance of a bump allocator.
+
+      With [ghosts = false], the setting of the executable semantics, it
+      never makes a ghost.  With [ghosts = true] every stack object is a
+      ghost, at the address the bump allocator would have used (so the next
+      object placed gets the same address).  That is another refinement of
+      the model, there to exercise the ghost branches in tests. *)
+  Definition mem_sched (ghosts : bool) : MemB ~> ctree E B :=
     fun T c =>
       match c with
       | NextKey m size align =>
           Ret (exist _ (next_key_with_alignment m align)
                  (next_key_with_alignment_ok m size align))
+      | Place m size align =>
+          if ghosts
+          then Ret (exist (place_ok m size align) (Ghost (next_key_with_alignment m align))
+                      (next_key_with_alignment_ok m 0 align))
+          else Ret (exist (place_ok m size align) (Placed (next_key_with_alignment m align))
+                      (next_key_with_alignment_ok m size align))
       | FreshProv cur =>
           Ret (exist _ (next_provenance cur) (provenance_lt_next_provenance cur))
       end.

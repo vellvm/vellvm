@@ -155,6 +155,11 @@ let args =
     , "enable debugging trace output"
     )
 
+  ; ( "-ghost-allocas"
+    , Set Interpreter.ghost_allocas
+    , "make every alloca a ghost: it takes no memory, and accessing it is stuck"
+    )
+
   ; ( "-debugger"
     , Set debugger
     , "debug an ll program (use `h` at prompt to get help)"

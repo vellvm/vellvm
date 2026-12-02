@@ -38,9 +38,19 @@ Import Logic.
 
 Open Scope Z.
 
+(* Where a stack object is put.  [Ghost]: the object takes no address
+   range; its pointer has the address [z] all the same, which stays free for
+   later allocations, and using the pointer to access memory has no
+   behaviour ([Mstuck]).  See notes/ctrees-port.md, "Allocation failure and
+   ghost allocations". *)
+Variant placement : Set :=
+| Placed (z : Z)
+| Ghost (z : Z).
+
 (* Memory choices *)
 Variant memC : Type :=
 | Cnext_key (size:N) (align:N) : memC 
+| Cplace (size:N) (align:N) : memC
 | Cfresh_prov : memC 
 | Cexposed_prov : memC
 .
@@ -49,6 +59,7 @@ Definition memCType {P:Type} : memC -> Type :=
   fun mc => 
   match mc with
   | Cnext_key size align => Z
+  | Cplace size align => placement
   | Cfresh_prov => P
   | Cexposed_prov => (option P) 
   end.
@@ -58,6 +69,9 @@ Inductive memS {S A P : Type} (X : Type) : Type :=
 | Moom (s : string) : memS X
 | Mub  (s : string) : memS X
 | Merr (s : string) : memS X
+(* No behaviour: this execution does not exist.  Not an error and not UB;
+   used for an access through a ghost pointer. *)
+| Mstuck : memS X
 | Mget (k : S -> memS X) : memS X
 (* [k] is thunked ([unit -> memS X], not a bare [memS X]) so that
    [memS_bind]'s [Mput] arm can defer its recursive call inside a closure
@@ -72,6 +86,7 @@ Arguments memS : clear implicits.
 Arguments Moom {S A P} [X].
 Arguments Mub  {S A P} [X].
 Arguments Merr {S A P} [X].
+Arguments Mstuck {S A P} {X}.
 Arguments Mget {S A P} [X].
 Arguments Mput {S A P} [X].
 Arguments Mchoose {S A P} [X].
@@ -95,6 +110,7 @@ Fixpoint memS_bind {S A P X Y} (c : memS S A P X) (k : X -> memS S A P Y) : memS
   | Moom s => Moom s
   | Mub s => Mub s
   | Merr s => Merr s
+  | Mstuck => Mstuck
   | Mget g => Mget (fun σ => memS_bind (g σ) k)
   (* Closure-wrapped like every other case: constructing this [Mput]
      must not force [memS_bind (g tt) k] eagerly. A long chain of writes
@@ -120,9 +136,12 @@ Definition lift {S A P} : EOU ~> memS S A P :=
 Definition mub        {S A P X} s : memS S A P X := Mub s.
 Definition merr       {S A P X} s : memS S A P X := Merr s.
 Definition moom       {S A P X} s : memS S A P X := Moom s.
+Definition mstuck     {S A P X} : memS S A P X := Mstuck.
 Definition put {S A P} (σ: S) : memS S A P unit := Mput σ (fun _ => ret tt).
 Definition get {S A P}  : memS S A P S := Mget (fun σ => ret σ).
 Definition next_key {S A P} size align : memS S A P Z := Mnext_key size align (fun a => ret a). 
+Definition place {S A P} size align : memS S A P placement :=
+  Mchoose (Cplace size align) (fun a => ret a).
 Definition fresh_prov {S A P} : unit -> memS S A P P := fun _ => Mfresh_prov (fun p => ret p).
 Definition exposed_prov {S A P} : unit -> memS S A P (option P) := fun _ => Mexposed_prov (fun p => ret p). 
 
@@ -197,5 +216,17 @@ Class MemoryModelPrimitives {Pa : Params} :=
     (** Frame stacks *)
     mempush : memM unit ;
     mempop  : memM unit ;
+
+    (** Allocation records *)
+    (* The address range (base, size) of the object the pointer is based
+       on, if the memory knows it. *)
+    object_bounds : ptr -> memM (option (Z * N)) ;
+    (* The object the pointer is based on becomes read-only. *)
+    seal_object : ptr -> memM unit ;
+    (* [llvm.lifetime.start] ([true]) and [llvm.lifetime.end] ([false]) *)
+    set_lifetime : bool -> ptr -> memM unit ;
+    (* No behaviour if the pointer is based on a ghost object; to be used
+       where the address of the object is needed for real. *)
+    not_ghost : ptr -> memM unit ;
 
   }.

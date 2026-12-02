@@ -212,7 +212,10 @@ Section withParams.
          | None => ret (poison_of_dtyp dt)
          | Some e => denote_exp (Some dt) e
          end ;;
-    store dt a uv.
+    store dt a uv ;;
+    (* LangRef (Global Variables): a [constant] is never modified once it
+       is initialized *)
+    if g_constant g then seal a else ret tt.
 
   Definition initialize_globals (gs:list (global dtyp)): MCFGtop unit :=
     loop_monad initialize_global gs.
@@ -334,21 +337,23 @@ Section withParams.
     interp_mcfg (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   Definition interpreter_gen
+    (ghosts : bool)
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
     (prog: ll_toplevel_entities) : MCFGexec (Res dvalue) :=
-    interp_mcfg_exec (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
+    interp_mcfg_exec ghosts (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   (**
      Finally, the reference interpreter assumes no user-defined intrinsics and starts
      from "main" using bogus initial inputs.
    *)
   Definition interpreter_param
+             (ghosts : bool)
              (args : list string)
              (prog : ll_toplevel_entities)
               : MCFGexec _
-    := interpreter_gen (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
+    := interpreter_gen ghosts (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
 
 End withParams.
 

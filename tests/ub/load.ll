@@ -464,6 +464,33 @@ define i32 @load_after_lifetime_end() {
 ; ... but a load from a dead *heap* object is UB.  (Covered above by
 ; @load_after_free.)
 
+; llvm.lifetime.start makes the contents uninitialized again: what was
+; stored in an earlier lifetime is not read back.
+define i32 @load_after_lifetime_restart() {
+  %p = alloca i32
+  call void @llvm.lifetime.start.p0(ptr %p)
+  store i32 1, ptr %p
+  call void @llvm.lifetime.end.p0(ptr %p)
+  call void @llvm.lifetime.start.p0(ptr %p)
+  %v = load i32, ptr %p
+  call void @llvm.lifetime.end.p0(ptr %p)
+  ret i32 %v
+}
+
+; ASSERT EQ: i32 poison = call i32 @load_after_lifetime_restart()
+
+; Control: within its lifetime the object behaves as usual.
+define i32 @load_within_lifetime() {
+  %p = alloca i32
+  call void @llvm.lifetime.start.p0(ptr %p)
+  store i32 5, ptr %p
+  %v = load i32, ptr %p
+  call void @llvm.lifetime.end.p0(ptr %p)
+  ret i32 %v
+}
+
+; ASSERT EQ: i32 5 = call i32 @load_within_lifetime()
+
 !0 = !{}
 !1 = !{i64 8}
 !2 = !{i64 4}
@@ -734,6 +761,18 @@ define i32 @ub_case_42() {
   ret i32 %r
 }
 
+; case 43 (line 480): ASSERT EQ: i32 poison = call i32 @load_after_lifetime_restart()
+define i32 @ub_case_43() {
+  %r = call i32 @load_after_lifetime_restart()
+  ret i32 %r
+}
+
+; case 44 (line 492): ASSERT EQ: i32 5 = call i32 @load_within_lifetime()
+define i32 @ub_case_44() {
+  %r = call i32 @load_within_lifetime()
+  ret i32 %r
+}
+
 @ub_fmt_start = private unnamed_addr constant [16 x i8] c"case %d: start\0A\00"
 @ub_fmt_ret = private unnamed_addr constant [18 x i8] c"case %d: returned\00"
 @ub_fmt_int = private unnamed_addr constant [6 x i8] c" %lld\00"
@@ -795,6 +834,8 @@ dispatch:
     i32 40, label %case40
     i32 41, label %case41
     i32 42, label %case42
+    i32 43, label %case43
+    i32 44, label %case44
   ]
 case0:
   call i32 (ptr, ...) @printf(ptr @ub_fmt_start, i32 0)
@@ -1137,6 +1178,22 @@ case42:
   call i32 (ptr, ...) @printf(ptr @ub_fmt_ret, i32 42)
   %c42_0 = sext i32 %c42_r to i64
   call i32 (ptr, ...) @printf(ptr @ub_fmt_int, i64 %c42_0)
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_nl)
+  ret i32 0
+case43:
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_start, i32 43)
+  %c43_r = call i32 @ub_case_43()
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_ret, i32 43)
+  %c43_0 = sext i32 %c43_r to i64
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_int, i64 %c43_0)
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_nl)
+  ret i32 0
+case44:
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_start, i32 44)
+  %c44_r = call i32 @ub_case_44()
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_ret, i32 44)
+  %c44_0 = sext i32 %c44_r to i64
+  call i32 (ptr, ...) @printf(ptr @ub_fmt_int, i64 %c44_0)
   call i32 (ptr, ...) @printf(ptr @ub_fmt_nl)
   ret i32 0
 bad:

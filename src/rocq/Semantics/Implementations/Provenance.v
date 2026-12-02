@@ -67,6 +67,13 @@ Instance ProvenanceV : Provenance :=
 
     provenance_to_prov pr := Some [pr];
 
+    allocation_id_key aid := option_map Z.of_N aid;
+    prov_allocation_id pr :=
+      match pr with
+      | Some [n] => Some (Some n)
+      | _ => None
+      end;
+
     initial_provenance := 0%N;
     next_provenance pr := N.succ pr;
 

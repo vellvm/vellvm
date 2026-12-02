@@ -301,8 +301,8 @@ Discussed after the `Equational.v` port, before touching `ruttc`.
 
 **Open.**
 
-- Allocation failure: see "Allocation failure and ghost allocations"
-  below. Nothing there is agreed yet.
+- Allocation failure: decided, see "Allocation failure and ghost
+  allocations" below (`malloc` excepted).
 - The scheduler cannot fail today. `refine_ctree_ssim` needs
   `mem_sched c ≲ branch c`; an allocator that gives up while addresses are
   free would emit an OOM the branch does not have. Either the model's
@@ -320,14 +320,17 @@ Discussed after the `Equational.v` port, before touching `ruttc`.
   source and target. `Br` should not be a visible transition, in which
   case the labels need not match; to be checked against the library.
 
-**Order proposed (not yet agreed).** (1) Settle allocation failure. (2) Define the relation
+**Order proposed (not yet agreed).** (1) Settle allocation failure (done). (2) Define the relation
 and prove it sound for `refines` (`provenance.md` 6.3). (3) Add `AngelE`
 and `Cexposed_prov`, with UB as `angel void`. (4) Redo infinite-to-finite
 against it.
 
 ### Allocation failure and ghost allocations
 
-Analysis; nothing in this section is agreed yet.
+Decided: an allocation has the three outcomes (1) + (2) + (3*) below, and
+a ghost has an arbitrary unreserved address (option 3 below), so two
+never-accessed allocas may compare equal in the model. `malloc` is left
+aside for now. The rest of the section is the analysis behind this.
 
 **The three outcomes considered.** An allocation, demonically:
 (1) succeeds at some free, aligned address; (2) fails with a visible OOM
@@ -396,8 +399,11 @@ gap 3: base, size, liveness), not in the provenance value of the pointer.
 | Ghost | allocation that took no address | `Stuck` |
 
 - Derived pointers need nothing: GEP and copies through memory keep the id.
-- Load, store, `free`, lifetime markers and `ptrtoint` go through the
-  memory state, so one lookup decides between UB and `Stuck`.
+- Load, store, `free` and `ptrtoint` go through the memory state, so one
+  lookup decides between UB and `Stuck`.
+- Lifetime markers are not accesses: on a ghost they only set the flag.
+  (Otherwise an alloca with markers and no other use, which is what dead
+  store elimination leaves behind, could never be a ghost.)
 - `ptrtoint` on a ghost is `Stuck`, so a ghost id never enters the exposed
   set and `inttoptr` cannot pick it: no interaction with the angel.
 - A ghost consumes a fresh id (`Cfresh_prov`) and writes no bytes. The
@@ -417,7 +423,7 @@ address without the memory state, so they cannot see the record. Options:
    Pure operations are untouched; only memory accesses and `ptrtoint` are
    `Stuck`.
 
-Proposed: option 3 to start with. It is the cheapest, should justify the
+Decided: option 3. It is the cheapest, should justify the
 same optimizations (an `alloca` whose only uses are comparisons is removed
 by folding first), and can be tightened to option 1 without changing the
 record. Its cost is in what the model promises the programmer: a
@@ -425,13 +431,111 @@ never-accessed `alloca` may be a ghost whose address equals another
 allocation's, so `a == b` on two such allocas may be true in the model
 (the alloca-equality territory that is open upstream).
 
-**To decide.**
+**Still open.** `malloc`: there, "return null without allocating" is real
+behaviour and may be the better third outcome. Not looked at; no decision
+for now.
 
-- Adopt (1) + (2) + (3*)?
-- Is "two never-accessed allocas may compare equal" acceptable (option 3),
-  or the strict version (option 1)?
-- `malloc`: there, "return null without allocating" is real behaviour and
-  may be the better third outcome. Not looked at.
+**What this asks of the model.**
+
+- An allocation record per provenance id, with status Live, Dead or
+  Ghost; accesses and `ptrtoint` consult it (`Stuck` on a ghost).
+  Done, see "The allocation record" and "Ghosts in the model".
+- The placement choice answers one of: an address, failure, or a ghost
+  address. Address and ghost are done (`Place`); failure is not, and
+  neither is the restriction of the finite model to representable
+  addresses.
+- `mem_sched` may answer "failure" (not started); in the executable
+  semantics it never answers "ghost" (done).
+- A progress theorem for the executable semantics. (Not started.)
+
+### The allocation record
+
+`Implementations/Memory.v` keeps `state_allocs : IntMap AllocRecord` in the
+memory state, keyed by allocation id (`allocation_id_key`, new field of the
+provenance class, with `prov_allocation_id : prov -> option allocationId`).
+
+    AllocRecord = { ar_base : Z; ar_size : N; ar_kind : AK_Stack | AK_Heap;
+                    ar_writable : bool; ar_alive : bool }
+
+A record is created by every allocation and dropped by `free` and by the
+frame pop, so "no record" means Dead. What uses it:
+
+| Feature | How | Where |
+|---|---|---|
+| `constant` globals | `Seal` event after the initializer is stored; a write to a sealed object is UB | `TopLevel.v` (`initialize_global`), `Write_byte` |
+| `llvm.lifetime.start/end` | intrinsics set `ar_alive` (stack objects only) and reset the bytes to poison; a write outside the lifetime is UB | `IntrinsicsDefinitions.v`, `handle_lifetime`, `Set_lifetime` |
+| `getelementptr inbounds` | `InBounds` event after the pure GEP: poison unless the base and every intermediate address lie in `[base, base + size]` of the object | `Denotation.v`, `Operations/Gep.v` (`gep_in_bounds`), `Object_bounds` |
+
+The no-op definitions of `llvm.lifetime.*` in `libll/rust-intrinsics.ll` are
+gone: the markers are built in now.
+
+Limits of what is there:
+
+- `inbounds` is not checked when the pointer has no record: a dead object,
+  or a pointer with wildcard or nil provenance. The result is then left as
+  the pure GEP computed it.
+- A stack object is alive from its `alloca`. LangRef says an object that is
+  the argument of some `lifetime.start` is dead until that call; knowing
+  this needs static information about the function. `tests/ub/store.ll`
+  (store before `lifetime.start`) fails for this reason.
+- The record of a zero-size object is never dropped (nothing frees it by
+  address).
+- The record does not tell functions from data, so calling a data pointer
+  is not caught (`tests/ub/call.ll`).
+- A load from a dead stack object reads poison rather than being UB,
+  which is what LangRef asks for.
+
+Tests: 3842 of 3870 pass (it was 3819 of 3854 before the record). Of the
+28 failures, 26 are the pointer and function attribute tests
+(`call-ptr-attrs*.ll`, `call-fn-attrs.ll`: `readonly`, `readnone`,
+`captures`, `nofree`, `noalias`, `initializes`, `writable`, `memory(...)`).
+Those need a restriction attached to the pointer a callee receives, that
+is derived provenance, not a property of the object. (One of them,
+`writable` on a pointer to a constant, could be checked against the record
+at the call.) The other two are the `store.ll` and `call.ll` cases above.
+
+### Ghosts in the model
+
+What was added for outcome (3*):
+
+- `memS` has a constructor `Mstuck`, "no behaviour"; `memM_model` maps it
+  to the tree `Stuck`.
+- A new choice `Cplace size align`, answered by a `placement`
+  (`Placed z | Ghost z`), and its branch
+  `Place m size align : MemB {a | place_ok m size align a}`. A ghost's
+  address must satisfy `key_ok m 0 align z`: not null, aligned, nothing
+  reserved. Only stack allocation uses it; `malloc` still uses `NextKey`.
+- The record has `ar_ghost`. A ghost has a record (with the bounds of the
+  object it stands for) and a pointer, but no bytes and no entry in the
+  frame.
+- Where a ghost is `Stuck`:
+  - load and store: an access through a ghost always fails the existing
+    checks (no byte at the address, or a byte of another object), so the
+    ghost is looked for only on those failure paths (`access_ub`). A
+    successful access pays nothing.
+  - `ptrtoint` and `free` (`not_ghost`, a new primitive).
+- Where it is not: `icmp`, GEP (with `inbounds` checked against the
+  record's bounds), `ptrtoaddr`, lifetime markers, accesses of size zero,
+  storing and loading the pointer itself.
+- Allocations in the bottom frame (globals, function addresses, the
+  arguments of `main`) have static storage: kind `AK_Global`, placed with
+  `NextKey`, never ghosts.
+
+Testing. `mem_sched` takes a boolean. `false` is the executable semantics.
+`true` makes every alloca a ghost, at the bump allocator's address, so the
+next real allocation lands on it. Both are covered by
+`interp_mcfg_exec_refines`, which is now stated for any setting. The driver
+has `-ghost-allocas`, and the test harness two new assertions:
+`ASSERT STUCK: <call>` and `ASSERT GHOST <assertion>` (run under the ghost
+scheduler). `tests/memory/ghost-alloca.ll` has 16 functions, each run both
+ways.
+
+Limits:
+
+- The record of a ghost is never dropped, so a use after the function
+  returns is `Stuck` where a real alloca gives UB. The UB is still there
+  on the branch that places the object.
+- A load of pointer bytes at an integer type does not see the ghost.
 
 ### What is left
 

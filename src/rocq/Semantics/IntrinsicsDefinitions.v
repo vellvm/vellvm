@@ -273,7 +273,9 @@ Variant intrinsic_family : Set :=
 | Intr_memmove
 | Intr_memset
 | Intr_malloc
-| Intr_free.
+| Intr_free
+| Intr_lifetime_start
+| Intr_lifetime_end.
 
 (** The families named [llvm.<name>], and whether each is overloaded: an
     overloaded name is followed by the mangling of its type parameters
@@ -287,6 +289,11 @@ Definition intrinsic_table : list (string * bool * intrinsic_family) :=
     ("memcpy", true, Intr_memcpy);
     ("memmove", true, Intr_memmove);
     ("memset", true, Intr_memset);
+    (* with and without the mangling of the pointer type *)
+    ("lifetime.start", true, Intr_lifetime_start);
+    ("lifetime.start", false, Intr_lifetime_start);
+    ("lifetime.end", true, Intr_lifetime_end);
+    ("lifetime.end", false, Intr_lifetime_end);
     ("vellvm.internal.throw", false, Intr_throw);
     ("assume", false, Intr_assume);
     ("va_start", false, Intr_va_start);
@@ -675,7 +682,8 @@ Section Intrinsics.
     | Intr_va_start => Some llvm_va_start
     | Intr_va_end => Some llvm_va_end
     | Intr_va_copy => Some llvm_va_copy
-    | Intr_memcpy | Intr_memmove | Intr_memset | Intr_malloc | Intr_free => None
+    | Intr_memcpy | Intr_memmove | Intr_memset | Intr_malloc | Intr_free
+    | Intr_lifetime_start | Intr_lifetime_end => None
     end.
 
   (* [t] is the call's return type. *)
