@@ -85,6 +85,9 @@
 
 ./rocq/Theory/FreezeFacts.v
 ./rocq/Theory/CTree/ExecRefinement.v
+./rocq/Theory/CTree/IterS.v
+./rocq/Theory/CTree/HasPost.v
+./rocq/Theory/Equational.v
 
 ./rocq/Utils/rutt_cutoff.v
 ./rocq/Theory/MemoryBytesFacts.v
@@ -97,4 +100,3 @@
 ./rocq/Theory/I2F/I2F_interp.v
 ./rocq/Theory/I2F/I2F_toplevel.v
 
-./rocq/Theory/Equational.v

@@ -1,36 +1,41 @@
 From Coinduction Require Import all.
 
+From CTree Require Import
+  CTree
+  Eq
+  Eq.Main.SBisim
+  Eq.IterFacts
+  Interp.Fold.
+
 From ITree Require Import
-  ITree
-  ITreeFacts
-  Basics.HeterogeneousRelations HasPost.
+  Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
   Utils
   Syntax
   Semantics
   ScopeTheory
-.
+  Theory.CTree.HasPost
+  Theory.CTree.IterS.
+
 Open Scope list.
-(* These two imports give priority to the concrete
-   itree definitions and notations for bind/ret
- *)
-Import Eqit.
-Import ITreeNotations.
+Import EquNotations.
+Import SBisimNotations.
 Import HasPostNotations.
 
 (** * Structural equations at the representation level
 
 We prove here the equational theory that holds independently of the
 interpretation of events.
-These equations are expressed in terms of [eutt eq] over uninterpreted trees.
-They derive from the [itree] combinators used to compute the uninterpreted
-representation VIR's syntax.
 
-In particular, notice that since [interp] is a iterative-monad morphism that respects
-[eutt eq], these equations get transported at all levels of interpretations.
+These equations are stated over uninterpreted trees, up to [equ eq] ([≅],
+equality of trees) or strong bisimilarity ([≃]).  A jump to a block is a
+[Step] ([denote_ocfg] is a [CTree.iterS]), which strong bisimilarity
+counts: unlike the [eutt eq] these equations were stated with over itrees,
+the two sides must jump the same number of times.
 
  *)
+
 
 Section withParams.
 
@@ -38,21 +43,12 @@ Section withParams.
 
   Import SemNotations.
 
-  #[local] Create Rewrite HintDb rwexp.
-  #[local] Hint Rewrite @bind_ret_l : rwexp.
-  #[local] Hint Rewrite @bind_bind : rwexp.
-  #[local] Hint Rewrite @translate_ret : rwexp.
-  #[local] Hint Rewrite @translate_bind : rwexp.
-  #[local] Hint Rewrite @translate_trigger : rwexp.
-  #[local] Ltac go := autorewrite with rwexp.
-  #[local] Tactic Notation "go!" := repeat go.
+  #[local] Ltac go :=
+    repeat first [rewrite Equ.bind_ret_l | rewrite Equ.bind_bind
+                 | setoid_rewrite Equ.bind_ret_l | setoid_rewrite Equ.bind_bind].
   #[local] Ltac solve := go; easy.
-  #[local] Ltac eqbind :=
-    first [
-        apply eutt_eq_bind; intros |
-        eapply eq_itree_bind with (UU := eq); [reflexivity | intros ? ? ->]
-      ].
-  
+  #[local] Ltac eqbind := upto_bind_eq; intros ?.
+
   (** [denote_code] *)
 
   Lemma denote_code_nil vararg :
@@ -70,7 +66,7 @@ Section withParams.
     - cbn...
     - cbn; go.
       eqbind.
-      unfold denote_code in IH; rewrite IH...
+      apply IH.
   Qed.
 
   Lemma denote_code_cons :
@@ -86,9 +82,9 @@ Section withParams.
   Proof with solve.
     intros vararg a.
     cbn; go.
-    bind_ret_r2.
+    rewrite <- (Equ.bind_ret_r (⟦ a ⟧i vararg)) at 2.
     eqbind.
-    destruct u2; reflexivity.
+    destruct x; reflexivity.
   Qed.
 
   (** [denote_phi] *)
@@ -96,7 +92,7 @@ Section withParams.
   Arguments assoc : simpl never.
   Lemma denote_phi_hd : forall bid e id fm τ tl,
       ⟦ (id, Phi fm τ ((bid,e)::tl), []) ⟧Φ bid
-     ≈ uv <- ⟦ e at τ ⟧e';; Ret (id,uv).
+     ≅ uv <- ⟦ e at τ ⟧e';; Ret (id,uv).
   Proof with solve.
     intros; cbn.
     rewrite assoc_hd...
@@ -104,14 +100,14 @@ Section withParams.
 
   Lemma denote_phi_tl : forall bid bid' e id fm τ tl,
       bid <> bid' ->
-      ⟦ (id, Phi fm τ ((bid',e)::tl), []) ⟧Φ bid ≈ ⟦ (id, Phi fm τ tl, []) ⟧Φ bid.
+      ⟦ (id, Phi fm τ ((bid',e)::tl), []) ⟧Φ bid ≅ ⟦ (id, Phi fm τ tl, []) ⟧Φ bid.
   Proof with solve.
     intros; cbn.
     rewrite assoc_tl...
   Qed.
 
   Lemma denote_no_phis : forall x,
-      ⟦ [] ⟧Φs x ≈ Ret tt.
+      ⟦ [] ⟧Φs x ≅ Ret tt.
   Proof with solve.
     intros.
     cbn; go.
@@ -120,168 +116,105 @@ Section withParams.
 
   (** [denote_block] *)
   Lemma denote_block_unfold_cont :
-    forall {R} vararg id phis c t s origin (k : _ -> itree _ R),
+    forall {R} vararg id phis c t s origin (k : _ -> ctree _ _ R),
       ⟦ mk_block id phis c t s ⟧b origin vararg >>= k
-        ≈
+        ≅
       ⟦ phis ⟧Φs origin;; ⟦ c ⟧c vararg ;; ⟦ t ⟧t >>= k.
   Proof with solve.
-    intros; cbn; repeat setoid_rewrite bind_bind...
+    intros; cbn...
   Qed.
 
   Lemma denote_block_unfold :
     forall vararg id phis c t s origin,
       ⟦ mk_block id phis c t s ⟧b origin vararg
-        ≈
+        ≅
       ⟦ phis ⟧Φs origin;; ⟦ c ⟧c vararg;; ⟦ t ⟧t.
   Proof with solve.
     intros...
   Qed.
 
-  (** [denote_ocfg] *)
+  (** [denote_ocfg]
+
+      Each jump to a block of the open cfg goes through a [Step]. *)
   Lemma denote_ocfg_nil :
     forall vararg s,
       ⟦ [] ⟧bs vararg s
-        ≈
+        ≅
       Ret (inl s).
   Proof with solve.
     intros vararg []; unfold denote_ocfg, denote_ocfg_map.
-    rewrite unfold_iter; cbn...
+    rewrite unfold_iterS; cbn...
   Qed.
 
-  Lemma denote_ocfg_unfold_in: forall vararg bks bid_from bid_src bk,
-      find_block bks bid_src = Some bk ->
-      ⟦ bks ⟧bs vararg (bid_from, bid_src)
-        ≈
-      vob <- ⟦ bk ⟧b bid_from vararg ;;
-      match vob with
-      | inr v => Ret (inr v)
-      | inl bid_target => ⟦ bks ⟧bs vararg (bid_src, bid_target)
-      end.
-  Proof with solve.
-    intros * GET_BK; cbn.
-    unfold denote_ocfg, denote_ocfg_map at 1.
-    rewrite unfold_iter; cbn.
-    rewrite ocfg_map_find_block,GET_BK.
-    go!.
-    (* For some reason the rewrite in the right handside fails
-       with vanilla rewrite *)
-    repeat setoid_rewrite bind_bind.
-    repeat eqbind.
-    break_sum; go; [rewrite tau_eutt |]...
-  Qed.
-
-  Lemma denote_ocfg_unfold_not_in: forall vararg bks bid_from bid_src,
-      find_block bks bid_src = None ->
-      ⟦ bks ⟧bs vararg (bid_from, bid_src) ≈ Ret (inl (bid_from,bid_src)).
-  Proof with solve.
-    intros * GET_BK.
-    unfold denote_ocfg, denote_ocfg_map.
-    rewrite unfold_iter; cbn.
-    rewrite ocfg_map_find_block,GET_BK; go...
-  Qed.
-
-  Lemma denote_ocfg_unfold_in_euttge: forall vararg bks bid_from bid_src bk,
-      find_block bks bid_src = Some bk ->
-      ⟦ bks ⟧bs vararg (bid_from, bid_src) ≳
-             vob <- ⟦ bk ⟧b bid_from vararg ;;
-      match vob with
-      | inr v => Ret (inr v)
-      | inl bid_target => ⟦ bks ⟧bs vararg (bid_src, bid_target)
-      end.
-  Proof with solve.
-    intros * GET_BK.
-    unfold denote_ocfg, denote_ocfg_map.
-    rewrite unfold_iter; cbn.
-    rewrite ocfg_map_find_block,GET_BK; go.
-    repeat setoid_rewrite bind_bind.
-    repeat (eapply eqit_bind; [reflexivity | intros ?]).
-    break_sum; rewrite bind_ret_l; [|reflexivity].
-    rewrite tau_euttge; reflexivity.
-  Qed.
-
-  Lemma denote_ocfg_unfold_in_eq_itree: forall vararg bks bid_from bid_src bk,
+  Lemma denote_ocfg_unfold_in_equ: forall vararg bks bid_from bid_src bk,
       find_block bks bid_src = Some bk ->
       ⟦ bks ⟧bs vararg (bid_from, bid_src) ≅
              vob <- ⟦ bk ⟧b bid_from vararg ;;
       match vob with
       | inr v => Ret (inr v)
-      | inl bid_target => Tau (⟦ bks ⟧bs vararg (bid_src, bid_target))
+      | inl bid_target => Step (⟦ bks ⟧bs vararg (bid_src, bid_target))
       end.
   Proof with solve.
     intros * GET_BK.
     unfold denote_ocfg, denote_ocfg_map.
-    rewrite unfold_iter; cbn.
+    rewrite unfold_iterS; cbn.
     rewrite ocfg_map_find_block,GET_BK; go.
-    repeat setoid_rewrite bind_bind.
     repeat eqbind.
     break_sum; go...
   Qed.
 
-  Lemma denote_ocfg_unfold_not_in_eq_itree: forall vararg bks bid_from bid_src,
+  Lemma denote_ocfg_unfold_not_in: forall vararg bks bid_from bid_src,
       find_block bks bid_src = None ->
       ⟦ bks ⟧bs vararg (bid_from, bid_src) ≅ Ret (inl (bid_from,bid_src)).
   Proof with solve.
     intros * GET_BK.
     unfold denote_ocfg, denote_ocfg_map.
-    rewrite unfold_iter; cbn.
+    rewrite unfold_iterS; cbn.
     rewrite ocfg_map_find_block,GET_BK; go...
   Qed.
 
-  Lemma denote_ocfg_unfold_eq_itree: forall vararg bks bid_from bid_src,
+  Lemma denote_ocfg_unfold_equ: forall vararg bks bid_from bid_src,
       ⟦ bks ⟧bs vararg (bid_from, bid_src) ≅
              match find_block bks bid_src with
              | Some bk => vob <- ⟦ bk ⟧b bid_from vararg ;;
                           match vob with
                           | inr v => Ret (inr v)
-                          | inl bid_target => Tau (⟦ bks ⟧bs vararg (bid_src, bid_target))
+                          | inl bid_target => Step (⟦ bks ⟧bs vararg (bid_src, bid_target))
                           end
              | None => Ret (inl (bid_from,bid_src))
              end.
   Proof with solve.
     intros *.
     break_match_goal.
-    - rewrite denote_ocfg_unfold_in_eq_itree...
-    - rewrite denote_ocfg_unfold_not_in_eq_itree...
+    - rewrite denote_ocfg_unfold_in_equ...
+    - rewrite denote_ocfg_unfold_not_in...
   Qed.
 
-  (* TODO : move *)
-  Lemma has_post_trigger_cast {E : Type -> Type} (e : E void) A P :
-    @trigger_cast' E A e ⤳ P.
-  Proof.
-    eapply has_post_bind_weak; intros [].
-  Qed.
 
-  Lemma has_post_ret {E R} (r : R) P :
-    P r ->
-    has_post (E := E) (ret r) P.
-  Proof.
-    intros; now apply eutt_Ret.
-  Qed.
-  
   Section Outputs.
 
     (** * outputs soundness *)
-    
-    Lemma raise_has_all_posts : forall {E X} `{FailureE -< E} s Q,
-        @raise E X _ s ⤳ Q.
+
+    Lemma raise_has_all_posts : forall {E B X} `{FailureE -< E} s Q,
+        (raise s : ctree E B X) ⤳ Q.
     Proof.
       intros; apply has_post_trigger_cast.
     Qed.
 
-    Lemma raiseUB_has_all_posts : forall {E X} `{UBE -< E} s Q,
-        @raiseUB E _ X s ⤳ Q.
+    Lemma raiseUB_has_all_posts : forall {E B X} `{UBE -< E} s Q,
+        (raiseUB s : ctree E B X) ⤳ Q.
     Proof.
       intros; apply has_post_trigger_cast.
     Qed.
 
-    Lemma raiseOOM_has_all_posts : forall {E X} `{OOME -< E} s Q,
-        @raiseOOM E _ X s ⤳ Q.
+    Lemma raiseOOM_has_all_posts : forall {E B X} `{OOME -< E} s Q,
+        (raiseOOM s : ctree E B X) ⤳ Q.
     Proof.
       intros; apply has_post_trigger_cast.
     Qed.
 
-    Lemma raiseLLVM_has_all_posts `{Params} : forall {E X} `{LLVMExcE -< E} exc Q,
-        @raiseLLVM _ E X _ exc ⤳ Q.
+    Lemma raiseLLVM_has_all_posts : forall {E B X} `{LLVMExcE -< E} exc Q,
+        (raiseLLVM exc : ctree E B X) ⤳ Q.
     Proof.
       intros; apply has_post_trigger_cast.
     Qed.
@@ -390,7 +323,7 @@ Section withParams.
         ⟦ bks ⟧bs vararg fto ⤳ sum_pred Qb Qv.
     Proof.
       intros * INIT IND.
-      eapply has_post_iter_strong; eauto.
+      eapply has_post_iterS_strong; eauto.
       intros [f to] PRE.
       break_match_goal; [| ret].
       specialize (IND (f,to) b).
@@ -412,7 +345,7 @@ Section withParams.
         ⟦ bks ⟧bs vararg fto ⤳ (TT1 ⊗ Qb) ⊕ Qv.
     Proof.
       intros * IN IND.
-      apply has_post_iter_strong with (Inv := fun x => In (snd x) (inputs bks) \/ Qb (snd x))
+      apply has_post_iterS_strong with (Inv := fun x => In (snd x) (inputs bks) \/ Qb (snd x))
       ; eauto.
       intros [f to] HYP.
       break_match_goal.
@@ -455,22 +388,69 @@ Section withParams.
     forall vararg (bks1 bks2 : ocfg _) fto,
       find_block bks1 (snd fto) = None ->
       no_reentrance bks1 bks2 ->
-      ⟦ bks1 ++ bks2 ⟧bs vararg fto ≈ ⟦ bks2 ⟧bs vararg fto.
+      ⟦ bks1 ++ bks2 ⟧bs vararg fto ≃ ⟦ bks2 ⟧bs vararg fto.
   Proof.
     intros vararg bks1 bks2 [f to] FIND NOBACK.
-    apply (@KTreeFacts.eutt_iter_gen _ _ _ (fun fto fto' => fto' = fto /\ find_block bks1 (snd fto) = None)); auto.
-    clear f to FIND; intros fto fto' [-> FIND]; destruct fto as [f to] .
-    cbn in *.
-    epose proof (find_block_none_app _ bks2 _ FIND) as FIND_L1L2.
-    rewrite 2 ocfg_map_find_block, FIND_L1L2.
-    destruct (find_block bks2 to) eqn:FIND_L2.
-    - eapply eutt_post_bind_eq.
-      apply denote_bk_exits_in_outputs.
-      intros [id | v] ?; cbn; apply eutt_Ret; eauto.
-      eapply inl_morphism; split; auto.
-      eapply find_block_not_in_inputs,no_reentrance_not_in; eauto.
-      eapply In_bk_outputs; eauto.
-    - apply eutt_Ret; right; auto.
+    unfold denote_ocfg, denote_ocfg_map.
+    apply sbisim_iterS
+      with (Ra := fun fto fto' => fto' = fto /\ find_block bks1 (snd fto) = None)
+           (Rb := eq); auto.
+    - clear f to FIND; intros fto fto' [-> FIND]; destruct fto as [f to].
+      cbn in *.
+      epose proof (find_block_none_app _ bks2 _ FIND) as FIND_L1L2.
+      rewrite 2 ocfg_map_find_block, FIND_L1L2.
+      destruct (find_block bks2 to) eqn:FIND_L2.
+      + eapply sbisim_post_bind.
+        apply denote_bk_exits_in_outputs.
+        intros [id | v] ?; cbn; apply sbisim_ret; cbn.
+        * split; auto.
+          eapply find_block_not_in_inputs,no_reentrance_not_in; eauto.
+          eapply In_bk_outputs; eauto.
+        * reflexivity.
+      + apply sbisim_ret; cbn; auto.
+  Qed.
+
+  (** Where the block is found, the body of the loop of [denote_ocfg] either
+      jumps or returns a value: it does not hand the jump over. *)
+  #[local] Abbreviation no_exit :=
+    (fun x y : block_id * block_id + (block_id * block_id + dvalue) =>
+       x = y /\ forall a', x <> inr (inl a')).
+
+  Lemma denote_ocfg_body_no_exit :
+    forall vararg (bk : block dtyp) (f to : block_id),
+      (bd <- ⟦ bk ⟧b f vararg;;
+       match bd with
+       | inr dv => Ret (inr (inr dv))
+       | inl bid_target => Ret (inl (to, bid_target))
+       end : ctree _ _ (block_id * block_id + (block_id * block_id + dvalue)))
+        (≃[no_exit])
+      (bd <- ⟦ bk ⟧b f vararg;;
+       match bd with
+       | inr dv => Ret (inr (inr dv))
+       | inl bid_target => Ret (inl (to, bid_target))
+       end).
+  Proof.
+    intros.
+    eapply sbisim_post_bind; [apply has_post_True |].
+    intros [] _; apply sbisim_ret; split; auto; intros ? ?; discriminate.
+  Qed.
+
+  (** An open cfg is left at a block it does not contain. *)
+  Lemma denote_ocfg_exits_not_in :
+    forall vararg (bks : ocfg _) fto,
+      ⟦ bks ⟧bs vararg fto ⤳
+        (fun x => match x with
+               | inl fto' => find_block bks (snd fto') = None
+               | inr _ => True
+               end).
+  Proof.
+    intros.
+    eapply has_post_iterS_strong with (Inv := fun _ => True); auto.
+    intros [f to] _.
+    rewrite ocfg_map_find_block.
+    destruct (find_block bks to) eqn:FIND.
+    - apply has_post_bind_weak; intros []; apply has_post_ret; cbn; auto.
+    - apply has_post_ret; cbn; auto.
   Qed.
 
   Arguments denote_block : simpl never.
@@ -478,7 +458,7 @@ Section withParams.
     forall vararg bks1 bks2 fto,
       no_reentrance bks1 bks2 ->
       ⟦ bks1 ++ bks2 ⟧bs vararg fto
-        ≈
+        ≃
         'x <- ⟦ bks1 ⟧bs vararg fto;;
       match x with
       | inl fto2 => ⟦ bks2 ⟧bs vararg fto2
@@ -486,27 +466,24 @@ Section withParams.
       end.
   Proof.
     intros * NOBACK.
-    revert fto.
-    coinduction c CIH.
-    intros [f to].
-    destruct (find_block bks1 to) eqn:FIND.
+    transitivity
+      ('x <- ⟦ bks1 ⟧bs vararg fto;;
+       match x with
+       | inl fto2 => ⟦ bks1 ++ bks2 ⟧bs vararg fto2
+       | inr v => Ret (inr v)
+       end).
     - unfold denote_ocfg, denote_ocfg_map.
-      setoid_rewrite unfold_iter.
-      cbn -[eqit_mon]. go.
-      rewrite 2 ocfg_map_find_block, !FIND.
-      go.
-      pose proof find_block_some_app bks1 bks2 to FIND as FIND_APP.
-      rewrite FIND_APP.
-      cbn -[eqit_mon]; go.
-      eapply eqit_bind_chain with (c := chain_b c) (UU := eq); [reflexivity | intros ? ? <-].
-      break_match_goal; [| go; now constructor].
-      go.
-      rewrite bind_tau.
-      constructor; apply CIH.
-    - apply (gfp_bchain c).
-      rewrite denote_ocfg_app_no_edges; auto.
-      rewrite denote_ocfg_unfold_not_in with (bks := bks1); auto.
-      rewrite bind_ret_l; reflexivity.
+      apply iterS_prefix.
+      intros [f to].
+      rewrite 2 ocfg_map_find_block.
+      destruct (find_block bks1 to) eqn:FIND.
+      + right.
+        rewrite (find_block_some_app bks1 bks2 to FIND).
+        split; [reflexivity | apply denote_ocfg_body_no_exit].
+      + left; reflexivity.
+    - eapply sbisim_post_bind_eq; [apply denote_ocfg_exits_not_in |].
+      intros [fto2 | v] EXIT; [| reflexivity].
+      now apply denote_ocfg_app_no_edges.
   Qed.
 
   Lemma denote_ocfg_flow_left :
@@ -514,13 +491,14 @@ Section withParams.
       independent_flows ocfg1 ocfg2 ->
       In (snd fto) (inputs ocfg1) ->
       ⟦ ocfg1 ++ ocfg2 ⟧bs vararg fto
-        ≈
+        ≃
       ⟦ ocfg1 ⟧bs vararg fto.
   Proof.
     intros * INDEP IN.
     rewrite denote_ocfg_app; [| auto using independent_flows_no_reentrance_l].
-    bind_ret_r2.
-    eapply eutt_post_bind_eq; [apply denote_ocfg_exits_in_outputs; eauto |].
+    transitivity (CTree.bind (⟦ ocfg1 ⟧bs vararg fto) (fun x => Ret x));
+      [| rewrite Equ.bind_ret_r; reflexivity].
+    eapply sbisim_post_bind_eq; [apply denote_ocfg_exits_in_outputs; eauto |].
     intros [[f to] | ?] EXIT; [| reflexivity].
     rewrite denote_ocfg_unfold_not_in; [reflexivity |].
     cbn in *.
@@ -534,14 +512,14 @@ Section withParams.
       independent_flows ocfg1 ocfg2 ->
       In (snd fto) (inputs ocfg2) ->
       ⟦ ocfg1 ++ ocfg2 ⟧bs vararg fto
-        ≈
+        ≃
       ⟦ ocfg2 ⟧bs vararg fto.
   Proof.
     intros * INDEP IN.
     rewrite denote_ocfg_app; [| auto using independent_flows_no_reentrance_l].
     destruct fto as [f to]; cbn in *.
     rewrite denote_ocfg_unfold_not_in.
-    rewrite bind_ret_l; reflexivity.
+    rewrite Equ.bind_ret_l; reflexivity.
     eapply find_block_not_in_inputs, no_duplicate_bid_not_in_l; eauto using independent_flows_no_duplicate_bid.
   Qed.
 
@@ -550,7 +528,7 @@ Section withParams.
       bks = (prefix ++ bks' ++ postfix) ->
       wf_ocfg_bid bks ->
       ⟦ bks ⟧bs vararg (from, to)
-        ≈
+        ≃
       'x <- ⟦ bks' ⟧bs vararg (from, to);;
       match x with
       | inl x => ⟦ bks ⟧bs vararg x
@@ -558,30 +536,21 @@ Section withParams.
       end
   .
   Proof.
-    intros * ->; revert from to.
-    coinduction c CIH.
-    intros * WF.
-    destruct (find_block bks' to) as [bk |] eqn:EQ.
-    - unfold denote_ocfg at 1 3.
-      setoid_rewrite KTreeFacts.unfold_iter_ktree.
-      cbn -[eqit_mon]; rewrite !bind_bind.
-      assert (find_block (prefix ++ bks' ++ postfix) to = Some bk).
+    intros * -> WF.
+    unfold denote_ocfg, denote_ocfg_map.
+    apply iterS_prefix.
+    intros [f t].
+    rewrite 2 ocfg_map_find_block.
+    destruct (find_block bks' t) as [bk |] eqn:EQ.
+    - right.
+      assert (find_block (prefix ++ bks' ++ postfix) t = Some bk) as ->.
       {
         erewrite find_block_app_r_wf; eauto.
         erewrite find_block_app_l_wf; eauto.
         eapply wf_ocfg_bid_app_r; eauto.
       }
-      rewrite 2 ocfg_map_find_block.
-      do 2 match_rewrite.
-      go.
-      eapply eqit_bind_chain with (c := chain_b c) (UU := eq); [reflexivity | intros [] ? <-].
-      + go.
-        rewrite bind_tau; constructor; now apply CIH.
-      + go; reflexivity.
-    - apply (gfp_bchain c).
-      rewrite (denote_ocfg_unfold_not_in vararg bks'); auto.
-      rewrite bind_ret_l.
-      reflexivity.
+      split; [reflexivity | apply denote_ocfg_body_no_exit].
+    - left; reflexivity.
   Qed.
 
 End withParams.

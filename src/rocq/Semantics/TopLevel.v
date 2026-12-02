@@ -297,7 +297,7 @@ Section withParams.
     'defns <- map_monad address_one_function (m_definitions mcfg) ;;
     'libraries <- map_monad address_one_library_function (library_functions (m_declarations mcfg));;
     'addr <- gread entry ;;
-    'rv <- denote_mcfg (IP.of_list (defns ++ libraries)) ret_typ addr args;;
+    'rv <- denote_mcfg (fn_table_of_list (defns ++ libraries)) ret_typ addr args;;
     match rv with
     | inl exc => raiseLLVM exc
     | inr rv => ret rv

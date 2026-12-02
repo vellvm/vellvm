@@ -92,6 +92,63 @@ Definition fast_mode_object : fast_mode :=
     trees in the second phase.
  *)
 
+(** The table of function denotations, indexed by address.
+
+    This is not an [IntMap], on purpose.  The finite maps of the standard
+    library ([FMapAVL], [FMapList], [FMapPositive]) are not universe
+    polymorphic, and they share, through their common interface, the
+    universe of the elements of a map.  The memory is an [IntMap]; a
+    function denotation is a type of trees.  Putting both in such maps
+    forces the universe of the memory state to be at least that of the
+    trees, which is inconsistent with the lemmas of the ctree library about
+    [interp] and [refine] once the state is part of the value a tree returns
+    (as it is after [interp_mcfg]).  So the table is a binary trie of its
+    own, indexed by the (positive) address of the function. *)
+Inductive fn_table (A : Type) : Type :=
+| FnLeaf
+| FnNode (l : fn_table A) (o : option A) (r : fn_table A).
+Arguments FnLeaf {A}.
+Arguments FnNode {A}.
+
+Fixpoint fn_table_find_pos {A} (p : positive) (m : fn_table A) : option A :=
+  match m with
+  | FnLeaf => None
+  | FnNode l o r =>
+      match p with
+      | xH => o
+      | xO p => fn_table_find_pos p l
+      | xI p => fn_table_find_pos p r
+      end
+  end.
+
+Fixpoint fn_table_add_pos {A} (p : positive) (a : A) (m : fn_table A) : fn_table A :=
+  let '(l, o, r) :=
+    match m with
+    | FnLeaf => (FnLeaf, None, FnLeaf)
+    | FnNode l o r => (l, o, r)
+    end in
+  match p with
+  | xH => FnNode l (Some a) r
+  | xO p => FnNode (fn_table_add_pos p a l) o r
+  | xI p => FnNode l o (fn_table_add_pos p a r)
+  end.
+
+Definition fn_table_find {A} (z : Z) (m : fn_table A) : option A :=
+  match z with
+  | Zpos p => fn_table_find_pos p m
+  | _ => None
+  end.
+
+(* As with [of_list] on finite maps, the first binding of an address wins. *)
+Definition fn_table_of_list {A} (l : list (Z * A)) : fn_table A :=
+  List.fold_right
+    (fun '(z, a) m =>
+       match z with
+       | Zpos p => fn_table_add_pos p a m
+       | _ => m
+       end)
+    FnLeaf l.
+
 Section Denotation.
   Context {Pa : Params}.
   #[local] Abbreviation lift := EOU_to_ctree.
@@ -876,7 +933,10 @@ Section Denotation.
      it once per function definition rather than once per call. *)
   Definition denote_ocfg_map (bmap : rmap (block dtyp)) (varargs : option ptr)
     : (block_id * block_id) -> CFGtop ((block_id * block_id) + dvalue) :=
-    CTree.iter
+    (* [iterS]: a jump to a block is a [Step], a visible silent transition.
+       With a [Guard] here a loop that runs forever without an event would
+       be a tree with no transition, that is, the same as [Stuck]. *)
+    CTree.iterS
       (fun '((bid_from,bid_src) : block_id * block_id) =>
          match RM.find bid_src bmap with
          | None => ret (inr (inl (bid_from,bid_src)))
@@ -1025,15 +1085,15 @@ Section Denotation.
          that life in the "right" injection of the [_CFGtop_INTERNAL] effect
    *)
 
-  Definition lookup_defn (dv : dvalue) (m : IntMap function_denotation) : option function_denotation
+  Definition lookup_defn (dv : dvalue) (m : fn_table function_denotation) : option function_denotation
     := match dv with
        | DVALUE_Base (DVALUE_Pointer addr) =>
-           lookup (ptr_to_int addr) m
+           fn_table_find (ptr_to_int addr) m
        | _ => None
        end.
 
   Definition denote_mcfg
-    (fundefs : IntMap function_denotation) (dt : dtyp)
+    (fundefs : fn_table function_denotation) (dt : dtyp)
     (f_value : dvalue) (args : list (dtyp * dvalue)) : MCFGtop (dvalue + dvalue) :=
     @mrec CallE (ExternalCallE +' _) DrawB
       (fun T call =>
@@ -1045,7 +1105,13 @@ Section Denotation.
              | Some f_den => (* If the call is internal *)
                  (* [f_den] already produces [exc + dvalue] (see [denote_function]),
                     so the callee's unwind crosses the [mrec] knot as this value. *)
-                 f_den cc dt args
+                 (* Entering a function is a [Step], like a jump to a block
+                    (see [denote_ocfg_map]): [mrec] ties the knot with
+                    [Guard]s, so without it a recursion that runs forever
+                    would, once its events are interpreted, be a tree with
+                    no transition.  The first call (the entry point) gets
+                    one too. *)
+                 Step (f_den cc dt args)
              | None => inr <$> external_call dt fv args
              end
          end) _ (Call dt CC_Ccc f_value args).

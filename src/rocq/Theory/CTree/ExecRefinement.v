@@ -1,16 +1,9 @@
 (** * The executable semantics refines the model
 
-    [interp_mcfg_exec] is [interp_mcfg] with its [Draw] choices resolved by
-    a scheduler, so it is strongly simulated by it: every behaviour of the
-    executable semantics is a behaviour of the model.
-
-    This file depends on [CTree.Interp.Refine], which the ctree library
-    compiles with [Unset Universe Checking]; requiring it with universe
-    checking on fails.  So universe checking is off here too.  The
-    definitions this theorem is about are universe-checked (see
-    Utils/CTreeUtil.v). *)
-
-Unset Universe Checking.
+    [interp_mcfg_exec] is [interp_mcfg] with its choices ([freeze]'s, and
+    the memory model's addresses and provenances) resolved by a scheduler,
+    so it is strongly simulated by it: every behaviour of the executable
+    semantics is a behaviour of the model. *)
 
 From CTree Require Import
   CTree
@@ -34,28 +27,25 @@ Import SSimNotations.
 Section withParams.
   Context {Pa : Params}.
 
-  (** The scheduler answers each choice with one of its branches, or not
-      at all. *)
-  Lemma draw_default_ssim {E} Z (c : DrawB Z) :
-    (draw_default c : ctree E void1 Z) ≲ (branch c : ctree E DrawB Z).
+  (** The scheduler answers each choice with one of its branches or, for a
+      [Draw] at a type with no default value, not at all. *)
+  Lemma exec_sched_ssim Z (c : ModelB Z) :
+    exec_sched c ≲ (branch c : MCFGbot Z).
   Proof.
-    destruct c as [dt]. cbn.
-    destruct (default_dvalue_of_dtyp dt) as [s | s | s | v];
-      try apply ssim_stuck.
-    eapply ssim_br_r with (x := v).
-    now apply ssim_ret.
-  Qed.
-
-  Theorem refine_draw_ssim {E R} (t : ctree E DrawB R) :
-    refine_draw t ≲ t.
-  Proof.
-    apply refine_ctree_ssim. intros. apply draw_default_ssim.
+    destruct c as [c | c]; cbn.
+    - destruct c as [dt]. cbn.
+      destruct (default_dvalue_of_dtyp dt) as [s | s | s | v];
+        try apply ssim_stuck.
+      eapply ssim_br_r with (x := v).
+      now apply ssim_ret.
+    - destruct c; cbn;
+        (eapply ssim_br_r; now apply ssim_ret).
   Qed.
 
   Theorem interp_mcfg_exec_refines {R} (t : MCFGtop R) s :
     interp_mcfg_exec t s ≲ interp_mcfg t s.
   Proof.
-    apply refine_draw_ssim.
+    apply refine_ctree_ssim. intros. apply exec_sched_ssim.
   Qed.
 
 End withParams.

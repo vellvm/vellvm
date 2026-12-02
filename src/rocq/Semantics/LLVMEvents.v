@@ -230,17 +230,16 @@ Section withParams.
   Definition withCall : MCFGtop ~> CFGtop := translate inr1.
   
   (* For multiple CFG, after interpreting [LocalE] and [MemoryE] and [IntrinsicE] that are memory intrinsics.
-     The choices are still there: they are resolved separately (see Handlers/Draw.v). *)
+     The trees over these events ([MCFGbot], [MCFGexec]) are defined in
+     InterpretationStack.v: their choices include the memory model's. *)
   Definition CFGEbot  := CallE +' ExternalCallE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
   Definition MCFGEbot :=          ExternalCallE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
-  Definition CFGbot   := ctree CFGEbot DrawB.
-  Definition MCFGbot  := ctree MCFGEbot DrawB.
 
 End withParams.
 
 Arguments DrawB {_} _.
 
-#[export] Hint Unfold CFGEtop CFGtop MCFGEtop MCFGtop MCFGEbot MCFGbot : core.
+#[export] Hint Unfold CFGEtop CFGtop MCFGEtop MCFGtop MCFGEbot : core.
 
 Definition EOU_to_ctree {E B} `{FailureE -< E} `{OOME -< E} `{UBE -< E} :
   EOU ~> ctree E B :=

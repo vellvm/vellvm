@@ -42,9 +42,11 @@ Section withParams.
      local/stack and memory states, dispatching every remaining event
      family to the per-family handlers from [Handlers/].
 
-   Neither pass touches the choices of the tree ([DrawB]): [interp_mcfg]
-   is the _model_.  The executable semantics, [interp_mcfg_exec], refines
-   it by resolving them ([refine_draw], Handlers/Draw.v), in a third pass.
+   Neither pass resolves a choice.  The first leaves the choices of the
+   denotation ([DrawB]) in the tree; the second adds those of the memory
+   model ([MemB], see [memM_model]).  So [interp_mcfg] is the _model_.
+   The executable semantics, [interp_mcfg_exec], refines it by resolving
+   all of them with a scheduler ([exec_sched]), in a third pass.
 
    The fused pass replaces the previous chain
    [interp_global ∘ interp_local_stack ∘ interp_memory]:
@@ -55,6 +57,11 @@ Section withParams.
    [Handlers/] as the building blocks for layered, spec-side reasoning;
    a future propositional model stack can (and should) stay layered.
    *)
+
+  (** The choices of the model: the value [freeze] gives to poison, and the
+      addresses and provenances of the memory model. *)
+  Definition ModelB := DrawB +' MemB.
+  Definition MCFGbot := ctree MCFGEbot ModelB.
 
   (* Product of the three threaded states. *)
   Definition FusedS := (state * ((stack_frame * stack) * global_env))%type.
@@ -81,7 +88,7 @@ Section withParams.
     fun _ e s => r <- trigger e;; ret (s, r).
 
   Definition fused_intrinsic : IntrinsicE ~> stateT FusedS MCFGbot :=
-    fun T e => on_mem (handle_intrinsic memM_interp e).
+    fun T e => on_mem (handle_intrinsic memM_model e).
   Definition fused_global : GlobalE ~> stateT FusedS MCFGbot :=
     fun T e => on_genv (handle_global_debug e).
   Definition fused_local : LocalE ~> stateT FusedS MCFGbot :=
@@ -89,7 +96,7 @@ Section withParams.
   Definition fused_stack : StackE ~> stateT FusedS MCFGbot :=
     fun T e => on_ls (handle_stack e).
   Definition fused_memory : MemoryE ~> stateT FusedS MCFGbot :=
-    fun T e => on_mem (handle_memory memM_interp e).
+    fun T e => on_mem (handle_memory memM_model e).
 
   Definition interp_vellvm_h : MCFGEtop ~> stateT FusedS MCFGbot :=
     case_ (fused_trigger (F := ExternalCallE))
@@ -112,8 +119,17 @@ Section withParams.
   (** The executable semantics: the model, with its choices resolved. *)
   Definition MCFGexec := ctree MCFGEbot void1.
 
+  (* [freeze] gives the default value of the type ([draw_default]); memory
+     is allocated by a bump allocator ([mem_sched]). *)
+  Definition exec_sched : ModelB ~> MCFGexec :=
+    fun _ c =>
+      match c with
+      | inl1 c => draw_default c
+      | inr1 c => mem_sched c
+      end.
+
   Definition interp_mcfg_exec {R} (t: MCFGtop R) s : MCFGexec (Res R) :=
-    refine_draw (interp_mcfg t s).
+    refine exec_sched (interp_mcfg t s).
 
 End withParams.
 

@@ -29,7 +29,48 @@ From Vellvm Require Import
 (** * Memory handler
     Interpretation of [MemoryE] events into a state monad over the
     memory model.
+
+    The memory monad [memS] leaves some choices open ([Mchoose]): the
+    address of a new block and its provenance.  There are two ways to
+    interpret them:
+
+    - [memM_model] makes them choices of the tree: branching nodes over
+      [MemB].  This is the model.
+    - [mem_sched] is a scheduler for those branches, picking the address
+      and provenance a bump allocator would.  Refining the model with it
+      ([CTree.Interp.Fold.refine]) gives the executable semantics.
 *)
+
+(** ** The choices of the memory model
+
+    A branch of [MemB] carries the part of the state its answers depend on,
+    and its answer type is the set of acceptable answers (a value with a
+    proof).  So a scheduler needs no state of its own, and cannot give an
+    answer the model does not allow.
+
+    [Cexposed_prov] is not here: it is an angelic choice, to be added with
+    the provenance model (see notes/provenance.md). *)
+
+(* [z] may be the address of a new block of [size] bytes aligned to [align]
+   in a memory whose allocated addresses are the keys of [m]: it is not
+   null's address, it is aligned, and the block's bytes are free.  (A block
+   of size 0 may be put at any aligned address but null.) *)
+Definition key_ok {A} (m : IntMap A) (size align : N) (z : Z) : Prop :=
+  (0 < z)%Z /\
+  (align = 0%N \/ (z mod Z.of_N align = 0)%Z) /\
+  forall i, (0 <= i < Z.of_N size)%Z -> ~ IM.In (z + i)%Z m.
+
+Section MemB.
+  Context {Pa : Params}.
+  Existing Instance MemoryModelPrimitivesV.
+
+  Variant MemB : Type -> Type :=
+    (* the address of a new block, given the allocated memory *)
+    | NextKey (m : memory) (size align : N) : MemB {z : Z | key_ok m size align z}
+    (* a provenance not used so far, given the last one used *)
+    | FreshProv (cur : provenance) : MemB {p : provenance | provenance_lt cur p}.
+
+End MemB.
 
 Section withParams.
   Context {Pa : Params}.
@@ -39,11 +80,6 @@ Section withParams.
   Definition handle_memory {E B} (h : memM ~> stateT state (ctree E B))
     : MemoryE ~> stateT state (ctree E B) :=
     fun T e => h _ (handle_memoryM e).
-
-  Definition fresh_provenance : stateT state (ctree E B) provenance :=
-    fun σ => let p' := next_provenance σ.(state_provenance) in
-          ret ({| state_memory_stack := σ.(state_memory_stack) ;
-                 state_provenance := p' |} ,p').
 
   Definition pad_amount (align : N) (offset : N) :=
     ((align - (offset mod align)) mod align)%N.
@@ -60,42 +96,80 @@ Section withParams.
     | None => Z.of_N (pad_to align 1)
     end.
 
-  Fixpoint memM_interp
+  (* The bump allocator's address is acceptable. *)
+  Lemma pad_to_ge : forall align n, (n <= pad_to align n)%N.
+  Proof. intros; unfold pad_to; lia. Qed.
+
+  Lemma pad_to_aligned : forall align n,
+      align <> 0%N -> (pad_to align n mod align = 0)%N.
+  Proof.
+    intros align n NZ. unfold pad_to, pad_amount.
+    rewrite N.Div0.add_mod_idemp_r.
+    pose proof (N.mod_upper_bound n align NZ) as LT.
+    rewrite (N.div_mod n align NZ) at 1.
+    replace (align * (n / align) + n mod align + (align - n mod align))%N
+      with ((1 + n / align) * align)%N by lia.
+    apply N.Div0.mod_mul.
+  Qed.
+
+  Lemma next_key_with_alignment_ok : forall {A} (m : IntMap A) size align,
+      key_ok m size align (next_key_with_alignment m align).
+  Proof.
+    intros A m size align.
+    assert (ALIGNED : forall n,
+               align = 0%N \/ (Z.of_N (pad_to align n) mod Z.of_N align = 0)%Z).
+    { intros n. destruct (N.eq_dec align 0) as [-> | NZ]; [now left | right].
+      rewrite <- N2Z.inj_mod, (pad_to_aligned n NZ); reflexivity. }
+    unfold next_key_with_alignment.
+    destruct (IM_greatest_key m) as [gk |] eqn:GK.
+    - pose proof (pad_to_ge align (1 + Z.to_N gk)) as GE.
+      repeat split; [lia | apply ALIGNED |].
+      intros i Hi IN.
+      apply next_key_correct in IN. unfold IntMaps.next_key in IN.
+      rewrite GK in IN. lia.
+    - pose proof (pad_to_ge align 1) as GE.
+      repeat split; [lia | apply ALIGNED |].
+      intros i Hi [v MAPS].
+      apply IM_greatest_key_none in GK. eapply GK; eauto.
+  Qed.
+
+  Definition with_provenance (σ : state) (p : provenance) : state :=
+    {| state_memory_stack := σ.(state_memory_stack) ;
+       state_provenance := p |}.
+
+  (** The model: the choices of [memS] are choices of the tree. *)
+  Fixpoint memM_model `{MemB -< B}
     : memM ~> stateT state (ctree E B) :=
     fun T m σ => match m with
               | Mret x => ret (σ, x)
               | Moom s => raiseOOM s
               | Mub s => raiseUB s
               | Merr s => raise s
-              | Mget   k => memM_interp (k σ) σ
-              | Mput σ' k => memM_interp (k tt) σ'
-              | Mchoose (Cnext_key _ align) k =>
-                  memM_interp
-                    (k (next_key_with_alignment σ.(state_memory_stack).(Memory_stack_memory) align))
-                    σ
-              | Mchoose Cfresh_prov k => '(σ',p) <- fresh_provenance σ ;; memM_interp (k p) σ'
-              (* TODO deal with provenance *)                                                                                  | Mchoose Cexposed_prov k => memM_interp (k None) σ
-              end
-  .
- 
-(* TODO: Same signature for the model, but with [Mchoose] as real choices
-   (branches for [Cnext_key] and [Cfresh_prov], an angelic event for
-   [Cexposed_prov]); see notes/ctrees-port.md and notes/provenance.md.
-   [memM_interp] above then becomes the executable scheduler. *)
-  (*   Fixpoint memM_model *)
-  (*   : memM ~> stateT state (ctree E B). *)
-  (*   fun T m σ => match m with *)
-  (*             | Mret x => ret (σ, x) *)
-  (*             | Moom s => raiseOOM s *)
-  (*             | Mub s => raiseUB s *)
-  (*             | Merr s => raise s *)
-  (*             | Mget   k => memM_interp (k σ) σ *)
-  (*             | Mput σ' k => memM_interp k σ' *)
-  (*             | Mnext_key k =>  *)
-  (*             | Mfresh_prov k => *)
-  (*             end *)
-  (* . *)
-  
+              | Mget   k => memM_model (k σ) σ
+              | Mput σ' k => memM_model (k tt) σ'
+              | Mchoose (Cnext_key size align) k =>
+                  z <- branch (NextKey σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
+                  memM_model (k (proj1_sig z)) σ
+              (* the state remembers the last provenance used, so that the
+                 next one differs from all the earlier ones *)
+              | Mchoose Cfresh_prov k =>
+                  p <- branch (FreshProv σ.(state_provenance)) ;;
+                  memM_model (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
+              (* TODO deal with provenance *)
+              | Mchoose Cexposed_prov k => memM_model (k None) σ
+              end.
+
+  (** The scheduler: the address and provenance of a bump allocator. *)
+  Definition mem_sched : MemB ~> ctree E B :=
+    fun T c =>
+      match c with
+      | NextKey m size align =>
+          Ret (exist _ (next_key_with_alignment m align)
+                 (next_key_with_alignment_ok m size align))
+      | FreshProv cur =>
+          Ret (exist _ (next_provenance cur) (provenance_lt_next_provenance cur))
+      end.
+
   Definition handle_intrinsic {E B} (h : memM ~> stateT state (ctree E B))
     : IntrinsicE ~> stateT state (ctree E B) :=
     fun T e => h _ (handle_intrinsicM e).
@@ -117,9 +191,11 @@ Section PARAMS.
   Definition G_trigger {M} : forall R, G R -> (stateT M (ctree Effout B) R) :=
     fun R e m => r <- trigger e ;; ret (m, r).
   
+  Context `{MemB -< B}.
+
   Definition interp_memory_h : Effin ~> stateT state (ctree Effout B) :=
     case_ E_trigger
-      (case_ (handle_intrinsic memM_interp) (case_ (handle_memory memM_interp) G_trigger)).
+      (case_ (handle_intrinsic memM_model) (case_ (handle_memory memM_model) G_trigger)).
   
   Definition interp_memory : ctree Effin B ~> stateT state (ctree Effout B) :=
     interp_state interp_memory_h.
