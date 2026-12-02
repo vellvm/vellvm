@@ -357,13 +357,32 @@ Section withParams.
 
 End withParams.
 
-From Vellvm Require Import ParamsV IPtrInfinite.
+From Vellvm Require Import ParamsV IPtrInfinite DataLayout.
+
+(** ** The data layout of a program
+
+    Sizes and alignments are those of the program's [target datalayout].
+    The parameters of the semantics ([Params]) depend on it, so it is read
+    off the program before anything is denoted.
+
+    Of several modules, the first that declares a layout decides, as when
+    LLVM links them; the others are not required to agree.  With no
+    declaration at all the layout is LLVM's default. *)
+Definition module_layout_string (m : ll_toplevel_entities) : option string :=
+  find_option (@datalayout_of _ _) m.
+
+(* For the driver, which warns when linked modules disagree. *)
+Definition layout_eqb := data_layout_eqb.
+
+Definition modules_layout (ms : list ll_toplevel_entities) : string + data_layout :=
+  layout_of_string (find_option module_layout_string ms).
+
 (* For the driver *)
 Definition sched_place := SS_place.
 Definition sched_ghost := SS_ghost.
 Definition sched_fail := SS_fail.
-Definition interpreter := interpreter_param (Pa := @ParamsV IPZ IPZTheory).
-Definition dvalue_eqb := @DynamicValues.dvalue_eqb (@ParamsV IPZ IPZTheory).
+Definition interpreter dl := interpreter_param (Pa := @ParamsV dl IPZ IPZTheory).
+Definition dvalue_eqb dl := @DynamicValues.dvalue_eqb (@ParamsV dl IPZ IPZTheory).
 (* [dvalue_is_canonical t v]: [v] is a value of type [t] in canonical form;
    the test harness checks it of every result it compares. *)
-Definition dvalue_is_canonical := @DynamicValues.dvalue_is_canonical (@ParamsV IPZ IPZTheory).
+Definition dvalue_is_canonical dl := @DynamicValues.dvalue_is_canonical (@ParamsV dl IPZ IPZTheory).

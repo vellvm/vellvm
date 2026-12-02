@@ -660,7 +660,7 @@ Section Denotation.
     (* Load *)
     | (IId id, INSTR_Load dt (du,ptr) anns) =>
       a <- denote_exp' (Some du) ptr;;
-      lift (assert_alignment a anns (err_loc tt ++ ": Load with overestimated alignment."));;
+      lift (assert_access_alignment dt a anns (err_loc tt ++ ": Load with overestimated alignment."));;
       v <- load dt a;;
       (* the load's !range, then its !nonnull / !align / !noundef metadata,
          which act like the corresponding attributes on the loaded value (so
@@ -676,7 +676,7 @@ Section Denotation.
     | (IVoid _, INSTR_Store (dt, val) (du, ptr) anns) =>
       v <- denote_exp' (Some dt) val ;;
       a <- denote_exp' (Some du) ptr ;;
-      lift (assert_alignment a anns (err_loc tt ++ ": Store with overestimated alignment."));;
+      lift (assert_access_alignment dt a anns (err_loc tt ++ ": Store with overestimated alignment."));;
       match a with
       | DVALUE_Poison => raiseUB (err_loc tt ++ ": Store to poisoned address.")
       | _ => store dt a v

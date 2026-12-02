@@ -184,6 +184,11 @@ let main () =
     Arg.parse args process_file
       "USAGE: ./vellvm [options] <files>\n" ;
     let prog = TopLevel.link_all !link_files [] in
+    (* the files, last named first: the layout is that of the first of
+       them that declares one *)
+    if !interpret || !debugger then
+      List.iter (fun s -> Platform.verb (Printf.sprintf "warning: linked module has a different datalayout: %s\n" s))
+        (Interpreter.set_layout !link_files) ;
     if !interpret then
       match Interpreter.interpret !command_line_args prog with
       | Ok dv ->

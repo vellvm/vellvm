@@ -549,6 +549,38 @@ Limits:
   on the branch that places the object.
 - A load of pointer bytes at an integer type does not see the ghost.
 
+### Data layout
+
+Not part of the port, but done here because the finite model's pointer
+width should come from it.
+
+- `Implementations/DataLayout.v`: the layout as a record (pointer size,
+  alignment and index size; alignment tables for integers, floats and
+  vectors; aggregate alignment), LLVM's default, and the parser of the
+  `target datalayout` string. Little-endian only: `E` is rejected, as is a
+  malformed string. Other address spaces, mangling, native widths and
+  stack alignment are read and ignored.
+- `SizeofV dl` and `ParamsV dl` take the layout. `TopLevel.modules_layout`
+  reads it off the program: the first module that declares one decides
+  (the file under test, then what it is linked with), as in LLVM's linker;
+  the driver warns under `-v` when another module disagrees.
+- Layout now uses the ABI alignment (field offsets, tail padding, array
+  stride), as LLVM does; it used the preferred alignment. The preferred
+  alignment is only the default alignment of an `alloca`.
+- A `load` or `store` with no `align` is checked against the ABI alignment
+  of its type (LangRef). Three tests accessed packed fields or a `b128`
+  without `align`; they now state it.
+- In the test suite a file with no layout takes that of
+  `libll/printf.ll` (arm64 macOS, `i64:64-i128:128`), which is why nothing
+  else changed. Without `-L libll` it would get LLVM's default, where an
+  `i64` is 4-byte aligned in a struct.
+- Tests: `tests/datalayout/`, one file per layout.
+
+Not done: big-endian; the finite pointer type is still `IP64Bit` whatever
+the layout (next step); `Theory/MemoryBytesFacts.v` and `Theory/I2F/*`
+(unported) still mention `max_preferred_dtyp_alignment`, now
+`struct_alignment`, and `ParamsV` without a layout.
+
 ### What is left
 
 - Lift `default_dvalue_draw_ok` to trees: the executable semantics is not

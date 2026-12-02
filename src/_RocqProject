@@ -53,6 +53,7 @@
 ./rocq/Semantics/Implementations/IPtrInfinite.v
 ./rocq/Semantics/Implementations/Provenance.v
 ./rocq/Semantics/Implementations/Pointer.v
+./rocq/Semantics/Implementations/DataLayout.v
 ./rocq/Semantics/Implementations/Sizeof.v
 ./rocq/Semantics/Implementations/ParamsV.v
 

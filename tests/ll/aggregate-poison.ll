@@ -93,8 +93,9 @@ define i64 @store_poison_packed() {
   %s = alloca %packed
   store %packed poison, %packed* %s
   %p = getelementptr %packed, %packed* %s, i64 0, i32 1
-  store i64 64, i64* %p
-  %v = load i64, i64* %p
+  ; align 1: a field of a packed struct is not aligned as its type
+  store i64 64, i64* %p, align 1
+  %v = load i64, i64* %p, align 1
   ret i64 %v
 }
 

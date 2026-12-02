@@ -295,7 +295,7 @@ Section MemoryByte.
             let '(offset, acc) := accumulate_padding offset pad acc in
             ret (accumulate_padding offset tail_align acc)
         | f::fs, dt::dts =>
-            let a := preferred_alignment (dtyp_alignment dt) in
+            let a := abi_alignment (dtyp_alignment dt) in
             (* [alloc_size_dtyp] recomputes [store_size_dtyp] internally, so
                bind both once per field *)
             let ssz := store_size_dtyp dt in
@@ -348,10 +348,10 @@ Section MemoryByte.
           (* TODO: could check that the type and dvalue packed flag agree *)
         | DVALUE_Struct _ fields =>
             (* A *packed* struct gets no inter-field padding; an unpacked one
-               lays its fields out at their preferred alignments. This matches
+               lays its fields out at their ABI alignments. This matches
                [sizeof_dtyp_Packed_struct] / [sizeof_dtyp_Struct] and the
                [DTYPE_Struct true/false] cases of [handle_gep_h]. *)
-            let pad := if packed then None else Some (max_preferred_dtyp_alignment dts) in
+            let pad := if packed then None else Some (struct_alignment dts) in
             accumulate_struct_bytes pad fields dts offset acc
         | DVALUE_Base DVALUE_Poison =>
             (* Poison inhabits every non-empty type ([DVALUE_Poison_typ_agg]), so a
@@ -413,11 +413,11 @@ Section MemoryByte.
         padding anywhere -- [sizeof_dtyp_Packed_struct].
 
       - [DTYPE_Struct false dts] (unpacked) emits, for each field of type [t],
-        *leading* padding up to [preferred_alignment (dtyp_alignment t)] and
+        *leading* padding up to [abi_alignment (dtyp_alignment t)] and
         then [store_size_dtyp t] bytes; after the last field, *trailing* padding up
-        to [max_preferred_dtyp_alignment dts].  That is exactly
+        to [struct_alignment dts].  That is exactly
         [sizeof_dtyp_Struct]:
-          pad_to (max_preferred_dtyp_alignment dts)
+          pad_to (struct_alignment dts)
                  (fold_left (fun acc t => pad_to_align (dtyp_alignment t) acc
                                           + store_size_dtyp t) dts 0)
         The trailing padding is *intrinsic* to the struct -- it is part of its
@@ -435,7 +435,7 @@ Section MemoryByte.
         value serializes without complaint and yields too few bytes.
       - Bytes are laid out relative to offset [0] and are assumed to be written
         at an address that is a multiple of
-        [preferred_alignment (dtyp_alignment dt)].  All padding is computed from
+        [abi_alignment (dtyp_alignment dt)].  All padding is computed from
         the offset *within* the value, so this assumption is what makes the
         result correctly aligned once in memory.
 
@@ -778,10 +778,10 @@ Section MemoryByte.
 
       *** Where the padding goes
       - Structs: [list_memory_bytes_to_dvalue] drops
-        [pad_amount (preferred_alignment (dtyp_alignment t)) offset] bytes
+        [pad_amount (abi_alignment (dtyp_alignment t)) offset] bytes
         before each field and then consumes [store_size_dtyp t] -- the exact mirror
         of the writer's *leading* padding.  It is called with
-        [Some (max_preferred_dtyp_alignment fields)] for an unpacked struct and
+        [Some (struct_alignment fields)] for an unpacked struct and
         [None] for a packed one, so the packed/unpacked decision is taken from
         the type on both sides.
       - Arrays: no padding between elements; the split is at [store_size_dtyp t].
@@ -867,7 +867,7 @@ Section MemoryByte.
                store-size bytes, then advance by its alloc size *)
             let padding :=
               if pad is Some _
-              then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
+              then pad_amount (abi_alignment (dtyp_alignment dt)) offset
               else 0%N
             in
             let dbs' := drop padding dbs in
@@ -939,7 +939,7 @@ Section MemoryByte.
         match rest with
         | [] => ret (poison_of_dtyp (DTYPE_Struct packed fields))
         | _ :: _ =>
-            let pad := if packed then None else Some (max_preferred_dtyp_alignment fields) in
+            let pad := if packed then None else Some (struct_alignment fields) in
             (canonicalize_agg (DTYPE_Struct packed fields))
               <$> (list_memory_bytes_to_dvalue np pad 0%N fields dbs)
         end

@@ -74,7 +74,8 @@ define i64 @gep_agrees_in_packed() {
   %v1 = insertvalue %pk %v0, i32 44, 1, 0
   store %pk %v1, %pk* %s
   %p = getelementptr %pk, %pk* %s, i64 0, i32 1, i32 0
-  %x = load i32, i32* %p
+  ; align 1: a field of a packed struct is not aligned as its type
+  %x = load i32, i32* %p, align 1
   %w = zext i32 %x to i64
   ret i64 %w
 }

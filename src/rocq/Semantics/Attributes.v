@@ -119,6 +119,20 @@ Section Attributes.
     : EOU unit :=
     assert_aligned_to a (find_option ann_align anns) msg.
 
+  (** The alignment of a [load] or [store] of type [dt].  LangRef: "A value
+      of 0 or an omitted align argument means that the operation has the ABI
+      alignment for the target."  So with no [align] the check is against
+      the ABI alignment of [dt] in the program's data layout. *)
+  Definition assert_access_alignment (dt : dtyp) (a : dvalue) (anns : list (annotation dtyp))
+    (msg : string) : EOU unit :=
+    match find_option ann_align anns, a with
+    | Some al, _ => assert_aligned_to a (Some al) msg
+    | None, DVALUE_Base (DVALUE_Pointer p) =>
+        if ptr_aligned_to p (abi_alignment (dtyp_alignment dt)) then ret tt
+        else raise_ub msg
+    | None, _ => ret tt
+    end.
+
   (** ** Value attributes on parameters and return values
 
       LangRef: [nonnull], [align N], [range(a, b)], and [nofpclass] turn a

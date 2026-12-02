@@ -81,7 +81,8 @@ define i64 @ptr_int_bytes_keep_provenance() {
   store ptr %x, ptr %s
   %s1 = getelementptr i64, ptr %s, i64 1
   store i64 5, ptr %s1
-  %b = load b128, ptr %s
+  ; align 8: %s is aligned as an i64, less than the ABI alignment of a b128
+  %b = load b128, ptr %s, align 8
   %v = bitcast b128 %b to <2 x b64>
   %e = extractelement <2 x b64> %v, i32 0
   %q = bitcast b64 %e to ptr

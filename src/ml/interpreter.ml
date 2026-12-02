@@ -11,7 +11,29 @@
 module DV = DynamicValues
 
 let iptr   = IPtrInfinite.coq_IPZ
-let params = ParamsV.coq_ParamsV iptr
+
+(* The data layout of the program being run, and the parameters of the
+   semantics for it.  Set by [set_layout] before a program is run; LLVM's
+   default layout until then. *)
+let layout = ref DataLayout.default_layout
+let params = ref (ParamsV.coq_ParamsV DataLayout.default_layout iptr)
+
+(* [modules]: the program first, then what it is linked with.  The first
+   module that declares a layout decides.  As LLVM's linker does, the others
+   are not required to agree: the result is the layout strings of those
+   that differ, for a warning. *)
+let set_layout modules : string list =
+  match TopLevel.modules_layout modules with
+  | Datatypes.Coq_inl msg -> failwith (Camlcoq.camlstring_of_coqstring msg)
+  | Datatypes.Coq_inr dl ->
+     layout := dl;
+     params := ParamsV.coq_ParamsV dl iptr;
+     List.filter_map (fun m ->
+         match TopLevel.modules_layout [m], TopLevel.module_layout_string m with
+         | Datatypes.Coq_inr dl', Some s when not (TopLevel.layout_eqb dl dl') ->
+            Some (Camlcoq.camlstring_of_coqstring s)
+         | _ -> None) modules
+
 let pointer_v = Pointer0.coq_PointerV iptr
 
 open LLVMEvents
@@ -23,7 +45,7 @@ open Result
 let ocaml_str = Camlcoq.camlstring_of_coqstring
 
 let string_of_dvalue (d : DV.dvalue) =
-  ocaml_str (DV.show_dvalue params d)
+  ocaml_str (DV.show_dvalue !params d)
 
 let string_of_function_id id : string =
   LLVMAst.( match id with
@@ -180,4 +202,4 @@ let interpret
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  step (TopLevel.interpreter (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)
+  step (TopLevel.interpreter !layout (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)

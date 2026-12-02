@@ -29,8 +29,12 @@ let parse_tests filename =
 let make_test name link_files ll_ast t : (string * assertion) option =
   let run sched dtyp entry args ll_ast =
     let linked_ast = TopLevel.link_all link_files ll_ast in
+    (* the layout is that of the file under test, or else of the first
+       linked file that declares one *)
+    List.iter (fun s -> Platform.verb (Printf.sprintf "warning: linked module has a different datalayout: %s\n" s))
+      (Interpreter.set_layout (ll_ast :: link_files));
     Interpreter.step
-      (TopLevel.interpreter_gen Interpreter.params (Interpreter.coq_stack_sched
+      (TopLevel.interpreter_gen !Interpreter.params (Interpreter.coq_stack_sched
             (match sched with Some s -> s | None -> !Interpreter.stack_sched)) dtyp
          entry
          (Monad.ret (Obj.magic CTreeDefinitions.coq_Monad_ctree) args) linked_ast )

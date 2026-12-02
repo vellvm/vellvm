@@ -42,7 +42,7 @@ let typ_to_dtyp t = TypToDtyp.typ_to_dtyp [] t
 let texp_to_dvalue ((typ, exp) : LLVMAst.typ * LLVMAst.typ LLVMAst.exp) : DV.dvalue =
   let t = typ_to_dtyp typ in
   let e = TypToDtyp.convert_types_closed_exp exp in 
-  begin match (Denotation.denote_closed_exp (ParamsV.coq_ParamsV IPtrInfinite.coq_IPZ) t e) with
+  begin match (Denotation.denote_closed_exp !Interpreter.params t e) with
   | Some v -> v
   | None -> failwith
               (Printf.sprintf "Assertion includes unsupported expression:\n\t%s %s"
@@ -212,7 +212,7 @@ and parse_ub_assertion (line : string) : test list =
 (* "Syntactic comparison" of dynamic values -- does not take
    the semantic content into account.  *)
 let compare_dvalues_exn expected got msg : unit =
-  if TopLevel.dvalue_eqb expected got then ()
+  if TopLevel.dvalue_eqb !Interpreter.layout expected got then ()
   else
     failwith msg
 
@@ -235,7 +235,7 @@ let dvalue_eq_assertion name (ty:DynamicTypes.dtyp) (expected : DV.dvalue) (got 
      dvalues"): e.g. an aggregate whose fields are all poison must be
      poison itself.  A result that compares equal but is not canonical is a
      bug in the semantics. *)
-  if not (TopLevel.dvalue_is_canonical ty result) then
+  if not (TopLevel.dvalue_is_canonical !Interpreter.layout ty result) then
     failwith
       (Printf.sprintf "ASSERT EQ failed: the result is not a canonical value of type %s\ngot:\n\t%s"
          (Camlcoq.camlstring_of_coqstring (ShowAST.show_dtyp ty))
@@ -255,7 +255,7 @@ let dvalue_eq_assertion name (ty:DynamicTypes.dtyp) (expected : DV.dvalue) (got 
               expected value is not poison (handled above), so fail. *)
            failwith msg
         | _ ->
-           let v = ocaml_of_EOU @@ Compare.eval_icmp Interpreter.params false Eq ty expected result in
+           let v = ocaml_of_EOU @@ Compare.eval_icmp !Interpreter.params false Eq ty expected result in
            if dvalue_i1_to_bool v then () else
              failwith msg
         end
