@@ -747,15 +747,21 @@ Section Implementation.
 
   (* A stack object is put where the model chooses ([place]), or nowhere:
      a ghost gets a record and a pointer, but no bytes, and nothing in the
-     frame.  An object allocated in the bottom frame has static storage: it
-     is never a ghost. *)
+     frame.  Or the allocation fails.  Two kinds of object are always
+     placed, as by [next_key]:
+     - one allocated in the bottom frame, which has static storage;
+     - one of size 0, which needs no memory.  (Every call allocates one, for
+       its variadic arguments: see [push_call_frame].) *)
   Definition Allocate_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
     let size := N.length init_bytes in
     let aid := provenance_to_allocation_id pr in
     fs <- get_frame_stack ;;
     '(kind, pl) <- match fs with
                   | Singleton _ => addr <- next_key size align ;; ret (AK_Global, Placed addr)
-                  | Snoc _ _ => pl <- place size align ;; ret (AK_Stack, pl)
+                  | Snoc _ _ =>
+                      if (size =? 0)%N
+                      then addr <- next_key size align ;; ret (AK_Stack, Placed addr)
+                      else pl <- place size align ;; ret (AK_Stack, pl)
                   end ;;
     match pl with
     | Placed addr =>
@@ -768,6 +774,8 @@ Section Implementation.
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Stack true true true));;
         ret ptr
+    (* nothing was done yet but taking a fresh provenance *)
+    | NoPlace => moom "Out of stack memory."
     end.
 
   (** Heap allocation *)

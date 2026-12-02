@@ -156,8 +156,13 @@ let args =
     )
 
   ; ( "-ghost-allocas"
-    , Set Interpreter.ghost_allocas
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.Ghost)
     , "make every alloca a ghost: it takes no memory, and accessing it is stuck"
+    )
+
+  ; ( "-fail-allocas"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.Fail)
+    , "make every alloca fail: the program stops, out of memory"
     )
 
   ; ( "-debugger"

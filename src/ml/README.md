@@ -82,17 +82,31 @@ Asserts that the call has no behaviour: the interpreter gets stuck, which
 is neither an error nor UB. Under the ordinary scheduler this only happens
 at a `freeze` whose type has no default value.
 
-## ASSERT GHOST
+## ASSERT OOM
+
+```
+; ASSERT OOM: call <typ> <@function_name> (<typ_1> <lit_1>, ..., <typ_n> <lit_n>)
+```
+
+Asserts that the call stops with an out-of-memory event.
+
+## ASSERT GHOST, ASSERT NOSTACK
 
 ```
 ; ASSERT GHOST EQ: ...
 ; ASSERT GHOST STUCK: ...
+; ASSERT NOSTACK OOM: ...
 ```
 
-Any assertion, run under the scheduler that makes every `alloca` a ghost:
-the object takes no memory, and accessing it is stuck (see
-`tests/memory/ghost-alloca.ll`). The flag `-ghost-allocas` does the same
-for `-interpret`.
+Any assertion, run under another scheduler of the model:
+
+- `GHOST`: every `alloca` is a ghost. The object takes no memory, and
+  accessing it is stuck (see `tests/memory/ghost-alloca.ll`).
+- `NOSTACK`: every `alloca` fails, out of memory (see
+  `tests/memory/alloca-fail.ll`).
+
+The flags `-ghost-allocas` and `-fail-allocas` do the same for
+`-interpret`.
 
 ## ASSERT UB
 

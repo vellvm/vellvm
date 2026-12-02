@@ -27,10 +27,11 @@ let parse_tests filename =
   with End_of_file -> close_in channel ; List.rev !assertions
 
 let make_test name link_files ll_ast t : (string * assertion) option =
-  let run ghosts dtyp entry args ll_ast =
+  let run sched dtyp entry args ll_ast =
     let linked_ast = TopLevel.link_all link_files ll_ast in
     Interpreter.step
-      (TopLevel.interpreter_gen Interpreter.params (ghosts || !Interpreter.ghost_allocas) dtyp
+      (TopLevel.interpreter_gen Interpreter.params (Interpreter.coq_stack_sched
+            (match sched with Some s -> s | None -> !Interpreter.stack_sched)) dtyp
          entry
          (Monad.ret (Obj.magic CTreeDefinitions.coq_Monad_ctree) args) linked_ast )
   in

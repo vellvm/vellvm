@@ -38,14 +38,22 @@ Import Logic.
 
 Open Scope Z.
 
-(* Where a stack object is put.  [Ghost]: the object takes no address
+(* Where a stack object is put.  [NoPlace]: nowhere, the allocation fails
+   and the program stops with an out-of-memory event.  [Ghost]: the object takes no address
    range; its pointer has the address [z] all the same, which stays free for
    later allocations, and using the pointer to access memory has no
    behaviour ([Mstuck]).  See notes/ctrees-port.md, "Allocation failure and
    ghost allocations". *)
 Variant placement : Set :=
 | Placed (z : Z)
-| Ghost (z : Z).
+| Ghost (z : Z)
+| NoPlace.
+
+(* How a scheduler answers the placement of stack objects: at the bump
+   allocator's address (the executable semantics), always by a ghost, or
+   always by failing.  The last two are there to exercise those branches of
+   the model in tests. *)
+Variant stack_sched : Set := SS_place | SS_ghost | SS_fail.
 
 (* Memory choices *)
 Variant memC : Type :=

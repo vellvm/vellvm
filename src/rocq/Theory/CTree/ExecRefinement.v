@@ -29,8 +29,8 @@ Section withParams.
 
   (** The scheduler answers each choice with one of its branches or, for a
       [Draw] at a type with no default value, not at all. *)
-  Lemma exec_sched_ssim ghosts Z (c : ModelB Z) :
-    exec_sched ghosts c ≲ (branch c : MCFGbot Z).
+  Lemma exec_sched_ssim ss Z (c : ModelB Z) :
+    exec_sched ss c ≲ (branch c : MCFGbot Z).
   Proof.
     destruct c as [c | c]; cbn.
     - destruct c as [dt]. cbn.
@@ -38,12 +38,12 @@ Section withParams.
         try apply ssim_stuck.
       eapply ssim_br_r with (x := v).
       now apply ssim_ret.
-    - destruct c; cbn; try destruct ghosts;
+    - destruct c; cbn; try destruct ss;
         (eapply ssim_br_r; now apply ssim_ret).
   Qed.
 
-  Theorem interp_mcfg_exec_refines ghosts {R} (t : MCFGtop R) s :
-    interp_mcfg_exec ghosts t s ≲ interp_mcfg t s.
+  Theorem interp_mcfg_exec_refines ss {R} (t : MCFGtop R) s :
+    interp_mcfg_exec ss t s ≲ interp_mcfg t s.
   Proof.
     apply refine_ctree_ssim. intros. apply exec_sched_ssim.
   Qed.

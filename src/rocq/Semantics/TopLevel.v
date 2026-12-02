@@ -337,27 +337,31 @@ Section withParams.
     interp_mcfg (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   Definition interpreter_gen
-    (ghosts : bool)
+    (ss : stack_sched)
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
     (prog: ll_toplevel_entities) : MCFGexec (Res dvalue) :=
-    interp_mcfg_exec ghosts (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
+    interp_mcfg_exec ss (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   (**
      Finally, the reference interpreter assumes no user-defined intrinsics and starts
      from "main" using bogus initial inputs.
    *)
   Definition interpreter_param
-             (ghosts : bool)
+             (ss : stack_sched)
              (args : list string)
              (prog : ll_toplevel_entities)
               : MCFGexec _
-    := interpreter_gen ghosts (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
+    := interpreter_gen ss (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
 
 End withParams.
 
 From Vellvm Require Import ParamsV IPtrInfinite.
+(* For the driver *)
+Definition sched_place := SS_place.
+Definition sched_ghost := SS_ghost.
+Definition sched_fail := SS_fail.
 Definition interpreter := interpreter_param (Pa := @ParamsV IPZ IPZTheory).
 Definition dvalue_eqb := @DynamicValues.dvalue_eqb (@ParamsV IPZ IPZTheory).
 (* [dvalue_is_canonical t v]: [v] is a value of type [t] in canonical form;

@@ -49,9 +49,14 @@ let string_of_bytes (bytes : Integers.bit_int list) : bytes =
 
 let debug_flag = ref false
 
-(* Run with the scheduler that makes every stack object a ghost (see
-   [mem_sched] in Handlers/Memory.v). *)
-let ghost_allocas = ref false
+(* How the scheduler places stack objects (see [mem_sched] in
+   Handlers/Memory.v): as usual, always as ghosts, or always failing. *)
+type stack_sched = Place | Ghost | Fail
+let stack_sched = ref Place
+let coq_stack_sched = function
+  | Place -> TopLevel.sched_place
+  | Ghost -> TopLevel.sched_ghost
+  | Fail -> TopLevel.sched_fail
 
 (** Print a debug message to stdout if the `debug_flag` is enabled.
 
@@ -175,4 +180,4 @@ let interpret
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  step (TopLevel.interpreter !ghost_allocas (List.map Camlcoq.coqstring_of_camlstring args) prog)
+  step (TopLevel.interpreter (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)

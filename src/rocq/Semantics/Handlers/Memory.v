@@ -60,13 +60,15 @@ Definition key_ok {A} (m : IntMap A) (size align : N) (z : Z) : Prop :=
   (align = 0%N \/ (z mod Z.of_N align = 0)%Z) /\
   forall i, (0 <= i < Z.of_N size)%Z -> ~ IM.In (z + i)%Z m.
 
-(* [a] may be where a new stack object goes.  The address of a ghost is as
+(* [a] may be where a new stack object goes.  Failing is always allowed,
+   whatever the memory.  The address of a ghost is as
    that of an object of size 0: not null's, aligned, and nothing more, since
    the ghost takes no room. *)
 Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
   match a with
   | Placed z => key_ok m size align z
   | Ghost z => key_ok m 0 align z
+  | NoPlace => True
   end.
 
 Section MemB.
@@ -177,23 +179,29 @@ Section withParams.
 
   (** The scheduler: the address and provenance of a bump allocator.
 
-      With [ghosts = false], the setting of the executable semantics, it
-      never makes a ghost.  With [ghosts = true] every stack object is a
-      ghost, at the address the bump allocator would have used (so the next
-      object placed gets the same address).  That is another refinement of
-      the model, there to exercise the ghost branches in tests. *)
-  Definition mem_sched (ghosts : bool) : MemB ~> ctree E B :=
+      [ss] says how stack objects are placed.  [SS_place], the setting of
+      the executable semantics: at the bump allocator's address; never a
+      ghost, never a failure.  [SS_ghost]: every stack object is a ghost,
+      at the address the bump allocator would have used (so the next object
+      placed gets the same address).  [SS_fail]: every stack allocation
+      fails.  All three refine the model; the last two are there to
+      exercise those branches in tests. *)
+  Definition mem_sched (ss : stack_sched) : MemB ~> ctree E B :=
     fun T c =>
       match c with
       | NextKey m size align =>
           Ret (exist _ (next_key_with_alignment m align)
                  (next_key_with_alignment_ok m size align))
       | Place m size align =>
-          if ghosts
-          then Ret (exist (place_ok m size align) (Ghost (next_key_with_alignment m align))
-                      (next_key_with_alignment_ok m 0 align))
-          else Ret (exist (place_ok m size align) (Placed (next_key_with_alignment m align))
-                      (next_key_with_alignment_ok m size align))
+          match ss with
+          | SS_place =>
+              Ret (exist (place_ok m size align) (Placed (next_key_with_alignment m align))
+                     (next_key_with_alignment_ok m size align))
+          | SS_ghost =>
+              Ret (exist (place_ok m size align) (Ghost (next_key_with_alignment m align))
+                     (next_key_with_alignment_ok m 0 align))
+          | SS_fail => Ret (exist (place_ok m size align) NoPlace I)
+          end
       | FreshProv cur =>
           Ret (exist _ (next_provenance cur) (provenance_lt_next_provenance cur))
       end.

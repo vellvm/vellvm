@@ -441,11 +441,12 @@ for now.
   Ghost; accesses and `ptrtoint` consult it (`Stuck` on a ghost).
   Done, see "The allocation record" and "Ghosts in the model".
 - The placement choice answers one of: an address, failure, or a ghost
-  address. Address and ghost are done (`Place`); failure is not, and
-  neither is the restriction of the finite model to representable
-  addresses.
-- `mem_sched` may answer "failure" (not started); in the executable
-  semantics it never answers "ghost" (done).
+  address. Done (`Place`). The restriction of the finite model to
+  representable addresses is not.
+- In the executable semantics `mem_sched` never answers "ghost" and never
+  answers "failure" (done). It should answer "failure" in the finite
+  model when no representable address is left; today that case is an OOM
+  raised by `int_to_ptr` after the address is chosen. (Not started.)
 - A progress theorem for the executable semantics. (Not started.)
 
 ### The allocation record
@@ -501,10 +502,12 @@ What was added for outcome (3*):
 - `memS` has a constructor `Mstuck`, "no behaviour"; `memM_model` maps it
   to the tree `Stuck`.
 - A new choice `Cplace size align`, answered by a `placement`
-  (`Placed z | Ghost z`), and its branch
+  (`Placed z | Ghost z | NoPlace`), and its branch
   `Place m size align : MemB {a | place_ok m size align a}`. A ghost's
   address must satisfy `key_ok m 0 align z`: not null, aligned, nothing
-  reserved. Only stack allocation uses it; `malloc` still uses `NextKey`.
+  reserved. `NoPlace` is always allowed: the allocation raises OOM, with
+  the state unchanged but for the fresh provenance already taken. Only
+  stack allocation uses `Place`; `malloc` still uses `NextKey`.
 - The record has `ar_ghost`. A ghost has a record (with the bounds of the
   object it stands for) and a pointer, but no bytes and no entry in the
   frame.
@@ -519,16 +522,25 @@ What was added for outcome (3*):
   storing and loading the pointer itself.
 - Allocations in the bottom frame (globals, function addresses, the
   arguments of `main`) have static storage: kind `AK_Global`, placed with
-  `NextKey`, never ghosts.
+  `NextKey`, never ghosts and never failing.
+- So are stack objects of size 0, which need no memory. This matters
+  because every call allocates one: `push_call_frame` puts the variadic
+  arguments in a stack object, of size 0 when there are none. Without the
+  exception every call could fail. A call that does pass variadic
+  arguments may fail, and its ghost branch is `Stuck` at once (the object
+  is written immediately).
 
-Testing. `mem_sched` takes a boolean. `false` is the executable semantics.
-`true` makes every alloca a ghost, at the bump allocator's address, so the
-next real allocation lands on it. Both are covered by
-`interp_mcfg_exec_refines`, which is now stated for any setting. The driver
-has `-ghost-allocas`, and the test harness two new assertions:
-`ASSERT STUCK: <call>` and `ASSERT GHOST <assertion>` (run under the ghost
-scheduler). `tests/memory/ghost-alloca.ll` has 16 functions, each run both
-ways.
+Testing. `mem_sched` takes a `stack_sched`: `SS_place` is the executable
+semantics; `SS_ghost` makes every alloca a ghost, at the bump allocator's
+address, so the next real allocation lands on it; `SS_fail` makes every
+alloca fail. All three are covered by `interp_mcfg_exec_refines`, which is
+stated for any setting. The driver has `-ghost-allocas` and
+`-fail-allocas`. The test harness has `ASSERT STUCK: <call>`,
+`ASSERT OOM: <call>`, and the prefixes `ASSERT GHOST <assertion>` and
+`ASSERT NOSTACK <assertion>`, which run an assertion under the ghost or
+the failing scheduler. Tests: `tests/memory/ghost-alloca.ll` and
+`tests/memory/alloca-fail.ll`, each function run under the ordinary
+scheduler too.
 
 Limits:
 
