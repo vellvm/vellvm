@@ -1305,14 +1305,41 @@ is the guide; this is its `Refinement.v` redone for `wsim`.
   `F2I_denote_code` (from the instructions), `F2I_denote_block` (from
   phis, code, terminator), `F2I_denote_ocfg_map` (the loop of the
   jumps, by `wsim_iterS`), `F2I_denote_cfg_map`.
-- Next, in this order: the function (`denote_function`: argument
-  attributes, `push_call_frame`, `F2I_run_exc`, `check_call_return`),
-  then `denote_mcfg` with `F2I_interp_mrecS`; then the leaves:
-  terminators, phis, instructions, expressions. The leaves are where
-  the old `I2F_exp.v` lemmas on values go; its `EOU`-level statements
-  should carry over with `I2F_EOU` flipped to `F2I_EOU`.
+- The leaves are where the old `I2F_exp.v` lemmas on values go; its
+  `EOU`-level statements should carry over with `I2F_EOU` flipped to
+  `F2I_EOU`.
 - A practical point: the layout `dl` is an implicit argument of the
   relations when applied and explicit when not (`@F2I_dvalue dl`).
+
+#### Infinite to finite, functions and the knot (2026-12-03)
+
+In `Theory/CTree/I2FDenotation.v`:
+
+- `F2I_event` (tactic `f2i_event`): one event on each side, related
+  asks, an answer for every answer of the target.
+- The call frame: `F2I_pop_call_frame`; `F2I_push_call_frame`, from
+  `F2I_combine` (the parameters bound to related arguments) and the
+  events `MemPush`, `StackPush`, the `alloca` and `store` of the
+  variadic arguments.
+- `F2I_denote_function`: a definition denotes related functions
+  (`F2I_fd`: related arguments, results related by `F2I_exc_dvalue`),
+  from its blocks. It uses `F2I_run_exc` and `F2I_denote_cfg_map`.
+- `F2I_check_callee` (related function values are both null, both
+  poison or neither; an address and its `unsigned` have the same
+  `ptr_to_int`), `F2I_lookup_defn`, `F2I_table`, `F2I_table_of_list`,
+  `F2I_call_body` (an external call is one event on each side).
+- `F2I_denote_mcfg`, by `F2I_interp_mrecS`; `F2I_model` puts it under
+  `F2I_interp_mcfg`.
+
+What is still assumed, as named propositions in the statements:
+
+- `F2I_canonicalize`: `canonicalize_agg` on related fields.
+- `F2I_args_attrs`, `F2I_call_return`: the attributes on arguments
+  and on the result.
+- the blocks (`denote_block` for every block and predecessor), that
+  is, the leaves.
+- `F2I_intrinsics_handlers`, `F2I_state_handlers` with the relation
+  `Rs` on states.
 
 Within one model, still open: a relation on events and states for the
 second pass, so that local and memory events need not match one for
