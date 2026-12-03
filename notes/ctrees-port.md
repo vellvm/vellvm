@@ -671,11 +671,10 @@ functional extensionality and the classical reals of the float library).
 
 What a whole-program theorem still needs:
 
-- Lifting through `interp_state` (the handler is run at every memory
-  event, with `ghost_free` as the invariant of the state), through
-  `interp_intrinsics`, and through `refine`: `refine` of `interp_state`
-  is not `interp_state` of `refine`, so this is a coinductive proof about
-  `interp_mcfg_exec`, not a corollary. `has_post` (`Theory/CTree/
+- Lifting through the fold `interp_mcfg_exec_fold` gives (see "Fusion
+  of folds"; that step, `refine` through `interp_state`, is done): the
+  handler is run at every memory event, with `ghost_free` as the
+  invariant of the state. `interp_intrinsics` is still in the way. `has_post` (`Theory/CTree/
   HasPost.v`) carries invariants but says nothing about `Stuck`; a
   "not stuck" predicate on trees up to `≃` is the missing piece.
 - The other source of `Stuck` in the executable: `freeze` at a type with
@@ -687,6 +686,85 @@ What a whole-program theorem still needs:
 - With both, the statement is: from the initial state,
   `interp_mcfg_exec SS_place` of a program with no such `freeze` has no
   reachable `Stuck`.
+
+### Fusion of folds
+
+In the ctrees library, `Interp/FoldStateT.v` (commit `f080dd9` on
+`rocq9.3`, local, not pushed). A fold of a fold is a fold:
+
+- `fold_fold_state`: `fold h2 g2 (fold_state h1 g1 t s) ≃ fold_state
+  (fun e s => fold h2 g2 (h1 e s)) (fun c s => fold h2 g2 (g1 c s)) t s`.
+- `fold_fold_ctree`: the same without a state.
+- Instances `refine_interp_state`, `refine_interp`: resolving choices
+  after interpreting events is interpreting with the resolved handler,
+  resolving the tree's own choices on the way.
+
+Strong bisimilarity, not `≅`: the left side has one more `Guard` under
+each `Step`. The proof is by coinduction on the library's alternative
+bisimulation `sb'` (`Eq/Alt/SBisim.v`), where a `Guard` is a coinductive
+step, and comes back through `sbisim_sbisim'`; with the main definition
+the `Guard` case does not go through. Only axiom: `eq_rect_eq`.
+
+For Vellvm (`ExecRefinement.v`): `interp_mcfg_exec_fold`,
+`interp_mcfg_exec ss t s ≃ fold_state (exec_h ss) (exec_g ss)
+(interp_intrinsics t) s`, with `exec_h` the model's handler scheduled and
+`exec_g` the scheduled `freeze` choice. So the whole-program progress
+question is now about one fold: `memory_event_progress` is the memory
+case of `exec_h`, the lifted `default_dvalue_draw_ok` is `exec_g`.
+
+The lemmas are not about LLVM, so they live in the library. After a
+change to `~/Code/ctrees`: commit there (the opam pin is `git+file`, it
+installs the committed state), `opam update rocq-ctree && opam upgrade
+rocq-ctree`, then delete every `.vo` under `src/rocq` and rebuild (the
+makefile does not see that the library changed, and stale files fail
+with "inconsistent assumptions").
+
+### Where to pick up (2026-12-02)
+
+State when paused. vellvm `ctrees`: committed through
+`interp_mcfg_exec_fold` (`ExecRefinement.v`) and
+`notes/ghost-allocations.md`. ctrees
+`rocq9.3`: `f080dd9` (fusion of folds), local. Nothing pushed in either
+repo; `ExecRefinement.v` needs `f080dd9`.
+
+Immediate goals, in order: the whole-program progress theorem.
+
+1. Decide when to push ctrees `f080dd9`; vellvm depends on it.
+2. A "not stuck" predicate on trees, with rules for `bind`, `iter`,
+   `fold_state` and `mrec`. First check whether complete simulation
+   (`Eq/CSSim.v`: simulation and `not_stuck u -> not_stuck t`) does the
+   job, and whether its lemmas cover `fold_state`; if so the theorem is a
+   strengthening of `interp_mcfg_exec_refines`. If the rules are not
+   about LLVM they go in the library, like the fusion law.
+3. The two handler facts, as premises of the `fold_state` rule:
+   - `exec_h` at a memory or intrinsic event, from
+     `memory_event_progress` / `intrinsic_event_progress` (through
+     `on_mem`; the other handlers have no `Stuck`);
+   - `exec_g`: the single-choice lemma, `refine` of `draw_value dt` is
+     `Ret v` when `default_dvalue_of_dtyp dt = raise_ret v`, from
+     `default_dvalue_draw_ok` (`Theory/FreezeFacts.v`). This is the
+     lemma that was deferred; it is due here.
+4. Get past `interp_intrinsics`, which sits between the denotation and
+   the fold (`interp_mcfg_exec_fold` is stated on `interp_intrinsics t`).
+5. State and prove: from the initial state (`initial_state_ghost_free`),
+   `interp_mcfg_exec SS_place` of a program has no reachable `Stuck`,
+   except at a `freeze` whose type has no default value. Decide how the
+   statement excludes those.
+
+Then: back to the definition of refinement ("Refinement: decisions and
+open questions", "Allocation failure and ghost allocations"). Open
+there:
+
+- the relation itself (lockstep infinite-to-finite; within one model at
+  each level), and what replaces `ruttc` and `Theory/I2F/*`;
+- finite GEP below address 0: wraps, or stays OOM;
+- infinite `ptrtoint` ignores the pointer width;
+- whether zero-size stack objects are always placed.
+
+On hold by decision, not to be picked up unasked: `malloc` outcomes
+(failure, ghosts; `NextKey` is unrestricted meanwhile); the static pass
+for initially dead allocas (`store.ll`); `AngelE` / `Cexposed_prov`
+(with the provenance work).
 
 ### What is left
 

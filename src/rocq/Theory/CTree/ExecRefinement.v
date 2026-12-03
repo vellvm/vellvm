@@ -9,8 +9,14 @@ From CTree Require Import
   CTree
   Eq
   Eq.Main.SSim
+  Eq.Main.SBisim
   Interp.Fold
+  Interp.FoldStateT
   Interp.Refine.
+
+From ITree Require Import
+  Basics.Basics.
+Import Basics.Monads.
 
 From Vellvm Require Import
   Utils
@@ -23,6 +29,7 @@ From Vellvm Require Import
   Semantics.InterpretationStack.
 
 Import SSimNotations.
+Import SBisimNotations.
 
 Section withParams.
   Context {Pa : Params}.
@@ -45,6 +52,24 @@ Section withParams.
     interp_mcfg_exec ss t s ≲ interp_mcfg t s.
   Proof.
     apply refine_ctree_ssim. intros. apply exec_sched_ssim.
+  Qed.
+
+  (** The executable semantics as one fold: scheduling commutes with the
+      interpretation of events ([refine_interp_state], in the ctrees library), so
+      [interp_mcfg_exec] is the interpreter whose handlers are those of the
+      model with their choices resolved, and which resolves the choices of
+      the denotation ([freeze]) as it meets them. *)
+  Definition exec_h ss : MCFGEtop ~> stateT FusedS MCFGexec :=
+    fun _ e s => refine (exec_sched ss) (interp_vellvm_h e s).
+
+  Definition exec_g ss : DrawB ~> stateT FusedS MCFGexec :=
+    fun _ c s => refine (exec_sched ss) (mbr (M := stateT FusedS MCFGbot) c s).
+
+  Theorem interp_mcfg_exec_fold ss {R} (t : MCFGtop R) s :
+    interp_mcfg_exec ss t s
+    ≃ fold_state (exec_h ss) (exec_g ss) (interp_intrinsics t) s.
+  Proof.
+    apply refine_interp_state.
   Qed.
 
 End withParams.
