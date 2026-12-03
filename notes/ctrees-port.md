@@ -887,13 +887,97 @@ floating-point kinds are "unimplemented". Test:
 still writes `Stuck` for such a type, but no tree of the denotation asks
 it.
 
+### Refinement: the definition
+
+Started 2026-12-03. Decided: a behaviour-set definition is the reference
+and a simulation is the proof technique; source UB is a predicate on
+events for now (it becomes the empty source angel when `AngelE` exists);
+the first theorem to redo against it is infinite-to-finite.
+
+In the ctrees library, `theories/Eq/WSim.v` (`4be2e19`, local; it is not
+about LLVM). Target `t` over events `E`, source `s` over `F`;
+parameters: a label relation `L` (the library's `lrel`), `oom` on target
+events, `ub` on source events.
+
+- **Observations** `obs`: a finite or infinite sequence of visible labels
+  (`ask`, `rcv`, `val`), ending nowhere (`ONil`) or in silent divergence
+  (`ODiv`). `has_obs o s`: `τ` steps are skipped; `ODiv` needs `τ` steps
+  forever.
+- **Reference**: `tref t s := forall o, has_obs o t -> matches o s`.
+  `matches o s`: the source reaches `ub` after silent steps (then nothing
+  more is asked), or follows `o` label by label up to `L`, an `oom` label
+  of the target ending the obligation, and diverges if `o` does. With
+  `L := Leq` and empty cuts this is weak trace inclusion with divergence.
+- **Simulation** `wsim`: a silent target step is answered by one or more
+  silent source steps (coinductive) or by none (inductive, so a diverging
+  target forces the source to diverge); a visible step by `τ*` and a
+  related visible step (no trailing `τ*`: the next challenge absorbs
+  them); plus the two cuts. "The source reaches `ub`" is an answer to
+  each challenge, not a separate constructor: transitivity finds the UB
+  only after the challenge is known, and deciding it beforehand would
+  need excluded middle.
+- **Proved**: `wsim_tref` (soundness); `ssim_wsim` (strong simulation is a
+  special case, so `interp_mcfg_exec_refines` carries over); a target with
+  no transition refines everything; `Ret x` does not refine `Stuck`;
+  `spinS` does not refine `Ret y`.
+- Branch nodes are not transitions in the library (labels are `τ`, `ask`,
+  `rcv`, `val`), so the labels of `MemB` need not match and demonic choice
+  needs no rule. This closes the "Branch labels" question above.
+- **Preorder** (one event signature): `wsim_refl`; `wsim_trans`, by a
+  nested induction on the two stutter derivations. It needs the cuts to
+  agree with `L`: `L` reflects `oom` and preserves `ub`, and no event is
+  both. An event that is both breaks transitivity for real (`t ⊑ s`
+  because `s` reaches it, `s ⊑ r` because `s` asks it).
+- **`bind`**: `wsim_bindS` / `wsim_bind`, prefixes related at any `SS`
+  on returned values, continuations pointwise on `SS`.
+- Helpers: `wsim_taus_r` (the source may start earlier), `wsim_taus_l`.
+- Not done: congruence for `iter` /
+  `mrec`, monotonicity of `interp`, the Vellvm instance (`L` with
+  "anything refines poison", `ub := UBE`, `oom := OOME`), then
+  infinite-to-finite.
+
+### The `feat/angelic` pull request (ctrees #43), read 2026-12-03
+
+`theories/Eq/ADSim.v`, one commit on top of `f080dd9`. No admits.
+
+- Angelic choice is a **branch node**, not an event: the branching
+  signature is split as `Dem +' Ang`. `provenance.md` 6.1 sketched a
+  `Vis` event instead.
+- One transition predicate `atrans s P`: some resolution of the demonic
+  choices of `s` makes every resolution of its angelic choices take a
+  transition in `P`. `trans` is the instance with `Ang := void1`.
+- `adsim L t s` (same orientation as `ssim`): target angel, prover
+  picks; source angel, for all. The table of `provenance.md` 6.2.
+- UB needs no rule: the empty angelic branch is refined by everything,
+  and refines only a source that is itself inevitably empty-angelic.
+  `Stuck` (no `atrans`) refines everything.
+- Proved: preorder, up-to `equ`, `bind`, the proof rules and inversions,
+  `adsim_ssim` (it is `ssim` when there is no angel).
+- It is **strong**: one transition against one. Nothing weak, no
+  divergence clause, no `interp` / `iter` / `mrec` lemmas, no OOM cut,
+  no reference definition.
+
+Relation to `WSim.v`: complementary. `WSim` has what `ADSim` lacks (weak
+in `Step`, divergence, the OOM cut, a reference definition) and lacks
+the angel; its `ub` predicate is the empty source angel written as a
+cut. The relation we want in the end is a weak, divergence-sensitive
+`adsim` with an OOM cut.
+
+Hazard: with the angel as a branch node, `≃` and `≲` read it as demonic,
+so `Br` over an empty angelic type is `≃ Stuck`: UB and "no behaviour"
+are identified by strong bisimilarity. The pull request says so (no
+up-to-`sbisim`). Our equational theory is up to `≃`, and ghosts rely on
+`Stuck` and UB being different. While UB is an event (as now), `≃` keeps
+them apart.
+
 ### Where to pick up (2026-12-02)
 
 State when paused. vellvm `ctrees`: committed through
 `interp_mcfg_exec_fold` (`ExecRefinement.v`) and
 `notes/ghost-allocations.md`. ctrees
-`rocq9.3`: `f080dd9` (fusion of folds), local. Nothing pushed in either
-repo; `ExecRefinement.v` needs `f080dd9`.
+`rocq9.3`: `f080dd9` (fusion of folds), local. Nothing pushed in vellvm.
+`f080dd9` is on `origin` of ctrees (seen 2026-12-03); the `WSim.v`
+commits are local.
 
 Immediate goal, reached 2026-12-03: the whole-program progress theorem
 (`interpreter_progress`, see "Whole-program progress"). Uncommitted at
