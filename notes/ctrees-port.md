@@ -1091,9 +1091,53 @@ for it (ctrees, uncommitted at the time of writing).
   bottom signature, asked by the memory handler at `inttoptr`. That is
   the case the interpretation theorem covers.
 
-Still to do for the plan: the same theorem for plain `interp` (through
-`interp_lift_handler`), congruence for `iter`/`mrec`, the Vellvm
-instance of `L1`/`L2`, and redoing infinite-to-finite with it.
+#### Proof rules, loops and recursion (2026-12-03)
+
+In the ctrees library, not yet in the opam pin (`Eq/WSim.v`,
+`Interp/WSimInterp.v`, `Interp/WSimRec.v`). Only axiom: `eq_rect_eq`.
+
+- *Proof rules* (`Section Rules`): `wsim_ret`, `wsim_step`,
+  `wsim_step_l`/`_r` (a step on one side only), `wsim_guard_l`/`_r`,
+  `wsim_br_l` (all branches of the target) and `wsim_br_r` (one of the
+  source), `wsim_event`, `wsim_oom`, `wsim_ub_vis`, `wsim_ang_l`/`_r`.
+  `wsim_bindS_gen` is the bind rule with continuations related up to
+  the bind closure; it is what loops need.
+- *Plain `interp`*: `wsim_interp`, for handlers wrapped by `stepping1`.
+  It is `wsim_interp_state` at the state `unit`.
+- *Loops.* `iter` has a `Guard` on its back edge and is **not**
+  monotone: a body that steps and a body that does not are related, and
+  their loops are a silent divergence and a tree with no transition.
+  `iterS` (a `Step` on the back edge) is monotone: `wsim_iterS`.
+- *Recursion.* `interp_mrec` has a `Guard` at each call and fails for
+  the same reason. `interp_mrecS`/`mrecS` (new, `WSimRec.v`) take a
+  `Step` at each call, and are monotone: `wsim_interp_mrecS`, and
+  `wsim_mrecS` for the usual case where the label relation is a sum of
+  a relation on calls and one on the other events. Bodies of related
+  calls must be related, with answers related by the call relation.
+  The events of the trees are not angelic there: recursion is tied
+  before interpretation, where angels appear.
+
+Consequences for Vellvm, not done yet:
+
+- `denote_mcfg` uses `mrec`, so it has to move to `mrecS` (one more
+  `Step` per call) before the denotation is a congruence for `wsim`.
+  The block loop already steps (`iterS`). `run_exc` is an `iter`, but
+  one that follows the structure of its argument and keeps its steps;
+  it needs its own lemma, in the style of `wsim_interp_mrecS`.
+- The local `stepping_h` and the wrapper in `Handlers/Intrinsics.v`
+  become the library's `stepping` and `stepping1` once the pin moves.
+- The finite and infinite models differ by their `Params`, so
+  infinite-to-finite relates two *different* denotations: it needs the
+  congruence rules over the whole denotation (bind, `iterS`, `mrecS`,
+  the event rules), then `wsim_interp` and `wsim_interp_state`.
+- Removing an unused `alloca` is not an instance of
+  `wsim_interp_state`: before interpretation the source has one more
+  visible event than the target. It needs a relation stated after the
+  memory events are interpreted, or a level-1 relation that lets an
+  event be matched by nothing. Open.
+
+Still to do for the plan: the Vellvm instance of `L1`/`L2`, and redoing
+infinite-to-finite with it.
 
 ### The `feat/angelic` pull request (ctrees #43), read 2026-12-03
 
