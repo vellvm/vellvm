@@ -1242,9 +1242,55 @@ parameters, related bodies) and `table_refine_of_list`.
   - No negative example is proved in Vellvm; the library has
     `ret_not_tref_stuck` and `spinS_not_tref_ret`.
 
-Still to do for the plan: a relation on events and states for the
-second pass (so that local and memory events need not match one for
-one), then the heterogeneous version and infinite-to-finite.
+#### Infinite to finite, the frame (2026-12-03)
+
+`Theory/CTree/I2FRelations.v`. The old development
+(`Theory/I2F/*.v`, 8.5k lines on itrees with `ruttc`, no longer built)
+is the guide; this is its `Refinement.v` redone for `wsim`.
+
+- *Models.* `PInf := ParamsInfinite dl`, `PFin := ParamsFinite dl`, one
+  data layout. The finite tree is the target, the infinite one the
+  source: `wsim L oom ub fin inf`, with `oom` the `OOME` of the finite
+  side and `ub` the `UBE` of the infinite side.
+- *Values.* `I2F_Iptr`, `I2F_Addr`, `I2F_memory_bit`, `I2F_dvalue_bv`,
+  `I2F_dvalue_base`, `I2F_dvalue`, as before (source first);
+  `F2I_dvalue` and friends are the same, target first.
+- *Events.* Per family `ask_X` (the same question on related values)
+  and `ans_X` (related answers), written as plain matches; glued with
+  the library's `sum_ask`/`sum_rcv` into `ask_top`/`ans_top`,
+  `ask_bot`/`ans_bot`, and the label relations `L_cfg`, `L_top`,
+  `L_bot`. `Draw` is a branch now, so it has no relation.
+- *Refinements.* `F2I_cfg RR`, `F2I_top RR`, `F2I_bot RR`.
+- *Proved* (instances of the library theorems, which were stated for
+  two signatures from the start):
+  - `F2I_interp_mrecS`: related bodies for related calls give related
+    unfoldings;
+  - `F2I_run_exc`;
+  - `F2I_interp_intrinsics`, `F2I_interp_state`, `F2I_interp_mcfg`:
+    the two passes, *given* that the handlers are related
+    (`F2I_intrinsics_handlers`, `F2I_state_handlers`, the latter for a
+    relation `Rs` on the fused states that is still a parameter).
+- *What is left is the content of the old files.* In order:
+  1. the denotation: `F2I_cfg` between the two denotations of one
+     program (old `I2F_exp.v`, `I2F_attributes.v`,
+     `I2F_denotation.v`); needs the lemmas on values (related
+     arithmetic, conversions, `ptr_to_int`), then bind, `iterS`,
+     `F2I_run_exc`, `F2I_interp_mrecS`;
+  2. `Rs` and `F2I_state_handlers` (old `I2F_memS.v`, `I2F_memory.v`,
+     `I2F_interp.v`): the memory model in the two models. The handler
+     now makes demonic choices of addresses: the finite one chooses
+     among fewer, which is the easy direction, and fails where the
+     infinite one does not, which is the `oom` cut;
+  3. `F2I_intrinsics_handlers`;
+  4. the top level (old `I2F_toplevel.v`).
+  Events that pass through a handler unchanged need, for every answer
+  of the target, a related answer of the source: "every finite value
+  is the image of an infinite one", a lemma on `I2F_dvalue` to prove
+  first.
+
+Within one model, still open: a relation on events and states for the
+second pass, so that local and memory events need not match one for
+one (dead stores, unused allocas).
 
 ### The `feat/angelic` pull request (ctrees #43), read 2026-12-03
 
