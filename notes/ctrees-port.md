@@ -1160,8 +1160,91 @@ Consequences for Vellvm, not done yet:
   memory events are interpreted, or a level-1 relation that lets an
   event be matched by nothing. Open.
 
-Still to do for the plan: the Vellvm instance of `L1`/`L2`, and redoing
-infinite-to-finite with it.
+#### The Vellvm instance, within one model (2026-12-03)
+
+`Theory/CTree/InterpRefinement.v` and `Theory/CTree/CatchRefinement.v`.
+
+- *The cuts.* `ub` is the `UBE` summand and `oom` the `OOME` summand, at
+  each of the three signatures: `oom_cfg`/`ub_cfg` (`CFGEtop`, with
+  calls), `oom_top`/`ub_top` (`MCFGEtop`), `oom_bot`/`ub_bot`
+  (`MCFGEbot`). `FailureE` is an ordinary event.
+- *The relations.* `refine_cfg RR`, `refine_top RR`, `refine_bot RR`:
+  `wsim` with events and answers related by equality (`Lvrel`), returned
+  values by `RR`, no angelic event. Source and target are in one model
+  (one `Params`).
+- *Monotonicity, bottom up.*
+  - `run_exc_mono`: from `wsim_catch_ev`, the congruence of a generic
+    `catch_ev sel` of which `run_exc` is an instance (proof in the
+    style of `WSimRec.v`; the file has nothing about LLVM and is to
+    move to the library).
+  - `denote_mcfg_mono`: two tables of functions that define the same
+    addresses with related bodies (`table_refine`) give related
+    programs. Instance of `wsim_interp_mrecS`.
+  - `interp_mcfg_mono`: both interpretation passes, from the same
+    state; instances of `wsim_interp` and `wsim_interp_state`. The
+    result relation is `res_rel RR`: the same final state and `RR` on
+    the value.
+  - `model_mono`: the composition. A refinement of the functions is a
+    refinement of the models.
+- *What it does not give yet.*
+  - The states are equal and the events are related by equality, so a
+    transformation that changes the memory events (removing an
+    `alloca`, a dead store) is not an instance; that needs a relation
+    on states in the second pass and is where ghosts come in.
+  - "Anything refines poison" needs a relation on answers other than
+    equality.
+  - `fd_refine` asks for related bodies with equal results; nothing is
+    proved yet about `denote_function` from a refinement of `cfg`s
+    (bind, `run_exc_mono`, `iterS` for the blocks).
+  - Infinite-to-finite: two `Params`, so a heterogeneous version of all
+    of the above, with the relation between the values of the two
+    models.
+- A few lemmas in `InterpRefinement.v` (`Section Generic`:
+  `wsim_Lvrel_refl`, `ooms_vis`, `reaches_ub_vis`, `wsim_RR_mono`) are
+  not about LLVM IR either and are to move with `CatchRefinement.v`.
+
+#### First examples (2026-12-03)
+
+`Theory/CTree/RefinementExamples.v`, on top of two more general lemmas
+in `InterpRefinement.v`: `denote_function_mono` (same prototype and
+parameters, related bodies) and `table_refine_of_list`.
+
+- *A removed jump.* Source: block `a` ends with `br b`, and `b` only
+  returns. Target: `a` returns. Stated for any phis and code in `a` and
+  any returned expression. Proved in both directions (`jump_removed`,
+  `jump_added`), then for the two functions (`fn_jump_removed`), then
+  for the models of two programs that differ by that function
+  (`model_jump_removed`). This is the case the relation is weak for: a
+  jump is a `Step`.
+- *UB in the source.* A cfg whose entry block is `unreachable` is
+  refined by every tree (`unreachable_refined`), by the `ub` cut.
+- *How the proofs go.* Bring both denotations to a normal form with the
+  monad laws (`norm`: `bind_bind`, `bind_ret_l`, `bind_step` under
+  `setoid_rewrite`, and one unfolding lemma for the block loop), as
+  equations up to `equ`; transport along them with `wsim_Seq_l`/`_r`;
+  then the rules: `wsim_bind` with reflexivity on the common prefix,
+  `wsim_step_l`/`_r` for the jump. About ten lines per theorem once
+  the equations are there. `wsim` is not a `Proper` relation for
+  `equ`, so one cannot rewrite under it; that instance is worth
+  adding.
+- *What the examples show about the definition.*
+  - At the level of the denotation every memory, local and global
+    event is visible. So the UB cut only applies when the source
+    reaches UB by silent steps: `store; unreachable` is not refined by
+    an arbitrary target there, though it would be after
+    interpretation. Refinement before interpretation is the stricter
+    one, and `model_mono` only goes down. Transformations that need UB
+    to "travel back" over a store have to be proved after
+    interpretation, or with a relation on events.
+  - Renaming a local, or reordering two independent instructions, is
+    not an instance either, for the same reason: `LocalWrite` events
+    are compared by equality.
+  - No negative example is proved in Vellvm; the library has
+    `ret_not_tref_stuck` and `spinS_not_tref_ret`.
+
+Still to do for the plan: a relation on events and states for the
+second pass (so that local and memory events need not match one for
+one), then the heterogeneous version and infinite-to-finite.
 
 ### The `feat/angelic` pull request (ctrees #43), read 2026-12-03
 

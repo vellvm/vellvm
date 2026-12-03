@@ -93,6 +93,9 @@
 ./rocq/Theory/CTree/MemoryExec.v
 ./rocq/Theory/CTree/ExecProgress.v
 rocq/Theory/CTree/DenotationProgress.v
+./rocq/Theory/CTree/CatchRefinement.v
+./rocq/Theory/CTree/InterpRefinement.v
+./rocq/Theory/CTree/RefinementExamples.v
 ./rocq/Theory/Equational.v
 
 ./rocq/Utils/rutt_cutoff.v
