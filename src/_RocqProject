@@ -97,6 +97,8 @@ rocq/Theory/CTree/DenotationProgress.v
 ./rocq/Theory/CTree/InterpRefinement.v
 ./rocq/Theory/CTree/RefinementExamples.v
 ./rocq/Theory/CTree/I2FRelations.v
+./rocq/Theory/CTree/I2FBasics.v
+./rocq/Theory/CTree/I2FDenotation.v
 ./rocq/Theory/Equational.v
 
 ./rocq/Utils/rutt_cutoff.v

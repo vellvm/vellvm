@@ -1288,6 +1288,32 @@ is the guide; this is its `Refinement.v` redone for `wsim`.
   is the image of an infinite one", a lemma on `I2F_dvalue` to prove
   first.
 
+#### Infinite to finite, first facts and the control skeleton (2026-12-03)
+
+- `Theory/CTree/I2FBasics.v`:
+  - `I2F_dvalue_total`: every finite value is related to an infinite
+    one (address `i` to `unsigned i`), through the levels of the value
+    type. This is what an event that both sides ask needs for its
+    answers.
+  - `F2I_EOU RR`: pure computations, target first; they agree on a
+    value and on an error, the source may be UB, the target may be OOM.
+  - Rules at the signature of the denotation: `F2I_cfg_ret`, `_bind`,
+    `_step`, `_vis`, `_trigger`, and `F2I_cfg_lift` (a related pair of
+    pure computations embeds as related trees; this is where the two
+    cuts are used).
+- `Theory/CTree/I2FDenotation.v`, top down, each from its parts:
+  `F2I_denote_code` (from the instructions), `F2I_denote_block` (from
+  phis, code, terminator), `F2I_denote_ocfg_map` (the loop of the
+  jumps, by `wsim_iterS`), `F2I_denote_cfg_map`.
+- Next, in this order: the function (`denote_function`: argument
+  attributes, `push_call_frame`, `F2I_run_exc`, `check_call_return`),
+  then `denote_mcfg` with `F2I_interp_mrecS`; then the leaves:
+  terminators, phis, instructions, expressions. The leaves are where
+  the old `I2F_exp.v` lemmas on values go; its `EOU`-level statements
+  should carry over with `I2F_EOU` flipped to `F2I_EOU`.
+- A practical point: the layout `dl` is an implicit argument of the
+  relations when applied and explicit when not (`@F2I_dvalue dl`).
+
 Within one model, still open: a relation on events and states for the
 second pass, so that local and memory events need not match one for
 one (dead stores, unused allocas).
