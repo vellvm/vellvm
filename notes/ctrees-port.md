@@ -1051,6 +1051,46 @@ The answer clause, the bind rule up to a relation, `sub` and `ooms` do
 not depend on the choice and stay. Not decided; option 3 is what is
 implemented.
 
+**Angelic events (2026-12-03).** Added now, before anything else is
+built on `wsim`, because a source-side angelic choice changes what the
+source's answer to a target step is: not a path of silent steps but a
+tree, one branch per answer. `WSim.v` and `WSimInterp.v` are rewritten
+for it (ctrees, uncommitted at the time of writing).
+
+- *Representation.* Angels are events picked out by predicates, `angt`
+  on the target's events and `angs` on the source's, like `oom` and
+  `ub`. PR #43 uses branch nodes; merging is for later.
+- *Runs.* `srun ang P b s`: by silent steps, and under every answer to
+  its angelic events, `s` reaches states in `P`. The boolean says
+  whether a step was taken. An angelic event counts as a step, so an
+  infinite sequence of angelic choices is progress.
+- *The definition.* Each target step is answered by one `srun` of the
+  source, and the clause says where it may end: at a state that can ask
+  `ub`; for a silent step, at a related state if the source moved, or
+  at a state where the simulation continues inductively (the stutter);
+  for a visible step, at a state with a related visible step that is
+  not angelic. A target angelic event is answered like a silent step,
+  for one answer chosen after the source's run: source angels first and
+  "for all", target angels "there exists". An angelic event is never
+  matched as a visible step. The stutter now sits at the leaves of the
+  run, so `wsF` is a nested inductive with its own induction principle
+  (`wsF_ind'`).
+- *What holds.* Reflexivity; transitivity (hypotheses as before, plus
+  "a `ub` event is not angelic"); the bind rule, also up to a relation;
+  `wsim_interp_state`, where the interpreted events are not angelic and
+  the remaining ones may be, so handlers may ask angelic events.
+  Without angelic events: soundness for `tref`, and `ssim` is included.
+  Only axiom: `eq_rect_eq`.
+- *Not done.* A reference definition with angels (a behaviour is then
+  not a trace). No direct proof that with no angelic events the new
+  definition equals the old one; soundness for `tref` in that case is
+  the check we have. The `oom` cut does not apply to an angelic target
+  event. Empty answer type: a source angelic event with no answer is
+  refined by everything (the angel has failed), as in PR #43.
+- *For Vellvm.* The plan is unchanged: `AngelE` is an event of the
+  bottom signature, asked by the memory handler at `inttoptr`. That is
+  the case the interpretation theorem covers.
+
 Still to do for the plan: the same theorem for plain `interp` (through
 `interp_lift_handler`), congruence for `iter`/`mrec`, the Vellvm
 instance of `L1`/`L2`, and redoing infinite-to-finite with it.
