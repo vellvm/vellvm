@@ -146,7 +146,10 @@ Section withParams.
   Proof.
     intros Ht. unfold interp_intrinsics, interp.
     eapply (nostuck_fold_ctree ch_draw ch_draw); [| | exact Ht].
-    - intros Y [e | [e | e]]; cbn.
+    - intros Y e.
+      eapply nostuck_bind_weak;
+        [| intros; apply nostuck_step, nostuck_ret; exact I].
+      destruct e as [e | [e | e]]; cbn.
       + unfold E_trigger. nsg.
       + destruct e as [t' fname args varargs]. cbn.
         destruct (named_intrinsic_semantics t' fname) eqn:SEM.
@@ -238,6 +241,16 @@ Section withParams.
       - ns.
     Qed.
 
+    (* The handler the model runs: a step after each event. *)
+    Lemma stepping_nostuck Y (e : MCFGEtop Y) s :
+      gf_fused s ->
+      nostuck chm (fun sx => gf_fused (fst sx)) (stepping_h e s).
+    Proof.
+      intros GF. unfold stepping_h.
+      eapply nostuck_bind; [apply handler_nostuck, GF |].
+      intros x Hx. apply nostuck_step, nostuck_ret, Hx.
+    Qed.
+
     (* A choice of the tree being interpreted is passed on as it is. *)
     Lemma draw_nostuck Y (c : DrawB Y) x s :
       @ch_draw _ c = Datatypes.Some x ->
@@ -255,12 +268,12 @@ Section withParams.
       nostuck ch_draw Q t ->
       gf_fused s ->
       nostuck chm (fun sx => gf_fused (fst sx) /\ Q (snd sx))
-        (interp_state interp_vellvm_h t s).
+        (interp_state stepping_h t s).
     Proof.
       intros Ht Is.
-      apply (nostuck_fold_state ch_draw chm interp_vellvm_h
+      apply (nostuck_fold_state ch_draw chm stepping_h
                (fun _ c => mbr (M := stateT FusedS MCFGbot) c) gf_fused
-               handler_nostuck).
+               stepping_nostuck).
       - intros Y c x s' _ H. now apply draw_nostuck.
       - exact Ht.
       - exact Is.

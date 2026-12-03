@@ -87,7 +87,7 @@ Section PARAMS.
       end.
 
   Definition interp_intrinsics : ctree Eff B ~> ctree Eff B :=
-    interp interp_intrinsics_h.
+    interp (fun T e => CTree.bind (interp_intrinsics_h e) (fun x : T => Step (Ret x))).
 
   (* The structural lemmas about this interpreter (unfolding on [bind],
      [Ret], [Tau], [Vis], and its [eutt] congruence) were statements about

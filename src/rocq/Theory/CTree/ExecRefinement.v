@@ -60,7 +60,7 @@ Section withParams.
       model with their choices resolved, and which resolves the choices of
       the denotation ([freeze]) as it meets them. *)
   Definition exec_h ss : MCFGEtop ~> stateT FusedS MCFGexec :=
-    fun _ e s => refine (exec_sched ss) (interp_vellvm_h e s).
+    fun _ e s => refine (exec_sched ss) (stepping_h e s).
 
   Definition exec_g ss : DrawB ~> stateT FusedS MCFGexec :=
     fun _ c s => refine (exec_sched ss) (mbr (M := stateT FusedS MCFGbot) c s).

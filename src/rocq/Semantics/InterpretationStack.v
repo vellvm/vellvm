@@ -110,11 +110,14 @@ Section withParams.
    (case_ (fused_trigger (F := DebugE))
           (fused_trigger (F := FailureE)))))))))).
 
+  Definition stepping_h : MCFGEtop ~> stateT FusedS MCFGbot :=
+    fun T e s => CTree.bind (interp_vellvm_h e s) (fun x : FusedS * T => Step (Ret x)).
+
   Definition interp_mcfg' {R} (t: MCFGtop R) g l m : MCFGbot (Res R) :=
-    interp_state interp_vellvm_h (interp_intrinsics t) (m, (l, g)).
+    interp_state stepping_h (interp_intrinsics t) (m, (l, g)).
   
   Definition interp_mcfg {R} (t: MCFGtop R) s : MCFGbot (Res R) :=
-    interp_state interp_vellvm_h (interp_intrinsics t) s.
+    interp_state stepping_h (interp_intrinsics t) s.
 
   (** The executable semantics: the model, with its choices resolved. *)
   Definition MCFGexec := ctree MCFGEbot void1.

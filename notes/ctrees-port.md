@@ -936,6 +936,125 @@ events, `ub` on source events.
   "anything refines poison", `ub := UBE`, `oom := OOME`), then
   infinite-to-finite.
 
+### Refinement and interpretation: two findings (2026-12-03)
+
+Found while planning "`interp` is monotone for `wsim`". Both are now
+resolved; see "What was done" at the end of this section.
+
+**1. Answers of events need "for all related answers".** `wsim` (like
+the library's `ssim`) treats the answer to an event as a transition:
+for every target answer `x` there is *some* source answer `y` with
+`Rrcv x y` and related continuations. A handler pair returns one
+particular related pair `(x, y)`, for instance target load gives 5,
+source load gives poison. The continuations must then be related at that
+pair, which "for some `y`" does not give. So at a waiting (`Passive`)
+state the clause has to be: some related `y` exists, and the
+continuations are related for *every* `y` with `Rrcv x y` (the shape of
+`rutt`). With `Rrcv` functional (equality, or the finite-to-infinite
+injection) the two coincide, so `ssim_wsim` survives for such `L`.
+
+**2. Interpretation is not monotone for a relation that is weak in
+`Step`.** Counterexample:
+
+    t = Vis e; Step; Vis e; Step; ...
+    s = Vis f;       Vis f;       ...
+
+`t ⊑ s` in `wsim`: each `Step` of `t` is one stutter, and the stutter
+count starts again after each matched event. Interpret both with
+handlers that return without a transition. `interp` puts a `Guard`, not
+a `Step`, after a handled event, so the target becomes `(Guard; Step)^ω`,
+which diverges silently, and the source becomes `Guard^ω`, which has no
+transition. A diverging target does not refine that source.
+
+The cause is general: a matched visible event counts as progress before
+interpretation and is erased by it. `eutt` on itrees does not have the
+problem because `interp` there leaves a `Tau` per event and `Tau` is
+progress. Lockstep proofs (the same tree with two handlers, or
+infinite-to-finite) are not affected.
+
+Options:
+
+1. A hypothesis: every infinite path of the source has infinitely many
+   `Step`s. True of Vellvm denotations (every loop goes through `iterS`
+   or a call), but it has to be defined and proved, like `nostuck`.
+2. A stronger relation in which matched events do not reset the stutter
+   count (three nested fixpoints). The handlers' own stutters still
+   reset per call, so handlers would have to be lockstep.
+3. A `Step` after every interpreted event (in Vellvm: wrap the handlers,
+   `x <- h e σ;; Step (Ret x)`; no library change). Then every handled
+   event is a silent transition on both sides, monotonicity holds with
+   no side condition, and its proof has no recursion through
+   continuations. Cost: one node per event at run time, and `≃` counts
+   handled events.
+
+**What was done (option 3, 2026-12-03).**
+
+- *Answers.* `wsF` has a third clause for `rcv` labels: the source
+  reaches `ub`, or it can receive a related answer and the
+  continuations are related for every related answer. `wsim_vis` is
+  unchanged. `wsim_refl`, `wsim_trans` and `ssim_wsim` now assume that
+  `L` relates an answer to at most one answer (`L_fun`); the bind rule
+  does not. A waiting source never reaches `ub`
+  (`reaches_ub_passive`), so between two waiting states the clause is
+  just the "for all" part.
+- *The bind rule up to a relation.* `wsF_bind` is stated for
+  `bind_clo R0` (a bind of related prefixes, or `R0`) with the
+  continuations related by one step of the simulation. `wsim_bindS` is
+  the instance `R0 := wsim`. This is what a coinductive proof needs
+  when the continuation goes back to the coinduction hypothesis.
+- *Small tools* (`Eq/WSim.v`): `sub a b` (b has all the transitions of
+  a) with `wsF_sub_l`, `wsF_sub_r`, used for the guards interpretation
+  adds, since `Seq` is `equ` and does not ignore a `Guard`; `ooms`, a
+  target that can only run out of memory, with `wsF_ooms` and
+  `ooms_bindS`.
+- *The theorem* (`Interp/WSimInterp.v`, new): `stepping h` is
+  `x <- h e σ;; Step (Ret x)`, and
+
+      wsim L1 oom1 ub1 t s -> Rs σ σ' ->
+      wsim L2 oom2 ub2 (interp_state (stepping h1) t σ)
+                       (interp_state (stepping h2) s σ')
+
+  given: related returns give related results (`RR L1`, `Rs` to
+  `RR L2`); on `Rask L1`-related events and `Rs`-related states the
+  handlers are in `wsim` at `L2` with result relation "`Rs` on states
+  and `Rrcv L1` on answers"; the handler of an `oom1` event is `ooms
+  oom2`; the handler of a `ub1` event reaches `ub2`. The two sides may
+  have different events, states and branch types. The proof is one
+  coinduction on "interpretations of related trees, possibly inside
+  two related handlers", with an inversion lemma for the transitions of
+  `interp_state (stepping h) t σ` (`trans_interp_stepping_inv`: a
+  value of `t`, a step of `t`, or a transition of the handler of an
+  event `t` asks). Only axiom: `eq_rect_eq`.
+- *Vellvm.* Both interpretation passes take the step:
+  `interp_intrinsics` and `stepping_h` in `InterpretationStack.v`
+  (local definitions for now; to be replaced by the library's
+  `stepping` once the pin is updated). The progress and refinement
+  theorems for the executable semantics are adapted
+  (`stepping_nostuck`, `exec_h`). Tests unchanged: 28/4068 and
+  41/4068 failures. Run time on `make perf`: 52.8 s against 44.0 s
+  before, about 20% (two passes, one node each per event). If that
+  matters, the intrinsics pass could keep a `Guard`, at the price of a
+  separate argument for that pass.
+
+**To revisit: option 1 instead of the `Step` (noted 2026-12-03).**
+Given the 20% run-time cost, we may later drop the `Step` per event and
+take the productivity option: a hypothesis that every infinite path of
+the source has infinitely many `Step`s, defined and proved for Vellvm
+denotations like `nostuck` (every loop goes through `iterS` or a call).
+What that would change: the handlers go back to plain `interp_state`
+(undo `stepping_h` and the wrap in `interp_intrinsics`); the
+monotonicity theorem gets the productivity hypothesis on the source and
+a different proof, since a handled event is then no longer a transition
+(the inversion lemma recurses through continuations, and the
+divergence argument uses productivity instead of the handler's step).
+The answer clause, the bind rule up to a relation, `sub` and `ooms` do
+not depend on the choice and stay. Not decided; option 3 is what is
+implemented.
+
+Still to do for the plan: the same theorem for plain `interp` (through
+`interp_lift_handler`), congruence for `iter`/`mrec`, the Vellvm
+instance of `L1`/`L2`, and redoing infinite-to-finite with it.
+
 ### The `feat/angelic` pull request (ctrees #43), read 2026-12-03
 
 `theories/Eq/ADSim.v`, one commit on top of `f080dd9`. No admits.
