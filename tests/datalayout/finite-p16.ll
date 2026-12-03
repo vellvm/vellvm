@@ -79,3 +79,37 @@ define i32 @two_allocas(i32 %n) {
 
 ; ASSERT EQ: i32 7 = call i32 @two_allocas(i32 40000)
 ; ASSERT FINITE OOM: call i32 @two_allocas(i32 40000)
+
+; malloc is different: when the block does not fit it returns null, and the
+; program carries on.
+declare ptr @malloc(i64)
+declare void @free(ptr)
+
+define i32 @malloc_is_null(i64 %n) {
+  %m = call ptr @malloc(i64 %n)
+  %isnull = icmp eq ptr %m, null
+  call void @free(ptr %m)
+  %r = zext i1 %isnull to i32
+  ret i32 %r
+}
+
+; ASSERT EQ: i32 0 = call i32 @malloc_is_null(i64 100)
+; ASSERT FINITE EQ: i32 0 = call i32 @malloc_is_null(i64 100)
+; ASSERT EQ: i32 0 = call i32 @malloc_is_null(i64 70000)
+; ASSERT FINITE EQ: i32 1 = call i32 @malloc_is_null(i64 70000)
+
+; The first block fits, the second does not.
+define i32 @second_malloc_is_null(i64 %n) {
+  %m = call ptr @malloc(i64 %n)
+  %k = call ptr @malloc(i64 %n)
+  %a = icmp eq ptr %m, null
+  %b = icmp eq ptr %k, null
+  %x = zext i1 %a to i32
+  %y = zext i1 %b to i32
+  %y2 = shl i32 %y, 1
+  %r = or i32 %x, %y2
+  ret i32 %r
+}
+
+; ASSERT EQ: i32 0 = call i32 @second_malloc_is_null(i64 40000)
+; ASSERT FINITE EQ: i32 2 = call i32 @second_malloc_is_null(i64 40000)

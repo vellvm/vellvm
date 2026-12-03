@@ -88,8 +88,11 @@
 ./rocq/Theory/CTree/ExecRefinement.v
 ./rocq/Theory/CTree/IterS.v
 ./rocq/Theory/CTree/HasPost.v
+./rocq/Theory/CTree/NoStuck.v
 ./rocq/Theory/MemoryProgress.v
 ./rocq/Theory/CTree/MemoryExec.v
+./rocq/Theory/CTree/ExecProgress.v
+rocq/Theory/CTree/DenotationProgress.v
 ./rocq/Theory/Equational.v
 
 ./rocq/Utils/rutt_cutoff.v

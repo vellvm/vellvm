@@ -46,7 +46,7 @@ demon may refuse to allocate exactly when nobody will notice.
 | Operation on a ghost pointer | Result |
 |---|---|
 | load, store (non-zero size) | `Stuck` |
-| `free` | `Stuck` |
+| `free` | stack ghost: UB, as for any stack object; heap ghost: allowed, drops the record |
 | `ptrtoint` | `Stuck` |
 | `icmp`, `ptrtoaddr` | the ghost's address |
 | GEP | computed; `inbounds` checked against the record's bounds |
@@ -142,13 +142,15 @@ Status:
   UB or an error, never `Stuck`, and leaves the state ghost-free. The
   initial state is ghost-free. (`Theory/MemoryProgress.v`,
   `Theory/CTree/MemoryExec.v`.)
-- **Not yet proved, whole program.** The lift through the interpreter is
-  missing. Scheduling has been shown to commute with interpretation (the
-  fusion law, now in the ctrees library), so the remaining statement is
-  about a single fold.
-- **A second source of `Stuck`** has to be excluded in the statement:
-  `freeze` at a type with no default value is genuinely stuck in the
-  executable. These are the only two places the semantics writes `Stuck`.
+- **Proved, whole program.** For every program and every scheduler that
+  makes no ghost, the tree the driver runs has no reachable `Stuck`
+  (`interpreter_progress`, `Theory/CTree/DenotationProgress.v`, on top of
+  `Theory/CTree/ExecProgress.v`). The statement is about nodes, not
+  transitions: it does not say that the tree is productive.
+- **The second source of `Stuck`** was `freeze` at a type with no
+  default value. The denotation now raises an error there, so no
+  hypothesis on the program is needed. The only other `Stuck` is the
+  filter after `freeze`'s draw, which the default value passes.
 
 The same obligation falls on any other target semantics we relate to the
 model, for instance a backend: its refinement theorem needs a progress
@@ -156,12 +158,12 @@ theorem beside it.
 
 ## Scope and limits
 
-- **Stack only.** Ghosts are offered for an `alloca` of non-zero size in a
-  function's frame. Globals and `main`'s arguments (bottom frame) have
+- **Which stack objects.** Ghosts are offered for an `alloca` of non-zero
+  size in a function's frame. Globals and `main`'s arguments (bottom frame) have
   static storage and are never ghosts. Size-0 stack objects are always
   placed, because every call allocates one for its variadic arguments.
-- **`malloc` is undecided.** There, "return null without allocating" is
-  real behaviour and may be the better third outcome.
+- **`malloc`** has the same three outcomes, with two differences (see
+  the next section).
 - **Use after return.** A ghost's record is never dropped, so a use after
   the function returns is `Stuck` where a real `alloca` gives UB. The UB
   is still present on the branch that places the object, so the program is
@@ -169,11 +171,38 @@ theorem beside it.
 - **Initially dead allocas** are not modelled: a store before
   `lifetime.start` is not caught. That needs a static pass and is on hold.
 
-## Testing
+## The heap
+
+`malloc` is a demonic choice of the same three kinds, decided 2026-12-03.
+
+- **Failure is a null return**, not an out-of-memory event, for C
+  compatibility: a target whose `malloc` returns null and takes its error
+  path must have a source counterpart. The objection to an "unusable
+  pointer" outcome for `alloca` does not apply: a program can check for
+  null, so the demonic null branch makes UB only the programs that
+  dereference unchecked, which are UB in C.
+- **Freeing a heap ghost is allowed.** It drops the record, as freeing a
+  real block does, so a second `free` or a later use is UB. Without this
+  an unused `malloc`/`free` pair could not be removed.
+
+Access and `ptrtoint` through a heap ghost are `Stuck`. A heap ghost is
+not null, so on the ghost branch a null check is false: that is what
+justifies folding the check when the pair is removed. `malloc(0)` may
+return null as well. (Known difference with C, to revisit: a non-null
+`malloc(0)` is not guaranteed distinct from other allocations; see
+`ctrees-port.md`, "Heap allocation".)
+
+In a finite heap a loop that allocates and never uses must eventually see
+null, while the optimized target stays on the success path forever; as
+for the stack, it is the ghost, not the failure outcome, that justifies
+the removal.
+
 
 The scheduler takes a setting: place (the executable), ghost every
-`alloca`, or fail every `alloca`. All three are refinements of the model.
-The driver flags are `-ghost-allocas` and `-fail-allocas`; the harness has
-`ASSERT STUCK`, `ASSERT OOM`, and the prefixes `ASSERT GHOST` and
-`ASSERT NOSTACK`. See `tests/memory/ghost-alloca.ll` and
-`tests/memory/alloca-fail.ll`.
+`alloca`, fail every `alloca`, ghost every `malloc`, or make every
+`malloc` return null. All are refinements of the model. The driver flags
+are `-ghost-allocas`, `-fail-allocas`, `-ghost-mallocs` and
+`-fail-mallocs`; the harness has `ASSERT STUCK`, `ASSERT OOM`, and the
+prefixes `ASSERT GHOST`, `ASSERT NOSTACK`, `ASSERT HEAPGHOST` and
+`ASSERT NOHEAP`. See `tests/memory/ghost-alloca.ll`, `alloca-fail.ll`,
+`malloc-ghost.ll` and `malloc-null.ll`.

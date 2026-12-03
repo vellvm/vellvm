@@ -7,6 +7,8 @@
      ; ASSERT OOM: <call>
      ; ASSERT GHOST <any of the above>
      ; ASSERT NOSTACK <any of the above>
+     ; ASSERT HEAPGHOST <any of the above>
+     ; ASSERT NOHEAP <any of the above>
      ; ASSERT FINITE <any of the above>
      
   See README.md for more details. *)
@@ -28,7 +30,8 @@ type test =
   (* the call stops with an out-of-memory event *)
   | OOMTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
   (* the test, run with another scheduler: every alloca is a ghost
-     (GHOST), or every alloca fails (NOSTACK) *)
+     (GHOST), or every alloca fails (NOSTACK); every malloc is a ghost
+     (HEAPGHOST), or every malloc returns null (NOHEAP) *)
   | SchedTest of Interpreter.stack_sched * test
   (* the test, run in the finite model *)
   | FiniteTest of test
@@ -82,6 +85,8 @@ let rec parse_assertion (line : string) : test list =
       ; parse_oom_assertion line
       ; parse_sched_assertion "GHOST" Interpreter.Ghost line
       ; parse_sched_assertion "NOSTACK" Interpreter.Fail line
+      ; parse_sched_assertion "HEAPGHOST" Interpreter.HeapGhost line
+      ; parse_sched_assertion "NOHEAP" Interpreter.HeapFail line
       ; parse_finite_assertion line
       ]
     in
@@ -357,7 +362,9 @@ let rec make_test_h ?sched ?(finite = false) run name ll_ast t : (string * Asser
 
   | SchedTest (sched, t) ->
      let kw = match sched with
-       | Interpreter.Ghost -> "GHOST " | Interpreter.Fail -> "NOSTACK " | Interpreter.Place -> "" in
+       | Interpreter.Ghost -> "GHOST " | Interpreter.Fail -> "NOSTACK "
+       | Interpreter.HeapGhost -> "HEAPGHOST " | Interpreter.HeapFail -> "NOHEAP "
+       | Interpreter.Place -> "" in
      Option.map (fun (str, a) -> (kw ^ str, a))
        (make_test_h ~sched ~finite run_sched name ll_ast t)
 

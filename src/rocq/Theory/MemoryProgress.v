@@ -130,9 +130,9 @@ Section MemoryProgress.
   | safe_next_key : forall σ size align (k : Z -> memM X),
       (forall z, safe Q σ (k z)) ->
       safe Q σ (Mchoose (Cnext_key size align) k)
-  | safe_place : forall σ size align (k : placement -> memM X),
+  | safe_place : forall σ pk size align (k : placement -> memM X),
       (forall a, not_a_ghost a -> safe Q σ (k a)) ->
-      safe Q σ (Mchoose (Cplace size align) k)
+      safe Q σ (Mchoose (Cplace pk size align) k)
   | safe_fresh : forall σ (k : provenance -> memM X),
       (forall p, safe Q (with_provenance σ p) (k p)) ->
       safe Q σ (Mchoose Cfresh_prov k)
@@ -287,9 +287,9 @@ Section MemoryProgress.
       gsafe (Malloc_bytes_with_pr bytes align pr).
   Proof.
     intros bytes align pr σ GF.
-    unfold Malloc_bytes_with_pr, get_free_block, add_block_to_heap, add_block,
+    unfold Malloc_bytes_with_pr, add_block_to_heap, add_block,
       add_ptrs_to_heap, app_mem_stack, app_allocs, get_mem, upd_mem, app_mem,
-      next_key.
+      place.
     safe_run.
   Qed.
 
@@ -459,22 +459,26 @@ Section MemoryProgress.
     | Mchoose (Cnext_key size align) k =>
         let mem := σ.(state_memory_stack).(Memory_stack_memory) in
         mem_run ss (k (proj1_sig (mem_answer ss (NextKey mem size align)))) σ
-    | Mchoose (Cplace size align) k =>
+    | Mchoose (Cplace pk size align) k =>
         let mem := σ.(state_memory_stack).(Memory_stack_memory) in
-        mem_run ss (k (proj1_sig (mem_answer ss (Place mem size align)))) σ
+        mem_run ss (k (proj1_sig (mem_answer ss (Place pk mem size align)))) σ
     | Mchoose Cfresh_prov k =>
         let p := proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))) in
         mem_run ss (k p) (with_provenance σ p)
     | Mchoose Cexposed_prov k => mem_run ss (k Datatypes.None) σ
     end.
 
-  (* Only [SS_ghost] answers a placement by a ghost. *)
-  Lemma mem_answer_not_a_ghost : forall ss m size align,
-      ss <> SS_ghost ->
-      not_a_ghost (proj1_sig (mem_answer ss (Place m size align))).
+  (* The settings that never answer a placement by a ghost: all but
+     [SS_ghost] and [SS_heap_ghost]. *)
+  Definition no_ghost_sched (ss : stack_sched) : Prop :=
+    ss <> SS_ghost /\ ss <> SS_heap_ghost.
+
+  Lemma mem_answer_not_a_ghost : forall ss pk m size align,
+      no_ghost_sched ss ->
+      not_a_ghost (proj1_sig (mem_answer ss (Place pk m size align))).
   Proof.
-    intros ss m size align NG. cbn.
-    destruct ss; try congruence;
+    intros ss pk m size align [NG NH]. cbn.
+    destruct ss, pk; try congruence; cbn;
       repeat destruct (addr_ok_check _); exact I.
   Qed.
 
@@ -486,25 +490,25 @@ Section MemoryProgress.
     end.
 
   Lemma safe_mem_run : forall ss {X} (m : memM X) Q σ,
-      ss <> SS_ghost -> safe Q σ m -> out_ok Q (mem_run ss m σ).
+      no_ghost_sched ss -> safe Q σ m -> out_ok Q (mem_run ss m σ).
   Proof.
     intros ss X m Q σ NG S. induction S; cbn; auto.
     apply H0. now apply mem_answer_not_a_ghost.
   Qed.
 
   (** Progress of the memory handlers: with a scheduler that makes no
-      ghost (the executable semantics', or the one that fails every stack
-      allocation), an event run from a state with no ghost is not stuck,
+      ghost (the executable semantics', or those that fail every stack
+      or heap allocation), an event run from a state with no ghost is not stuck,
       and ends in a state with no ghost. *)
   Theorem mem_run_memory_progress : forall ss T (e : MemoryE T) σ,
-      ss <> SS_ghost -> ghost_free σ ->
+      no_ghost_sched ss -> ghost_free σ ->
       out_ok (fun σ' _ => ghost_free σ') (mem_run ss (handle_memoryM e) σ).
   Proof.
     intros. apply safe_mem_run; [assumption |]. now apply handle_memoryM_safe.
   Qed.
 
   Theorem mem_run_intrinsic_progress : forall ss T (e : IntrinsicE T) σ,
-      ss <> SS_ghost -> ghost_free σ ->
+      no_ghost_sched ss -> ghost_free σ ->
       out_ok (fun σ' _ => ghost_free σ') (mem_run ss (handle_intrinsicM e) σ).
   Proof.
     intros. apply safe_mem_run; [assumption |]. now apply handle_intrinsicM_safe.

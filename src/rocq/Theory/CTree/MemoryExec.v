@@ -94,7 +94,7 @@ Section MemoryExec.
       not [MO_stuck] — a result in a state with no ghost, or one of the
       three visible failures. *)
   Theorem memory_event_progress : forall T (e : MemoryE T) σ,
-      ss <> SS_ghost -> ghost_free σ ->
+      no_ghost_sched ss -> ghost_free σ ->
       exists o, out_ok (fun σ' _ => ghost_free σ') o /\
            refine g (memM_model (handle_memoryM e) σ : ctree E B _) ≃ out_tree o.
   Proof.
@@ -103,7 +103,7 @@ Section MemoryExec.
   Qed.
 
   Theorem intrinsic_event_progress : forall T (e : IntrinsicE T) σ,
-      ss <> SS_ghost -> ghost_free σ ->
+      no_ghost_sched ss -> ghost_free σ ->
       exists o, out_ok (fun σ' _ => ghost_free σ') o /\
            refine g (memM_model (handle_intrinsicM e) σ : ctree E B _) ≃ out_tree o.
   Proof.

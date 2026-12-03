@@ -97,10 +97,22 @@ Section Freeze.
   Definition draw_ok (dt : dtyp) (v : dvalue) : bool :=
     dvalue_is_canonical dt v && dvalue_well_defined v && dvalue_no_provenance v.
 
-  (* An arbitrary acceptable value of type [dt]. *)
-  Definition draw_value {E B} `{DrawB -< B} (dt : dtyp) : ctree E B dvalue :=
-    v <- draw dt ;;
-    if draw_ok dt v then ret v else Stuck.
+  (* An arbitrary acceptable value of type [dt].
+
+     A type with no default value ([void], [label], [token], [metadata],
+     [x86_mmx], opaque types, and the floating-point kinds that are not
+     implemented) has no acceptable value at all: [freeze] at such a type is
+     an error, raised before any choice is made.  So the scheduler of the
+     executable semantics, which answers with the default, always has an
+     answer, and the [Stuck] below is never reached by it
+     (Theory/FreezeFacts.v, Theory/CTree/ExecProgress.v). *)
+  Definition draw_value {E B} `{DrawB -< B} `{FailureE -< E} (dt : dtyp) : ctree E B dvalue :=
+    match default_dvalue_of_dtyp dt with
+    | raise_ret _ =>
+        v <- draw dt ;;
+        if draw_ok dt v then ret v else Stuck
+    | _ => raise "freeze: the type has no value to give to poison"
+    end.
 
   (** ** Freezing a [dvalue] *)
 

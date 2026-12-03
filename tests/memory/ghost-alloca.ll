@@ -179,7 +179,7 @@ define i32 @heap_block_at_ghost() {
 ; ASSERT EQ: i32 3 = call i32 @heap_block_at_ghost()
 ; ASSERT GHOST EQ: i32 3 = call i32 @heap_block_at_ghost()
 
-; Freeing a stack object is UB; freeing a ghost has no behaviour, even when
+; Freeing a stack object is UB, and so is freeing a stack ghost, even when
 ; a heap block starts at its address.
 define i32 @free_alloca() {
   %a = alloca i32
@@ -189,7 +189,7 @@ define i32 @free_alloca() {
 }
 
 ; ASSERT UB 187: call i32 @free_alloca()
-; ASSERT GHOST STUCK: call i32 @free_alloca()
+; ASSERT GHOST UB 187: call i32 @free_alloca()
 
 ; A ghost pointer is a value like any other: it can be stored and loaded
 ; back.

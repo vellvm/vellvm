@@ -108,8 +108,9 @@ Section MemB.
   Variant MemB : Type -> Type :=
     (* the address of a new block, given the allocated memory *)
     | NextKey (m : memory) (size align : N) : MemB {z : Z | key_ok m size align z}
-    (* where a new stack object goes, given the allocated memory *)
-    | Place (m : memory) (size align : N) : MemB {a : placement | place_ok m size align a}
+    (* where a new stack or heap object goes, given the allocated memory *)
+    | Place (k : place_kind) (m : memory) (size align : N)
+      : MemB {a : placement | place_ok m size align a}
     (* a provenance not used so far, given the last one used *)
     | FreshProv (cur : provenance) : MemB {p : provenance | provenance_lt cur p}.
 
@@ -195,8 +196,8 @@ Section withParams.
               | Mchoose (Cnext_key size align) k =>
                   z <- branch (NextKey σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
                   memM_model (k (proj1_sig z)) σ
-              | Mchoose (Cplace size align) k =>
-                  a <- branch (Place σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
+              | Mchoose (Cplace pk size align) k =>
+                  a <- branch (Place pk σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
                   memM_model (k (proj1_sig a)) σ
               (* the state remembers the last provenance used, so that the
                  next one differs from all the earlier ones *)
@@ -209,26 +210,35 @@ Section withParams.
 
   (** The scheduler: the address and provenance of a bump allocator.
 
-      [ss] says how stack objects are placed.  [SS_place], the setting of
-      the executable semantics: at the bump allocator's address; never a
+      [ss] says how objects are placed.  [SS_place], the setting of the
+      executable semantics: at the bump allocator's address; never a
       ghost, and a failure only when the object's addresses do not exist
-      there, which happens in the finite model alone.  [SS_ghost]: every stack object is a ghost,
-      at the address the bump allocator would have used (so the next object
-      placed gets the same address).  [SS_fail]: every stack allocation
-      fails.  All three refine the model; the last two are there to
-      exercise those branches in tests. *)
+      there, which happens in the finite model alone.  [SS_ghost]: every
+      stack object is a ghost, at the address the bump allocator would have
+      used (so the next object placed gets the same address).  [SS_fail]:
+      every stack allocation fails.  [SS_heap_ghost], [SS_heap_fail]: the
+      same for heap objects.  All refine the model; the last four are
+      there to exercise those branches in tests. *)
+  (* The setting for one kind of object, as one of the first three. *)
+  Definition sched_for (ss : stack_sched) (k : place_kind) : stack_sched :=
+    match ss, k with
+    | SS_ghost, PK_stack | SS_heap_ghost, PK_heap => SS_ghost
+    | SS_fail, PK_stack | SS_heap_fail, PK_heap => SS_fail
+    | _, _ => SS_place
+    end.
+
   Definition mem_answer (ss : stack_sched) : forall T, MemB T -> T :=
     fun T c =>
       match c with
       | NextKey m size align =>
           exist _ (next_key_with_alignment m align)
             (next_key_with_alignment_ok m size align)
-      | Place m size align =>
+      | Place k m size align =>
           let z := next_key_with_alignment m align in
           (* the bump allocator's address, if the object's addresses exist
              there; otherwise the allocation fails.  (It does not look for
              room lower down.) *)
-          match ss, addr_ok_check z, addr_ok_check (z + Z.of_N size) with
+          match sched_for ss k, addr_ok_check z, addr_ok_check (z + Z.of_N size) with
           | SS_place, Datatypes.Some lo, Datatypes.Some hi =>
               exist (place_ok m size align) (Placed z)
                 (conj (next_key_with_alignment_ok m size align) (conj lo hi))

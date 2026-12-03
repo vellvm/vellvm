@@ -165,6 +165,16 @@ let args =
     , "run in the finite model: addresses are bounded by the layout's pointer width"
     )
 
+  ; ( "-ghost-mallocs"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.HeapGhost)
+    , "make every malloc a ghost: it takes no memory, and accessing it is stuck"
+    )
+
+  ; ( "-fail-mallocs"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.HeapFail)
+    , "make every malloc return null"
+    )
+
   ; ( "-fail-allocas"
     , Unit (fun () -> Interpreter.stack_sched := Interpreter.Fail)
     , "make every alloca fail: the program stops, out of memory"

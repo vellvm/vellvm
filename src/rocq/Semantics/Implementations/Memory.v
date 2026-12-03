@@ -362,7 +362,7 @@ Section MemoryModel.
            Compare addresses only: provenance does not matter, so e.g.
            [inttoptr 0] (which has wildcard provenance) is also null. *)
         if (ptr_to_int ptr =? ptr_to_int null)%Z then ret tt
-        else (not_ghost ptr ;; free ptr)
+        else free ptr
     | [DVALUE_Poison] =>
         (* Poison could be any address, including one that is neither null
            nor the start of a live heap block. *)
@@ -738,13 +738,6 @@ Section Implementation.
       end
     else access_ub p "Trying to write to memory with invalid provenance".
 
-  Definition get_free_block (size : N) (align : N) (pr : provenance) : memM (ptr * list ptr) :=
-    let aid := provenance_to_allocation_id pr in
-    addr <- next_key size align ;;
-    ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
-    ptrs <- lift (get_consecutive_ptrs ptr size);;
-    ret (ptr,ptrs).
-
   (* A stack object is put where the model chooses ([place]), or nowhere:
      a ghost gets a record and a pointer, but no bytes, and nothing in the
      frame.  Or the allocation fails.  Two kinds of object are always
@@ -761,7 +754,7 @@ Section Implementation.
                   | Snoc _ _ =>
                       if (size =? 0)%N
                       then addr <- next_key size align ;; ret (AK_Stack, Placed addr)
-                      else pl <- place size align ;; ret (AK_Stack, pl)
+                      else pl <- place PK_stack size align ;; ret (AK_Stack, pl)
                   end ;;
     match pl with
     | Placed addr =>
@@ -778,14 +771,27 @@ Section Implementation.
     | NoPlace => moom "Out of stack memory."
     end.
 
-  (** Heap allocation *)
+  (** Heap allocation.  A heap object is put where the model chooses
+      ([place]), like a stack object; but when it is put nowhere [malloc]
+      returns null, and the program carries on.  (Nothing was done yet but
+      taking a fresh provenance.) *)
   Definition Malloc_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
     let size := N.length init_bytes in
     let aid := provenance_to_allocation_id pr in
-    '(ptr, ptrs) <- get_free_block size align pr;;
-    add_block_to_heap aid ptr ptrs init_bytes;;
-    app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
-    ret ptr.
+    pl <- place PK_heap size align ;;
+    match pl with
+    | Placed addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        ptrs <- lift (get_consecutive_ptrs ptr size);;
+        add_block_to_heap aid ptr ptrs init_bytes;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
+        ret ptr
+    | Ghost addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true true));;
+        ret ptr
+    | NoPlace => ret null
+    end.
 
   Definition Mempush : memM unit :=
     app_frame_stack (push_frame_stack initial_frame).
@@ -819,7 +825,7 @@ Section Implementation.
   Definition free_block_memory (b : block) (m : memory) : memory :=
     fold_left (fun m key => free_byte (ptr_to_int key) m) b m.
 
-  Definition Free (p : ptr) : memM unit :=
+  Definition free_block (p : ptr) : memM unit :=
     let raw_addr := ptr_to_int p in
     h <- get_heap ;;
     match lookup raw_addr h with
@@ -831,7 +837,28 @@ Section Implementation.
         app_mem (free_block_memory block);;
         upd_heap h'
     end.
-  
+
+  (* A heap object with no bytes, a ghost or a block of size 0, is not in
+     the heap map: freeing it drops its record, as freeing a real block
+     does, so a later use or a second [free] is UB.  Freeing a ghost is not
+     an access.  The record is looked at first: a ghost's address is not
+     reserved, and a real block may start there. *)
+  Definition Free (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    match alloc_of_ptr p al with
+    | Some (aid, r) =>
+        if (r.(ar_ghost) || (r.(ar_size) =? 0)%N)%bool
+        then match r.(ar_kind) with
+             | AK_Heap =>
+                 if (ptr_to_int p =? r.(ar_base))%Z
+                 then app_allocs (drop_alloc aid)
+                 else mub "Attempt to free a pointer that is not the start of a heap block."
+             | _ => mub "Attempt to free non-heap allocated address."
+             end
+        else free_block p
+    | None => free_block p
+    end.
+
   Definition Object_bounds (p : ptr) : memM (option (Z * N)) :=
     al <- get_allocs ;;
     ret (option_map (fun '(_, r) => (r.(ar_base), r.(ar_size))) (alloc_of_ptr p al)).

@@ -38,27 +38,35 @@ Import Logic.
 
 Open Scope Z.
 
-(* Where a stack object is put.  [NoPlace]: nowhere, the allocation fails
-   and the program stops with an out-of-memory event.  [Ghost]: the object takes no address
-   range; its pointer has the address [z] all the same, which stays free for
-   later allocations, and using the pointer to access memory has no
-   behaviour ([Mstuck]).  See notes/ctrees-port.md, "Allocation failure and
-   ghost allocations". *)
+(* Where a new stack or heap object is put.
+   - [Placed z]: at address [z].
+   - [NoPlace]: nowhere.  For a stack object the allocation fails and the
+     program stops with an out-of-memory event; [malloc] returns null.
+   - [Ghost z]: the object takes no address range; its pointer has the
+     address [z] all the same, which stays free for later allocations, and
+     using the pointer to access memory has no behaviour ([Mstuck]).
+   See notes/ghost-allocations.md. *)
 Variant placement : Set :=
 | Placed (z : Z)
 | Ghost (z : Z)
 | NoPlace.
 
-(* How a scheduler answers the placement of stack objects: at the bump
-   allocator's address (the executable semantics), always by a ghost, or
-   always by failing.  The last two are there to exercise those branches of
-   the model in tests. *)
-Variant stack_sched : Set := SS_place | SS_ghost | SS_fail.
+(* What is being placed.  The model's answers do not depend on it; a
+   scheduler's may. *)
+Variant place_kind : Set := PK_stack | PK_heap.
+
+(* How a scheduler answers placements.  [SS_place]: at the bump allocator's
+   address (the executable semantics).  The others are there to exercise
+   the other branches of the model in tests: every stack object a ghost,
+   every stack allocation failing, every heap object a ghost, every
+   [malloc] returning null. *)
+Variant stack_sched : Set :=
+  SS_place | SS_ghost | SS_fail | SS_heap_ghost | SS_heap_fail.
 
 (* Memory choices *)
 Variant memC : Type :=
 | Cnext_key (size:N) (align:N) : memC 
-| Cplace (size:N) (align:N) : memC
+| Cplace (k:place_kind) (size:N) (align:N) : memC
 | Cfresh_prov : memC 
 | Cexposed_prov : memC
 .
@@ -67,7 +75,7 @@ Definition memCType {P:Type} : memC -> Type :=
   fun mc => 
   match mc with
   | Cnext_key size align => Z
-  | Cplace size align => placement
+  | Cplace k size align => placement
   | Cfresh_prov => P
   | Cexposed_prov => (option P) 
   end.
@@ -148,8 +156,8 @@ Definition mstuck     {S A P X} : memS S A P X := Mstuck.
 Definition put {S A P} (σ: S) : memS S A P unit := Mput σ (fun _ => ret tt).
 Definition get {S A P}  : memS S A P S := Mget (fun σ => ret σ).
 Definition next_key {S A P} size align : memS S A P Z := Mnext_key size align (fun a => ret a). 
-Definition place {S A P} size align : memS S A P placement :=
-  Mchoose (Cplace size align) (fun a => ret a).
+Definition place {S A P} k size align : memS S A P placement :=
+  Mchoose (Cplace k size align) (fun a => ret a).
 Definition fresh_prov {S A P} : unit -> memS S A P P := fun _ => Mfresh_prov (fun p => ret p).
 Definition exposed_prov {S A P} : unit -> memS S A P (option P) := fun _ => Mexposed_prov (fun p => ret p). 
 

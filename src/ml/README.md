@@ -90,12 +90,14 @@ at a `freeze` whose type has no default value.
 
 Asserts that the call stops with an out-of-memory event.
 
-## ASSERT GHOST, ASSERT NOSTACK
+## ASSERT GHOST, ASSERT NOSTACK, ASSERT HEAPGHOST, ASSERT NOHEAP
 
 ```
 ; ASSERT GHOST EQ: ...
 ; ASSERT GHOST STUCK: ...
 ; ASSERT NOSTACK OOM: ...
+; ASSERT HEAPGHOST EQ: ...
+; ASSERT NOHEAP EQ: ...
 ```
 
 Any assertion, run under another scheduler of the model:
@@ -105,8 +107,13 @@ Any assertion, run under another scheduler of the model:
 - `NOSTACK`: every `alloca` fails, out of memory (see
   `tests/memory/alloca-fail.ll`).
 
-The flags `-ghost-allocas` and `-fail-allocas` do the same for
-`-interpret`.
+- `HEAPGHOST`: every `malloc` is a ghost. Accessing it is stuck; freeing
+  it is allowed (see `tests/memory/malloc-ghost.ll`).
+- `NOHEAP`: every `malloc` returns null (see
+  `tests/memory/malloc-null.ll`).
+
+The flags `-ghost-allocas`, `-fail-allocas`, `-ghost-mallocs` and
+`-fail-mallocs` do the same for `-interpret`.
 
 ## ASSERT FINITE
 

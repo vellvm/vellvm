@@ -431,9 +431,8 @@ never-accessed `alloca` may be a ghost whose address equals another
 allocation's, so `a == b` on two such allocas may be true in the model
 (the alloca-equality territory that is open upstream).
 
-**Still open.** `malloc`: there, "return null without allocating" is real
-behaviour and may be the better third outcome. Not looked at; no decision
-for now.
+**`malloc`.** Decided 2026-12-03, see "Heap allocation": placed, null,
+or ghost.
 
 **What this asks of the model.**
 
@@ -565,10 +564,10 @@ Limits:
   lower down, so it may fail while freed memory could hold the object.
 - `interp_mcfg_exec_refines` still holds for every setting.
 
-Not covered: `NextKey` (heap, globals, size-0 stack objects) is not
-restricted and has no failure answer. There the model may still pick an
-address that does not exist and `int_to_ptr` raises OOM afterwards, as
-before. That waits for the `malloc` decision.
+Not covered: `NextKey` (globals, size-0 stack objects) is not restricted
+and has no failure answer. There the model may still pick an address that
+does not exist and `int_to_ptr` raises OOM afterwards, as before. The heap
+no longer uses it: see "Heap allocation".
 
 Not proved: that after a `Placed` answer the allocation cannot raise OOM
 (`int_to_ptr` and `get_consecutive_ptrs` succeed); `object_addr_ok_between`
@@ -678,9 +677,9 @@ What a whole-program theorem still needs:
   HasPost.v`) carries invariants but says nothing about `Stuck`; a
   "not stuck" predicate on trees up to `≃` is the missing piece.
 - The other source of `Stuck` in the executable: `freeze` at a type with
-  no default value (`draw_default`). This is real, not a proof gap, so
-  the statement must exclude it or the lemma `default_dvalue_draw_ok`
-  must be lifted (deferred). These two are the only places the
+  no default value (`draw_default`). Since 2026-12-03 the denotation
+  raises an error there instead of drawing; see "Whole-program
+  progress". These two are the only places the
   semantics writes `Stuck` (`Handlers/Draw.v`, and `Mstuck` in
   `Handlers/Memory.v`).
 - With both, the statement is: from the initial state,
@@ -719,6 +718,175 @@ rocq-ctree`, then delete every `.vo` under `src/rocq` and rebuild (the
 makefile does not see that the library changed, and stale files fail
 with "inconsistent assumptions").
 
+### Heap allocation
+
+Decided 2026-12-03: `malloc` has three outcomes, like `alloca`, but its
+failure is a null return ("we need null return for C compatibility"), not
+an out-of-memory event.
+
+- Placed: as before, and now only at addresses that exist.
+- `NoPlace`: `malloc` returns null and the program carries on. Always
+  allowed in the model.
+- Ghost: a non-null pointer, a record (`AK_Heap`, ghost), no bytes.
+
+Why null is acceptable here when "unusable pointer" was rejected for
+`alloca`: a program can check for null. The demonic null branch makes UB
+only the programs that dereference unchecked, which are UB in C; a program
+has no such defence against a failed `alloca`.
+
+In the code:
+
+- `Cplace` and the branch `Place` carry a `place_kind` (`PK_stack`,
+  `PK_heap`). The model's constraint (`place_ok`) is the same for both;
+  only a scheduler looks at the kind. `Malloc_bytes_with_pr` asks
+  `place PK_heap` for every size, so `malloc(0)` may return null too.
+- `Free` looks at the record first. A heap object with no bytes (a ghost,
+  or a block of size 0) is not in the heap map: freeing it at its base
+  drops the record, so a second `free` or a later use is UB as for a real
+  block. Freeing a ghost is therefore not an access. Freeing a stack
+  ghost is UB (it was `Stuck`), as freeing a stack object is.
+  This also fixes `free(malloc(0))`, which was UB before.
+- Access and `ptrtoint` through a heap ghost are `Stuck`, as for the
+  stack.
+- Scheduler settings: `SS_heap_ghost`, `SS_heap_fail` beside the three
+  for the stack (`sched_for` reduces a setting and a kind to place, ghost
+  or fail). The executable (`SS_place`) returns null only when the
+  block's addresses do not exist at the bump allocator's address: never
+  in the infinite model.
+- Progress: `no_ghost_sched ss` (neither `SS_ghost` nor `SS_heap_ghost`)
+  replaces `ss <> SS_ghost` in `MemoryProgress.v` and `MemoryExec.v`; the
+  proofs are otherwise unchanged.
+- Driver: `-ghost-mallocs`, `-fail-mallocs`. Harness: the prefixes
+  `ASSERT HEAPGHOST` and `ASSERT NOHEAP`.
+- Tests: `tests/memory/malloc-null.ll`, `tests/memory/malloc-ghost.ll`,
+  and two functions in `tests/datalayout/finite-p16.ll` (null when the
+  16-bit address space is used up).
+
+What this justifies: removing an unused `malloc`/`free` pair with its
+null check folded to "not null" (the ghost branch); a target whose
+`malloc` returns null and takes the error path (the null branch).
+Heap-to-stack promotion turns a possible null into a possible OOM event:
+that is the OOM cut, not these outcomes.
+
+Left as it was: the alignment of `malloc` is 8, hard-wired (LLVM takes
+it from the target library info; it is not in the datalayout). `calloc`,
+`realloc` and `aligned_alloc` are not modelled. `tests/ub/fill-ub-lines.py`
+now fills the line of a prefixed assertion too (`ASSERT NOHEAP UB ?`).
+
+**Known difference with C, to revisit: `malloc(0)` is not distinct.**
+C11 7.22.3p1: `malloc(0)` returns null, or behaves "as if the size were
+some nonzero value" except that the pointer must not be used for access;
+and each allocation is disjoint from any other object. So a non-null
+`malloc(0)` must differ from every other live allocation. Ours need not:
+
+- in the model a placed block of size 0 only has to be non-null and
+  aligned (`key_ok m 0 align z` constrains no byte);
+- in the executable it always equals the next allocation, since a block
+  with no bytes does not advance the bump allocator. Checked:
+  `malloc(0) == malloc(0)` and `malloc(0) == malloc(4)` are both true.
+
+Only pointer comparison is affected. `free(malloc(0))` is defined, a
+second `free` is UB and an access is UB, as C says; and `free` goes by
+the record, so freeing the size-0 block leaves a real block at the same
+address alone.
+
+Fix considered, not done (on hold with the other `malloc` changes, by
+decision of 2026-12-03): a size-0 heap block reserves one address until
+it is freed. The model's free-address check would use `max size 1`; the
+work is that "reserved" and "has a byte" are the same thing in the
+memory map today. Cheaper alternative: `malloc(0)` always returns null,
+which C allows but real allocators mostly do not do. Size-0 `alloca` is
+a different question (LLVM does not promise distinct addresses there)
+and would be left alone.
+
+Test counts: 4038/4066 in the infinite model (the same 28 failures);
+with `-finite`, 41 failures: the 39 from before and two new assertions
+of `finite-p16.ll` that hold in the infinite model only.
+
+### Whole-program progress
+
+Done 2026-12-03, for every program: the tree the driver runs has no
+reachable `Stuck`.
+
+    interpreter_progress finite dl ss args prog :
+      no_ghost_sched ss ->
+      nostuck ch_none (fun _ => True) (interpreter finite dl ss args prog)
+
+(`Theory/CTree/DenotationProgress.v`; axioms: only the standard ones the
+development already uses.) It says nothing about productivity: see the
+first point below.
+
+**The predicate** (`Theory/CTree/NoStuck.v`, ctrees library only):
+`nostuck ch Q t`. Following `t` along the answers `ch` gives to its
+choices (`ch : forall Y, B Y -> option Y`), no `Stuck` node is reached,
+every choice has an answer, every returned value satisfies `Q`. Events
+may be answered by anything. Coinductive in every constructor, `Guard`
+included.
+
+- It is about nodes, not transitions: a tree of `Guard`s forever
+  satisfies it, and strong bisimilarity equates that tree with `Stuck`.
+  So `nostuck` is invariant under `≅` but not under `≃`, and it says
+  nothing about productivity. This is why the fusion law (`≃`) is not
+  used below: the folds are done one after the other with a rule each.
+  A transition-based statement needs "divergence goes through `Step`"
+  as well; not attempted.
+- Why not `has_post`: it is defined by bisimulation with itself, so
+  `Stuck` has every postcondition. Why not complete simulation
+  (`Eq/CSSim.v`): same transition-based issue, and no fold lemmas.
+- Rules: `nostuck_bind` (and `bind_chain`, the up-to version, by tower
+  induction), `nostuck_iter`, `nostuck_interp_mrec`, `nostuck_mrec`,
+  `nostuck_fold_ctree`, `nostuck_fold_state` (with a state invariant;
+  the scheduler must return the answer `ch` gives).
+
+**For Vellvm** (`Theory/CTree/ExecProgress.v`):
+
+- `ch_draw`: the default value of the type, if any. `ch_model ss`: that,
+  and `mem_answer ss`. `ch_none`: the executable has no choice left.
+- `draw_value_nostuck`: the lifted `default_dvalue_draw_ok` (the lemma
+  that was deferred), for every type.
+- `nostuck_memM_model`: from `safe` (`MemoryProgress.v`), by induction;
+  replaces the `≃` bridge of `MemoryExec.v` for this purpose.
+- `handler_nostuck`: every handler of `interp_vellvm_h`, with the
+  invariant "no ghost in the memory".
+- `interp_intrinsics_nostuck`: the pure-intrinsics pass.
+- `interp_mcfg_exec_nostuck`: for `no_ghost_sched ss`, a ghost-free
+  state and `nostuck ch_draw Q t`, the tree `interp_mcfg_exec ss t s` is
+  `nostuck ch_none`, ends ghost-free and in `Q`.
+- `interpreter_gen_nostuck`: the same from the initial state, for the
+  tree the driver runs, given `nostuck ch_draw` of `denote_gen ...`.
+
+**The denotation** (`Theory/CTree/DenotationProgress.v`):
+`denote_gen_nostuck`, that `denote_gen ...` is `nostuck ch_draw` when the
+tree building the entry point's arguments is (`build_main_args` is).
+
+- A tactic (`ns_auto`) does every definition that is a combination of
+  `bind`, events, errors, pure computations (`EOU_to_ctree`), `map_monad`
+  / `loop_monad` and `draw_value`: `denote_exp` (by `exp_ind`),
+  `denote_instr`, `denote_terminator`, the attribute and bundle checks,
+  global initialisation.
+- By hand: `freeze` (nested fixpoints, by `dvalue_ind`); `withCall`
+  (`nostuck_translate`); `denote_ocfg_map` (`nostuck_iterS`); `run_exc`
+  (`nostuck_iter` with the invariant "the tree still to run is
+  `nostuck`"); `denote_mcfg` (`nostuck_mrec`).
+- The function table: `good_den f` (never stuck, whatever it is called
+  with) holds of `denote_function df` and of the library functions;
+  `good_table` of the table built from them (`ns_map_monad_post`,
+  `good_table_of_list`).
+- Added to `NoStuck.v`: `nostuck_iterS`, `nostuck_translate`.
+
+**`freeze` at a type with no default value** (`void`, `label`, `token`,
+`metadata`, `x86_mmx`, opaque, and the floating-point kinds other than
+`float` and `double`) was the one leaf that could be stuck. Decided
+2026-12-03: `draw_value` raises an error there, before drawing
+("freeze: the type has no value to give to poison"). So the theorem
+needs no hypothesis on the program. This changes the model: those types
+have no acceptable value, so `freeze` there was "no behaviour" and is now
+an error. The first six are ill-typed for `freeze` anyway; the
+floating-point kinds are "unimplemented". Test:
+`tests/ll/freeze-no-default.ll`. `draw_default` in `Handlers/Draw.v`
+still writes `Stuck` for such a type, but no tree of the denotation asks
+it.
+
 ### Where to pick up (2026-12-02)
 
 State when paused. vellvm `ctrees`: committed through
@@ -727,29 +895,17 @@ State when paused. vellvm `ctrees`: committed through
 `rocq9.3`: `f080dd9` (fusion of folds), local. Nothing pushed in either
 repo; `ExecRefinement.v` needs `f080dd9`.
 
-Immediate goals, in order: the whole-program progress theorem.
+Immediate goal, reached 2026-12-03: the whole-program progress theorem
+(`interpreter_progress`, see "Whole-program progress"). Uncommitted at
+that point: the `malloc` change, `NoStuck.v`, `ExecProgress.v`,
+`DenotationProgress.v`, the `freeze` change. Left:
 
 1. Decide when to push ctrees `f080dd9`; vellvm depends on it.
-2. A "not stuck" predicate on trees, with rules for `bind`, `iter`,
-   `fold_state` and `mrec`. First check whether complete simulation
-   (`Eq/CSSim.v`: simulation and `not_stuck u -> not_stuck t`) does the
-   job, and whether its lemmas cover `fold_state`; if so the theorem is a
-   strengthening of `interp_mcfg_exec_refines`. If the rules are not
-   about LLVM they go in the library, like the fusion law.
-3. The two handler facts, as premises of the `fold_state` rule:
-   - `exec_h` at a memory or intrinsic event, from
-     `memory_event_progress` / `intrinsic_event_progress` (through
-     `on_mem`; the other handlers have no `Stuck`);
-   - `exec_g`: the single-choice lemma, `refine` of `draw_value dt` is
-     `Ret v` when `default_dvalue_of_dtyp dt = raise_ret v`, from
-     `default_dvalue_draw_ok` (`Theory/FreezeFacts.v`). This is the
-     lemma that was deferred; it is due here.
-4. Get past `interp_intrinsics`, which sits between the denotation and
-   the fold (`interp_mcfg_exec_fold` is stated on `interp_intrinsics t`).
-5. State and prove: from the initial state (`initial_state_ghost_free`),
-   `interp_mcfg_exec SS_place` of a program has no reachable `Stuck`,
-   except at a `freeze` whose type has no default value. Decide how the
-   statement excludes those.
+2. Done: `freeze` at a type with no default is an error in the
+   denotation.
+3. Done: `nostuck ch_draw` of the denotation, and `interpreter_progress`.
+4. Move `Theory/CTree/NoStuck.v` to the ctrees library (it depends on
+   nothing else), once it has stopped changing.
 
 Then: back to the definition of refinement ("Refinement: decisions and
 open questions", "Allocation failure and ghost allocations"). Open
@@ -761,15 +917,13 @@ there:
 - infinite `ptrtoint` ignores the pointer width;
 - whether zero-size stack objects are always placed.
 
-On hold by decision, not to be picked up unasked: `malloc` outcomes
-(failure, ghosts; `NextKey` is unrestricted meanwhile); the static pass
-for initially dead allocas (`store.ll`); `AngelE` / `Cexposed_prov`
-(with the provenance work).
+On hold by decision, not to be picked up unasked: the static pass for
+initially dead allocas (`store.ll`); `AngelE` / `Cexposed_prov` (with the
+provenance work); further changes to `malloc`, including the `malloc(0)`
+distinctness difference with C recorded under "Heap allocation".
 
 ### What is left
 
-- Lift `default_dvalue_draw_ok` to trees: the executable semantics is not
-  stuck at a `freeze` whose type has a default. (Deferred.)
 - `Utils/rutt_cutoff.v` and `Theory/I2F/*` do not build and come after
   everything else in `_RocqProject`, so a plain `make` fails there. They
   are not to be ported as they are: see "Refinement: decisions and open
