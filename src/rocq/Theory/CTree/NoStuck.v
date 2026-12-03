@@ -35,7 +35,8 @@ From CTree Require Import
      Interp.FoldCTree
      Interp.FoldStateT
      Interp.Recursion
-     Interp.RecursionFacts.
+     Interp.RecursionFacts
+     Interp.WSimRec.
 
 Import CTreeNotations.
 Import EquNotations.
@@ -273,6 +274,34 @@ Section Iter.
     (forall Y (d : D Y), nostuck ch (fun _ => True) (ctx _ d)) ->
     forall Y (d : D Y), nostuck ch (fun _ => True) (mrec ctx d).
   Proof. intros H Y d. unfold mrec. apply nostuck_interp_mrec; auto. Qed.
+
+  (** The same for the knot that takes a [Step] at each call. *)
+  Lemma nostuck_interp_mrecS {D : Type -> Type} (ctx : D ~> ctree (D +' E) B) :
+    (forall Y (d : D Y), nostuck ch (fun _ => True) (ctx _ d)) ->
+    forall {R} (Q : R -> Prop) (t : ctree (D +' E) B R),
+      nostuck ch Q t -> nostuck ch Q (interp_mrecS ctx t).
+  Proof.
+    intros Hctx R Q. unfold nostuck at 2. coinduction S CIH. intros t H.
+    eapply (@chain_equ _ _ _ ch Q (chain_b S));
+      [symmetry; apply unfold_interp_mrecS |].
+    apply nostuck_unfold in H. unfold nsb in H.
+    destruct (observe t) eqn:Ot; cbn.
+    - exact H.
+    - contradiction.
+    - apply (b_chain S). cbn. now apply CIH.
+    - now apply CIH.
+    - destruct e as [d | e]; cbn.
+      + apply (b_chain S). cbn. apply CIH.
+        eapply nostuck_bind_weak; [apply Hctx | exact H].
+      + intros x. apply (b_chain S). cbn. now apply CIH.
+    - unfold nsb. cbn. destruct (ch _ c); [| contradiction].
+      apply (b_chain S). cbn. now apply CIH.
+  Qed.
+
+  Lemma nostuck_mrecS {D : Type -> Type} (ctx : D ~> ctree (D +' E) B) :
+    (forall Y (d : D Y), nostuck ch (fun _ => True) (ctx _ d)) ->
+    forall Y (d : D Y), nostuck ch (fun _ => True) (mrecS ctx d).
+  Proof. intros H Y d. unfold mrecS. apply nostuck_interp_mrecS; auto. Qed.
 
 End Iter.
 

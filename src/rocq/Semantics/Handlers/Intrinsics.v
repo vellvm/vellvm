@@ -20,7 +20,8 @@ From ITree Require Import
 
 From CTree Require Import
   CTree
-  Interp.Fold.
+  Interp.Fold
+  Interp.WSimInterp.
 (* end hide *)
 
 (** * Handler for intrinsics
@@ -87,7 +88,7 @@ Section PARAMS.
       end.
 
   Definition interp_intrinsics : ctree Eff B ~> ctree Eff B :=
-    interp (fun T e => CTree.bind (interp_intrinsics_h e) (fun x : T => Step (Ret x))).
+    interp (stepping1 (fun T e => interp_intrinsics_h e)).
 
   (* The structural lemmas about this interpreter (unfolding on [bind],
      [Ret], [Tau], [Vis], and its [eutt] congruence) were statements about

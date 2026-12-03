@@ -1051,6 +1051,30 @@ The answer clause, the bind rule up to a relation, `sub` and `ooms` do
 not depend on the choice and stay. Not decided; option 3 is what is
 implemented.
 
+*Recursion is the same question (added 2026-12-03).* `mrecS` puts a
+`Step` at every call, as `stepping` puts one after every event, and it
+will cost run time too: one node per call, expected to be much less
+than the 20% of the handlers (a call already asks many events), not
+measured. The productivity option covers it with the same hypothesis:
+if the body of every call asks a visible event or takes a `Step`
+before it can call again, `mrec` with its `Guard` is enough, and the
+congruence is proved from that hypothesis on the bodies. For Vellvm
+that should hold because a call pushes a frame; to check that the push
+is unconditional. So one productivity argument would remove both sets
+of `Step`s, and the two should be revisited together. For now the
+`Step` versions are kept: `stepping` in the handlers, `mrecS` for
+`denote_mcfg`.
+
+*The switch (done 2026-12-03).* `denote_mcfg` already took a `Step` at
+every internal call, inside the body of the call. With `mrecS` that
+`Step` is removed, so an internal call costs what it did; only an
+external call takes one more. Measured: `make perf` totals 50.3 s,
+against 52.8 s before (no cost, within noise); both test suites are
+unchanged (28 and 41 failures of 4068). The handlers now use the
+library's `stepping` and `stepping1`; the progress theory has
+`nostuck_interp_mrecS`/`nostuck_mrecS`. The opam pin is at ctrees
+`2bf3a67`.
+
 **Angelic events (2026-12-03).** Added now, before anything else is
 built on `wsim`, because a source-side angelic choice changes what the
 source's answer to a target step is: not a path of silent steps but a
@@ -1119,13 +1143,13 @@ In the ctrees library, not yet in the opam pin (`Eq/WSim.v`,
 
 Consequences for Vellvm, not done yet:
 
-- `denote_mcfg` uses `mrec`, so it has to move to `mrecS` (one more
-  `Step` per call) before the denotation is a congruence for `wsim`.
+- `denote_mcfg` used `mrec`; it now uses `mrecS` (done, see the option
+  1 note above), as the congruence for `wsim` needs.
   The block loop already steps (`iterS`). `run_exc` is an `iter`, but
   one that follows the structure of its argument and keeps its steps;
   it needs its own lemma, in the style of `wsim_interp_mrecS`.
-- The local `stepping_h` and the wrapper in `Handlers/Intrinsics.v`
-  become the library's `stepping` and `stepping1` once the pin moves.
+- `stepping_h` and the wrapper in `Handlers/Intrinsics.v` are the
+  library's `stepping` and `stepping1` (done).
 - The finite and infinite models differ by their `Params`, so
   infinite-to-finite relates two *different* denotations: it needs the
   congruence rules over the whole denotation (bind, `iterS`, `mrecS`,

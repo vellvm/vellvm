@@ -7,7 +7,8 @@ From Stdlib Require Import
 From CTree Require Import
   CTree
   Interp.Fold
-  Interp.Recursion.
+  Interp.Recursion
+  Interp.WSimRec.
 
 From Vellvm Require Import
   Numeric
@@ -1097,7 +1098,7 @@ Section Denotation.
   Definition denote_mcfg
     (fundefs : fn_table function_denotation) (dt : dtyp)
     (f_value : dvalue) (args : list (dtyp * dvalue)) : MCFGtop (dvalue + dvalue) :=
-    @mrec CallE (ExternalCallE +' _) DrawB
+    @mrecS CallE (ExternalCallE +' _) DrawB
       (fun T call =>
          match call with
          | Call dt cc fv args =>
@@ -1108,12 +1109,14 @@ Section Denotation.
                  (* [f_den] already produces [exc + dvalue] (see [denote_function]),
                     so the callee's unwind crosses the [mrec] knot as this value. *)
                  (* Entering a function is a [Step], like a jump to a block
-                    (see [denote_ocfg_map]): [mrec] ties the knot with
-                    [Guard]s, so without it a recursion that runs forever
-                    would, once its events are interpreted, be a tree with
-                    no transition.  The first call (the entry point) gets
-                    one too. *)
-                 Step (f_den cc dt args)
+                    (see [denote_ocfg_map]).  It is [mrecS] that takes it,
+                    at every call: with the [Guard]s of [mrec] alone, a
+                    recursion that runs forever would, once its events are
+                    interpreted, be a tree with no transition, and the
+                    knot would not be monotone for the refinement
+                    (CTree.Interp.WSimRec).  The first call (the entry
+                    point) is not a call of the knot and takes none. *)
+                 f_den cc dt args
              | None => inr <$> external_call dt fv args
              end
          end) _ (Call dt CC_Ccc f_value args).

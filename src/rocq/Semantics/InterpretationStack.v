@@ -4,7 +4,8 @@ From ITree Require Import
 
 From CTree Require Import
      CTree
-     Interp.Fold.
+     Interp.Fold
+     Interp.WSimInterp.
 
 From ExtLib Require Import
      Structures.Monads.
@@ -111,7 +112,7 @@ Section withParams.
           (fused_trigger (F := FailureE)))))))))).
 
   Definition stepping_h : MCFGEtop ~> stateT FusedS MCFGbot :=
-    fun T e s => CTree.bind (interp_vellvm_h e s) (fun x : FusedS * T => Step (Ret x)).
+    stepping (fun T e => interp_vellvm_h e).
 
   Definition interp_mcfg' {R} (t: MCFGtop R) g l m : MCFGbot (Res R) :=
     interp_state stepping_h (interp_intrinsics t) (m, (l, g)).

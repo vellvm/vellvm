@@ -415,11 +415,11 @@ Section Denotation.
   Lemma ns_denote_mcfg fundefs dt fv args :
     good_table fundefs -> ns (denote_mcfg fundefs dt fv args).
   Proof.
-    intros GT. unfold denote_mcfg. apply nostuck_mrec.
+    intros GT. unfold denote_mcfg. apply nostuck_mrecS.
     intros Y [dt' cc fv' args'].
     eapply nostuck_bind_weak; [apply ns_lift |]. intros _.
     destruct (lookup_defn fv' fundefs) as [fd |] eqn:LK; [| ns_auto].
-    apply nostuck_step. unfold lookup_defn in LK.
+    unfold lookup_defn in LK.
     destruct fv' as [[] | |]; try discriminate.
     eapply GT; eassumption.
   Qed.
