@@ -313,4 +313,27 @@ Proof.
 Qed.
 
 
+(** [select_switch] on related selectors and tables: the same block. *)
+Lemma I2F_select_switch :
+  forall v1 v2,
+    I2F_dvalue v1 v2 ->
+    forall sw1 sw2,
+      Forall2 (prod_rel I2F_dvalue Logic.eq) sw1 sw2 ->
+      forall db,
+        @select_switch PInf v1 db sw1 = @select_switch PFin v2 db sw2.
+Proof.
+  intros v1 v2 HV sw1 sw2 F; induction F; intros db; cbn; [reflexivity |].
+  destruct x as [xv xid], y as [yv yid].
+  destruct H as [HXY EQ]; cbn in HXY, EQ; subst.
+  inversion HV; subst; cbn; auto.
+  all: inversion HXY; subst; cbn; auto.
+  all: inv H0; cbn; auto.
+  all: inv H; cbn; auto.
+  destruct (Pos.eq_dec _ _); [| reflexivity].
+  destruct e; cbv [eq_rec_r eq_rec eq_rect Logic.eq_sym].
+  break_match_goal; auto.
+Qed.
+
+
+
 End I2FAttributes.

@@ -558,4 +558,121 @@ Section I2F.
         [apply F2I_lwrite; exact HO | cfin].
   Qed.
 
+  (** ** Terminators *)
+
+  Ltac cblk := cret; cbn; first [reflexivity | assumption | repeat constructor].
+
+  Lemma F2I_denote_terminator t :
+    F2I_cfg (dl := dl) (@blk_rel dl)
+      (denote_terminator (Pa := PF) t) (denote_terminator (Pa := PI) t).
+  Proof.
+    destruct t as [[iid t] md]. destruct t.
+    - (* ret *)
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros v v' HV]. cblk.
+    - cbn. cblk.
+    - (* br *)
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros c c' HC].
+      inversion HC as [b b' HB | |]; subst; [inversion HB; subst | |]; cbn; try cfin.
+      repeat (break_match_goal; try cfin); cblk.
+    - cbn. cblk.
+    - (* switch *)
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros s s' HS].
+      rewrite (F2I_is_poison HS). destruct (dvalue_is_poison s); [cfin |].
+      eapply F2I_cfg_bind with (SS := fun x y : block_id => y = x).
+      { clift (@Logic.eq block_id).
+        eapply I2F_EOU_bind
+          with (RA := Forall2 (prod_rel (@I2F_dvalue dl) (@Logic.eq block_id))).
+        - apply I2F_EOU_map_monad. intros [[sz x] id] _; cbn. now repeat constructor.
+        - intros sw1 sw2 HSW.
+          erewrite I2F_select_switch; [apply I2F_EOU_refl | exact HS | exact HSW]. }
+      intros ? ? ->. cblk.
+    - (* indirectbr: both sides read the same block addresses, and
+         related pointers have the same address *)
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros a a' HA].
+      rewrite (F2I_is_poison HA). destruct (dvalue_is_poison a); [cfin |].
+      destruct fn; [| cfin].
+      eapply F2I_cfg_bind with (SS := Forall2 (fun x y : option Z => y = x)).
+      { apply F2I_cfg_map_monad. intros b _.
+        eapply F2I_cfg_bind with (SS := @F2I_dvalue dl); [unfold gread; cevent |].
+        intros v w HV. cret. apply (F2I_ptr_address HV). }
+      intros addrs addrs' HAD.
+      assert (addrs' = addrs) by (induction HAD; congruence). subst.
+      rewrite (F2I_ptr_address HA).
+      destruct (dvalue_ptr_address a); [| cfin].
+      destruct (indirectbr_target _ _); [cblk | cfin].
+    - (* resume *)
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros x x' HX].
+      apply F2I_raiseLLVM. exact HX.
+    - (* invoke *)
+      destruct fnptrval; cbn.
+      cbind; [apply F2I_denote_call_args | intros vs vs' HVS].
+      cubind; [apply F2I_denote_operand_bundles | intros _ _ _].
+      cbind; [apply F2I_denote_exp' | intros fv fv' HF].
+      cbind; [apply F2I_call; assumption | intros r r' HRr].
+      cbind; [apply F2I_check_call_return; [apply F2I_targs_snd; exact HVS | exact HRr]
+             | intros q q' HQ].
+      destruct q, q'; cbn in HQ; try contradiction.
+      + cubind; [unfold stack_raise; cevent | intros _ _ _; cblk].
+      + cubind; [destruct iid; first [apply F2I_lwrite; exact HQ | cret; exact I]
+                | intros _ _ _; cblk].
+    - (* unreachable *)
+      cbn. cfin.
+  Qed.
+
+  (** ** Phi nodes *)
+
+  Lemma F2I_denote_phi from phi :
+    F2I_cfg (dl := dl) (fun p q => fst p = fst q /\ F2I_dvalue (dl := dl) (snd p) (snd q))
+      (denote_phi (Pa := PF) from phi) (denote_phi (Pa := PI) from phi).
+  Proof.
+    destruct phi as [[id []] md]; cbn.
+    destruct (assoc from args); [| cfin].
+    cbind; [apply F2I_denote_exp' | intros v v' HV].
+    cret. split; [reflexivity | exact HV].
+  Qed.
+
+  Lemma F2I_denote_phis from phis :
+    F2I_cfg (dl := dl) unit_rel
+      (denote_phis (Pa := PF) from phis) (denote_phis (Pa := PI) from phis).
+  Proof.
+    unfold denote_phis.
+    cbind; [apply F2I_cfg_map_monad; intros; apply F2I_denote_phi | intros dvs dvs' HD].
+    eapply F2I_cfg_bind with (SS := Forall2 unit_rel); [| intros; cret; exact I].
+    induction HD as [| [id v] [id' v'] l l' [E HV] _ IH]; cbn.
+    - cret. constructor.
+    - cbn in E, HV. subst.
+      cubind; [apply F2I_lwrite; exact HV | intros u u' _].
+      cbind; [exact IH | intros xs ys HX].
+      cret. constructor; [exact I | exact HX].
+  Qed.
+
+  (** ** Blocks and functions, with nothing left but the two facts above *)
+
+  Theorem F2I_denote_block_all b from v1 v2 :
+    opt_rel (@F2I_Addr dl) v1 v2 ->
+    F2I_cfg (dl := dl) (@blk_rel dl)
+      (denote_block (Pa := PF) b from v1) (denote_block (Pa := PI) b from v2).
+  Proof.
+    intros HV. apply F2I_denote_block.
+    - apply F2I_denote_phis.
+    - apply F2I_denote_code. apply Forall_forall. intros i _.
+      apply F2I_denote_instr. exact HV.
+    - apply F2I_denote_terminator.
+  Qed.
+
+  Lemma F2I_canonicalize_agg : F2I_canonicalize dl.
+  Proof.
+    intros dt vs vs' HF. apply I2F_canonicalize_agg, F2I_Forall2. exact HF.
+  Qed.
+
+  Theorem F2I_denote_function_all (df : definition dtyp (cfg dtyp)) :
+    F2I_fd (denote_function (Pa := PF) df) (denote_function (Pa := PI) df).
+  Proof.
+    apply F2I_denote_function.
+    - apply F2I_canonicalize_agg.
+    - apply F2I_apply_args_attrs.
+    - apply F2I_check_call_return.
+    - intros v1 v2 b from HV. now apply F2I_denote_block_all.
+  Qed.
+
 End I2F.

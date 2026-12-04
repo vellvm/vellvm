@@ -1341,6 +1341,46 @@ What is still assumed, as named propositions in the statements:
 - `F2I_intrinsics_handlers`, `F2I_state_handlers` with the relation
   `Rs` on states.
 
+#### Infinite to finite, the leaves (2026-12-03)
+
+- `Theory/CTree/I2FValues.v` (3.2k lines): the pure facts, in `EOU`,
+  ported from `Theory/I2F/I2F_exp.v` and the pure part of
+  `Refinement.v`. Source first (`I2F_EOU`), as before; `F2I_EOU_of`
+  turns one into the other. The old proofs had drifted in four ways,
+  each with one fix:
+  - the finite address width is `ptr_index_bits dl`, not 64 (kept
+    folded with `Arguments ptr_index_bits : simpl never`);
+  - `max_preferred_dtyp_alignment` is `struct_alignment`, and
+    `preferred_alignment` is `abi_alignment`;
+  - `prod_rel` is itree's (the list library uses it);
+  - `eq` must be `Logic.eq` (`Integers.eq` is in scope).
+  `Theory/MemoryBytesFacts.v` builds again with the two renamings.
+- `I2FAttributes.v`: the pure checks of attributes and metadata,
+  ported from `I2F_attributes.v`, plus `assert_access_alignment` and
+  `select_switch`.
+- `I2FExp.v`: rules at the signature of expressions (`F2I_top_ret`,
+  `_bind`, `_vis`, `_event`, `_lift`, `_raise`, `_map_monad`),
+  `F2I_convert`, and `F2I_denote_exp` by induction on the expression.
+- `I2FInstr.v`: the checks that read memory, `apply_attrs`,
+  `F2I_apply_args_attrs`, `F2I_check_call_return`, operand bundles,
+  call arguments, `F2I_denote_instr`, `F2I_denote_terminator`,
+  `F2I_denote_phis`; then `F2I_denote_block_all` and
+  `F2I_denote_function_all`: every definition denotes related
+  functions.
+- Two facts are still assumed, as named propositions:
+  - `F2I_withCall`: `withCall` (a `translate`) preserves the
+    refinement. It is a fact on `translate` and `wsim`, for the ctrees
+    library (`wsim_translate`).
+  - `F2I_freeze`: `freeze` branches (`DrawB`). For a value the target
+    draws, the source must draw a related one that passes `draw_ok`;
+    this needs `draw_ok` on related values (canonical form, no
+    provenance) and a rule for a branch on both sides.
+- `Print Assumptions F2I_denote_function_all`: no admitted fact; the
+  axioms are the usual ones of the development.
+- The old `Theory/I2F/*.v` files on interaction trees are now
+  superseded up to `I2F_denotation.v`; `I2F_memory.v`, `I2F_memS.v`,
+  `I2F_interp.v`, `I2F_toplevel.v` are the guide for the handlers.
+
 Within one model, still open: a relation on events and states for the
 second pass, so that local and memory events need not match one for
 one (dead stores, unused allocas).
