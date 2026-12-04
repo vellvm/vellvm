@@ -106,6 +106,7 @@ rocq/Theory/CTree/DenotationProgress.v
 ./rocq/Theory/CTree/I2FInstr.v
 ./rocq/Theory/CTree/I2FMemS.v
 ./rocq/Theory/CTree/I2FMemory.v
+./rocq/Theory/CTree/I2FInterp.v
 ./rocq/Theory/Equational.v
 
 ./rocq/Utils/rutt_cutoff.v
