@@ -29,6 +29,7 @@ From CTree Require Import
   Interp.Fold
   Interp.Recursion
   Interp.WSimInterp
+  Interp.WSimTranslate
   Interp.WSimRec.
 
 From ITree Require Import
@@ -366,6 +367,18 @@ Section I2F.
     intros HB X Y RR t s SIM.
     apply (wsim_interp_mrecS_sum ask_Call ans_Call ask_top ans_top
              (@oom_top PFin) (@ub_top PInf) ctx1 ctx2 HB RR t s SIM).
+  Qed.
+
+  (** ** Embedding the events of expressions
+
+      An expression makes no call: [withCall] renames its events, and
+      the refinement is kept. *)
+  Theorem F2I_withCall {X Y} (RR : rel X Y)
+    (t : @MCFGtop PFin X) (s : @MCFGtop PInf Y) :
+    F2I_top RR t s -> F2I_cfg RR (withCall t) (withCall s).
+  Proof.
+    intros SIM. unfold F2I_cfg, withCall.
+    eapply wsim_translate with (L1 := L_top RR); [.. | exact SIM]; cbn; auto.
   Qed.
 
   (** ** Catching an unwind *)

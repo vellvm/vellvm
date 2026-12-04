@@ -1367,10 +1367,14 @@ What is still assumed, as named propositions in the statements:
   `F2I_denote_phis`; then `F2I_denote_block_all` and
   `F2I_denote_function_all`: every definition denotes related
   functions.
-- Two facts are still assumed, as named propositions:
-  - `F2I_withCall`: `withCall` (a `translate`) preserves the
-    refinement. It is a fact on `translate` and `wsim`, for the ctrees
-    library (`wsim_translate`).
+- `F2I_withCall` (in `I2FRelations.v`): `withCall` (a `translate`)
+  preserves the refinement. It is an instance of `wsim_translate`, new
+  in the ctrees library (`Interp/WSimTranslate.v`): the transitions of
+  a translated tree are those of the tree, renamed (`trans_tr`,
+  `trans_tr_inv`), so `translate` is monotone for `wsim` when the
+  relation on the renamed events is the one on the events (in both
+  directions for the answers).
+- One fact is still assumed, as a named proposition:
   - `F2I_freeze`: `freeze` branches (`DrawB`). For a value the target
     draws, the source must draw a related one that passes `draw_ok`;
     this needs `draw_ok` on related values (canonical form, no

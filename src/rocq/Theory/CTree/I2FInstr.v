@@ -271,21 +271,15 @@ Section I2F.
 
   (** ** Expressions, with calls in the signature
 
-      Two facts are assumed here: that [withCall], which embeds the
-      events of expressions, preserves the refinement (a fact on
-      [translate], for the library), and [freeze]. *)
-  Definition F2I_withCall : Prop :=
-    forall X Y (RR : rel X Y) (t : @MCFGtop PF X) (s : @MCFGtop PI Y),
-      F2I_top (dl := dl) RR t s ->
-      F2I_cfg (dl := dl) RR (withCall t) (withCall s).
-
-  Hypothesis HW : F2I_withCall.
+      [withCall] embeds the events of expressions and preserves the
+      refinement ([F2I_withCall]).  One fact is assumed here:
+      [freeze]. *)
   Hypothesis HFR : F2I_freeze dl.
 
   Lemma F2I_denote_exp' τ e :
     F2I_cfg (dl := dl) (@F2I_dvalue dl)
       (denote_exp' (Pa := PF) τ e) (denote_exp' (Pa := PI) τ e).
-  Proof. unfold denote_exp'. apply HW. now apply F2I_denote_exp. Qed.
+  Proof. unfold denote_exp'. apply F2I_withCall. now apply F2I_denote_exp. Qed.
 
   (** ** Operand bundles *)
 
