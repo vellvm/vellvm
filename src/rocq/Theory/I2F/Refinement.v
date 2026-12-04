@@ -1,5 +1,4 @@
 From Equations Require Import Equations.
-From Paco Require Import paco.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 
 From Vellvm Require Import
@@ -166,7 +165,7 @@ Section Refinement.
   Qed.
   
   (* Exceptions are dvalues, and calls/intrinsics answer in [exc + dvalue] *)
-  Notation I2F_exc_dvalue := (sum_rel I2F_dvalue I2F_dvalue).
+  Abbreviation I2F_exc_dvalue := (sum_rel I2F_dvalue I2F_dvalue).
 
   (** Relating pure computations in the [EOU] monad, mirroring the cut
       structure of [ruttc] (see [I2F_refine_lift]): lockstep on returns
@@ -472,6 +471,7 @@ Section Refinement.
     I2F_refine_MCFG I2F_dvalue.
 
 End Refinement.
+Register Scheme I2F_dvalue_ind as ind_nodep for I2F_dvalue.
 
 Hint Constructors I2F_memory_bit : core.
 Hint Constructors I2F_dvalue_base : core.
@@ -569,11 +569,11 @@ Lemma I2F_refine_lift_gen {E1 E2}
   ruttc cutUB cutOOM REv RAns RR (EOU_to_itree m1) (EOU_to_itree m2).
 Proof.
   intros []; cbn.
-  - pfold; constructor; auto.
+  - rcstep; constructor; auto.
   - apply ruttc_trigger_cast; apply HThrow.
-  - pfold; red; cbn.
+  - rcstep; cbn.
     apply EqCutL; constructor.
-  - pfold; red; cbn.
+  - rcstep; cbn.
     apply EqCutR; constructor.
 Qed.
 

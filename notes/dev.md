@@ -2,19 +2,19 @@
 
 Useful breadcrumbs for Vellvm developers.
 
-## Makefile 
+## Makefile
 
 The `src/Makefile` follows the model suggested by [RocqMakefile](https://rocq-prover.org/doc/V9.2.0/refman/practical-tools/utilities.html#building-a-rocq-project-with-rocq-makefile).
 
-For compability with `opam` it supports a `make install` target that installs 
+For compability with `opam` it supports a `make install` target that installs
 - the Rocq development so that it becomes available to users with the `Vellvm` module prefix
-- the `vellvm` executable 
+- the `vellvm` executable
 
 ## Opam Metadata
 
 ### rocq-vellvm.opam
 
-The file `rocq-vellvm.opam` contains the metadata needed for an opam release, following the guidelines outlined 
+The file `rocq-vellvm.opam` contains the metadata needed for an opam release, following the guidelines outlined
 in the [Coq opam packaging](https://rocq-prover.org/docs/opam-packaging) web pages. Follow the instructions
 there to update `rocq-vellvm.opam`.
 
@@ -27,11 +27,11 @@ Says where to put the `vellvm` executable.  It is needed by `opam-installer` to 
 
 ## Github Actions & CI
 
-The file `.github/workflows/vellvm.yml` specifies the CI testing.  It uses 
+The file `.github/workflows/opam.yml` specifies the CI testing.  It uses
 
-- [Docker-Rocq Action](https://github.com/marketplace/actions/docker-coq-action)
+- [Docker-Rocq Action](https://github.com/rocq-prover/docker-opam-action)
 
-- see: [this list](https://hub.docker.com/r/coqorg/coq/) for available Rocq + OCaml combinations
+- see: [this list](https://hub.docker.com/r/rocq/rocq-prover/) for available Rocq + OCaml combinations
 
 - The file `rocq-vellvm.opam` specifies the opam dependencies installed by the workflow.
 

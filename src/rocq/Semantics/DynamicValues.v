@@ -6,7 +6,7 @@ From Stdlib Require Import
   Numbers.HexadecimalString
   Lists.List. 
 
-Import BinInt.
+From Stdlib Require Import ZArith.BinInt.
 
 From Flocq.IEEE754 Require Import
   Bits
@@ -67,6 +67,7 @@ Definition inttyp (x:N) : Type :=
 #[refine]#[local] Instance Decidable_eq_N : forall (x y : N), Decidable (eq x y) := {
     Decidable_witness := N.eqb x y
   }.
+Proof.
 apply N.eqb_eq.
 Qed.
 
@@ -75,6 +76,8 @@ Definition ll_float  := Floats.float32.
 Definition ll_double := Floats.float.
 
 (* Sizeof is needed for for ConcatBytes case *)
+Create HintDb dvalue.
+
 Section DValue.
   Context {Pa : Params}.
 
@@ -160,6 +163,12 @@ Section DValue.
     (* Byte type carrier.  Invariant: length bits = sz  *)
   | DVALUE_B (sz : positive) (bv : dvalue_bv sz)
   .
+
+  (* [Set Implicit Arguments] is in force (exported by [Utils]) and would
+     make the size implicit, since it can be read off the payload's type.
+     Keep it explicit: it is the index one actually matches on. *)
+  Arguments DVALUE_I : clear implicits.
+  Arguments DVALUE_B : clear implicits.
 
   
   (* The set of dynamic values manipulated by an LLVM program. *)
@@ -391,6 +400,7 @@ Section DValue.
     Defined.
 
     Lemma dvalue_bv_eq_dec : forall {sz} (bv1 bv2 : dvalue_bv sz), {bv1 = bv2} + {bv1 <> bv2}.
+    Proof.
       intros *.
       destruct bv1; destruct bv2; try solve [right; intros H; inversion H].
       - destruct (eq_dec_ptr p p0); subst; auto.
@@ -502,31 +512,37 @@ Section DValue.
       end.
     
     Lemma ibinop_eq_dec : forall (op1 op2:ibinop), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fbinop_eq_dec : forall (op1 op2:fbinop), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma icmp_eq_dec : forall (op1 op2:icmp), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fcmp_eq_dec : forall (op1 op2:fcmp), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma fast_math_eq_dec : forall (op1 op2:fast_math), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
 
     Lemma conversion_type_eq_dec : forall (op1 op2:conversion_type), {op1 = op2} + {op1 <> op2}.
+    Proof.
       intros.
       repeat decide equality.
     Qed.
@@ -593,7 +609,7 @@ Section DValue.
     { tdb := DVALUE_Iptr }.
 
   #[global] Instance ToDvalue_Int `{sz : positive} : ToDvalueBase (@bit_int sz) :=
-    { tdb := @DVALUE_I sz }.
+    { tdb := DVALUE_I sz }.
 
   Definition dvalue_base_int_unsigned (dv : dvalue_base) : Z
     := match dv with
@@ -792,7 +808,7 @@ Section DValue.
      Takes the integer modulo 2^bits. *)
   Definition coerce_integer_to_int (bits:option positive) (i:Z) : EOU dvalue_base :=
     match bits with
-    | Some sz  => ret (@DVALUE_I sz (repr i))
+    | Some sz  => ret (DVALUE_I sz (repr i))
     | None    =>
         i' <- mrepr i;;
         ret (DVALUE_Iptr i')
@@ -803,6 +819,7 @@ Section DValue.
      Here the values must be integers. Helper defined
      in order to prevent eval_iop from being recursive. *)
   Definition eval_iop_integer_base (iop : ibinop) (v1 v2 : dvalue_base) : EOU dvalue_base.
+  Proof.
     refine
       (match v1, v2 with
        | DVALUE_I sz1 i1, DVALUE_I sz2 i2 =>
@@ -1065,8 +1082,8 @@ Section DValue.
         if samesign && negb (msamesign x y) then
           (dvp  (DTYPE_I 1))
         else if c
-             then @DVALUE_I 1 (Integers.one)
-             else @DVALUE_I 1 (Integers.zero)).
+             then DVALUE_I 1 (Integers.one)
+             else DVALUE_I 1 (Integers.zero)).
   Arguments eval_int_icmp _ _ _ _ : simpl nomatch.
 
   Definition double_op (fop:fbinop) (v1:ll_double) (v2:ll_double) : EOU dvalue_base :=
@@ -1181,7 +1198,7 @@ Section DValue.
        | FUne => orb (negb (ordered32 x y)) (Float32.cmp Cne x y)
        | FTrue => true
        end
-    then @DVALUE_I 1 Integers.one else @DVALUE_I 1 Integers.zero.
+    then DVALUE_I 1 Integers.one else DVALUE_I 1 Integers.zero.
   Arguments float_cmp _ _ _ : simpl nomatch.
 
   Definition double_cmp (fcmp:fcmp) (x:ll_double) (y:ll_double) : dvalue_base :=
@@ -1203,7 +1220,7 @@ Section DValue.
        | FUne => orb (negb (ordered64 x y)) (Float.cmp Cne x y)
        | FTrue => true
        end
-    then @DVALUE_I 1 Integers.one else @DVALUE_I 1 Integers.zero.
+    then DVALUE_I 1 Integers.one else DVALUE_I 1 Integers.zero.
     Arguments double_cmp _ _ _ : simpl nomatch.
 
   Definition eval_fcmp_base (fcmp:fcmp) (v1:dvalue_base) (v2:dvalue_base) : EOU dvalue_base :=
@@ -1659,7 +1676,7 @@ Section DValue.
   Qed.
 
   Definition default_dvalue_of_dtyp_i (sz : positive) : dvalue_base :=
-    @DVALUE_I sz (repr 0).
+    DVALUE_I sz (repr 0).
 
   Definition default_dvalue_base_of_dtyp_base (dt : dtyp_base) : EOU dvalue_base :=
     match dt with
@@ -1675,7 +1692,7 @@ Section DValue.
     | DTYPE_Metadata => raise_error "Unimplemented default type: metadata"
     | DTYPE_X86_mmx => raise_error "Unimplemented default type: x86_mmx"
     | DTYPE_Opaque => raise_error "Unimplemented default type: opaque"
-    | DTYPE_B sz => ret (@DVALUE_B sz (BYTE_I zero))
+    | DTYPE_B sz => ret (DVALUE_B sz (BYTE_I zero))
     end.
   
   (* Handler for PickE which concretizes everything to 0 *)
@@ -1719,8 +1736,12 @@ Section DValue.
   
 End DValue.
 
-Arguments DVALUE_I {Pa} sz.
+(* As in the section: the size stays explicit. *)
+Arguments DVALUE_I {Pa} sz x.
+Arguments DVALUE_B {Pa} sz bv.
 #[global] Hint Constructors dvalue_has_dtyp : dvalue.
+Create HintDb DVALUE_HAS_DTYP.
+Create Rewrite HintDb DVALUE_HAS_DTYP.
 #[global] Hint Resolve forall_repeat_true : DVALUE_HAS_DTYP.
 #[global] Hint Constructors dvalue_has_dtyp : DVALUE_HAS_DTYP.
 #[global] Hint Rewrite Nnat.Nat2N.id : DVALUE_HAS_DTYP.

@@ -31,7 +31,7 @@ Import ITree.Basics.Basics.Monads.
 Section Globals.
   Context {Pa : Params}.
   Definition global_env := rmap dvalue.
-  #[local] Notation map := (global_env).
+  #[local] Abbreviation map := (global_env).
   
   Definition handle_global {E} `{FailureE -< E} : GlobalE ~> stateT map (itree E) :=
     fun _ e env =>
@@ -68,8 +68,8 @@ Section Globals.
   Section PARAMS.
     Variable (E F G H : Type -> Type).
     Context `{FailureE -< G}.
-    Notation Effin := (E +' F +' GlobalE +' G).
-    Notation Effout := (E +' F +' G).
+    Abbreviation Effin := (E +' F +' GlobalE +' G).
+    Abbreviation Effout := (E +' F +' G).
 
     Definition E_trigger {M} : forall R, E R -> (stateT M (itree Effout) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).
@@ -95,7 +95,7 @@ Section Globals.
         intros.
         unfold interp_global.
         setoid_rewrite interp_state_bind.
-        apply eq_itree_clo_bind with (UU := Logic.eq).
+        apply eq_itree_bind with (UU := Logic.eq).
         reflexivity.
         intros [] [] EQ; inversion EQ; reflexivity.
       Qed.

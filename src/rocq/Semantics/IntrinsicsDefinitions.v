@@ -437,7 +437,7 @@ Section Intrinsics.
 
   (* Intrinsics semantic functions -------------------------------------------- *)
 
-  #[local] Notation retr x := (ret (inr x)).
+  #[local] Abbreviation retr x := (ret (inr x)).
   (* LANGREF: [llvm.fabs] is explicitly *not* a "floating-point math
      operation": it "acts directly on the underlying bit representation and
      never changes anything except possibly for the sign bit".  So its result
@@ -618,7 +618,7 @@ Section Intrinsics.
     | [] => Some []
     | v :: vs =>
         match dvalue_to_ival v, dvalues_to_ivals vs with
-        | Some i, Some is => Some (i :: is)
+        | Some i, Some ivs => Some (i :: ivs)
         | _, _ => None
         end
     end.

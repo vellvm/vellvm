@@ -12,6 +12,7 @@ From Vellvm Require Import
 Definition eq_dec_option [A]
   (dec : forall (a b : A), {a = b} + {a <> b}) :
   forall (a b : option A), {a = b} + {a <> b}.
+Proof.
   refine (fun a b => match a,b with
                   | Some a, Some b =>
                       match dec a b with

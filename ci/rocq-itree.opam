@@ -1,0 +1,22 @@
+# Package definition for the unreleased rocq-itree fork, used by CI.
+# Keep the build steps in sync with release.nix.
+opam-version: "2.0"
+synopsis: "Interaction Trees on rocq-coinduction (pinned for Vellvm CI)"
+maintainer: "https://github.com/vellvm/vellvm/issues"
+authors: "The InteractionTrees authors"
+homepage: "https://github.com/rogerburtonpatel/InteractionTrees"
+bug-reports: "https://github.com/rogerburtonpatel/InteractionTrees/issues"
+license: "MIT"
+depends: [
+  "rocq-core" {>= "9.3" & < "9.4~"}
+  "rocq-stdlib"
+  "coq-ext-lib"
+  "rocq-coinduction" {>= "1.22"}
+]
+build: [
+  ["rm" "-f" "Makefile" "Makefile.conf"]
+  ["sed" "-i" "-e" "/pous-coinduction/d" "-e" "/^-Q extra /d" "-e" "/^extra\\//d" "_CoqProject"]
+  ["rocq" "makefile" "-f" "_CoqProject" "-o" "Makefile"]
+  [make "-j%{jobs}%"]
+]
+install: [make "install"]

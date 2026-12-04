@@ -2,102 +2,135 @@
   description = "Vellvm, a formal specification and interpreter for LLVM";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/master";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
-    nix-filter.url = "github:numtide/nix-filter";
   };
 
-  outputs = { self, nixpkgs, flake-utils, nix-filter }:
+  outputs = { self, nixpkgs, flake-utils }:
     flake-utils.lib.eachDefaultSystem (system:
       let
-        pkgs = import nixpkgs { inherit system; };
-        lib = pkgs.lib;
+        pkgs = nixpkgs.legacyPackages.${system};
         rocq = rocqPkgs.rocq-core;
-        rocqPkgs = pkgs.rocqPackages_9_1;
-        coqPkgs = pkgs.coqPackages_9_1;
-        libllvm = pkgs.llvmPackages_20.libllvm;
-        clang = pkgs.clang_20;
-        version = "vellvm:master";
-      in rec {
-        packages = {
-          default = (pkgs.callPackage ./release.nix ({ nix-filter = nix-filter.lib; perl = pkgs.perl; coq = coqPkgs.coq; inherit rocq version rocqPkgs coqPkgs; })).vellvm;
+        rocqPkgs = pkgs.rocqPackages_9_3;
+        llvmPkgs = pkgs.llvmPackages_20;
+        libllvm = llvmPkgs.libllvm;
+        clang = llvmPkgs.clang;
+        version = "dev";
+
+        # nixpkgs ships memprof-limits 0.2.1, marked broken on OCaml >= 5.
+        memprof-limits = rocq.ocamlPackages.memprof-limits.overrideAttrs (old: {
+          version = "0.3.0";
+          src = pkgs.fetchFromGitLab {
+            owner = "gadmm";
+            repo = "memprof-limits";
+            tag = "v0.3.0";
+            hash = "sha256-k/uB1jDQtE/PkVPU8zg8cpOmlPttTWVpKerQ0HuWfuI=";
+          };
+          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ rocq.ocamlPackages.cppo ];
+          meta = old.meta // { broken = false; };
+        });
+
+        # VsRocq is only packaged up to Rocq 9.1, so we build it ourselves.
+        vsrocq = rocq.ocamlPackages.buildDunePackage {
+          pname = "vsrocq-language-server";
+          version = "2.5.1";
+          src = "${pkgs.fetchFromGitHub {
+            owner = "rocq-prover";
+            repo = "vsrocq";
+            rev = "v2.5.1";
+            hash = "sha256-4s0L0JHUR7u5wvhexIG7SduJlq4LKejjX2bkIipvNXw=";
+          }}/language-server";
+          nativeBuildInputs = [ rocq ];
+          buildInputs = [ rocq ] ++ (with rocq.ocamlPackages; [
+            findlib
+            yojson
+            jsonrpc
+            lsp
+            sel
+            result
+            sexplib
+            memprof-limits # Version 0.3.0, built above
+            ppx_blob
+            ppx_sexp_conv
+            ppx_deriving
+            ppx_import
+            ppx_optcomp
+            ppx_yojson_conv
+            ppx_inline_test
+            ppx_assert
+          ]);
+          preBuild = ''
+            make dune-files
+          '';
+          meta = with pkgs.lib; {
+            description = "Language server for the VsRocq VS Code extension";
+            homepage = "https://github.com/rocq-prover/vsrocq";
+            license = licenses.mit;
+            mainProgram = "vsrocqtop";
+          };
         };
 
-        defaultPackage = packages.default;
-
-        app.default = flake-utils.lib.mkApp { drv = packages.default; };
+      in rec {
+        packages = {
+          default = (pkgs.callPackage ./release.nix ({ inherit rocq version rocqPkgs; })).vellvm;
+        };
 
         checks = {
-          
           vellvm-test-suite =
             pkgs.stdenv.mkDerivation {
               name = "vellvm-test-suite";
-              src = ./.;
+              src = pkgs.lib.fileset.toSource {
+                root = ./.;
+                # Only what `vellvm -test` reads.
+                fileset = pkgs.lib.fileset.unions [ ./src/libll ./tests ];
+              };
               meta = {
                 description = "Run the simple suite of vellvm tests";
               };
-              buildInputs = [packages.default libllvm clang];
-              installPhase = ''
-              cd src
-              ${packages.default}/bin/vellvm -L libll -test
-              if [[ $? == 0 ]]; then
-                mkdir $out
-              fi
+              nativeBuildInputs = [ libllvm clang ];
+
+              dontBuild = true;
+              doCheck = true;
+              installPhase = "touch $out";
+              # vellvm exits 1 if any test fails, which fails the build.
+              checkPhase = ''
+                runHook preCheck
+                cd src
+                ${pkgs.lib.getExe packages.default} -L libll -test
+                runHook postCheck
               '';
             };
-            
- #          org-lint =
- #            pkgs.stdenv.mkDerivation {
- #              name = "org-linting";
- #              src = ./.;
- #              meta = {
- #                description = "Ensure that links are still valid within some important org files for artifact submissions :).";
- #              };
- #              buildInputs = [pkgs.emacs];
- #              installPhase = ''
- # ${pkgs.emacs}/bin/emacs --batch -f package-initialize --eval "(add-hook 'org-mode-hook  
- #      (lambda ()
- #          (let* ((file-name (current-buffer))
- #            (Col1 'Line)
- #            (Col2 'Trust)
- #            (Col3 'Warning)
- #            (lint-report (org-lint '(link-to-local-file)))
- #          )
- #          (princ (format \"file: %s\n%6s%6s%8s\n\" file-name Col1 Col2 Col3))
- #          (dolist (element lint-report)
- #           (setq report (car (cdr element)))
- #           (princ (format \"%6s%6s %7s\n\" (seq-elt report 0) (seq-elt report 1) (seq-elt report 2)))
- #          )
- #          (if (not (null lint-report))
- #            (kill-emacs 1))
- #          )))" MemoryTour.org
-
- #          if [[ $? == 0 ]]; then
- #             mkdir $out
- #          fi
- #              '';
- #            };
         };
 
-        devShells = {
-          # Include a fixed version of clang in the development environment for testing.
-          default = pkgs.mkShell {
-            inputsFrom = [ packages.default];
-            buildInputs = [ clang
-                            coqPkgs.coq # Needed to make proof general happy for development.
-                            libllvm
-                            pkgs.lldb
-                            rocq.ocamlPackages.utop
-                            rocq.ocamlPackages.bisect_ppx
-                            rocq.ocamlPackages.ppxlib
-                            pkgs.util-linux
-                          ];
+        devShells = rec {
+          default = core;
+
+          core = pkgs.mkShell {
+            inputsFrom = [ packages.default ];
+            packages = [
+              # Essentials
+              clang
+              libllvm
+
+              # Other useful tools
+              llvmPkgs.lldb
+              rocq.ocamlPackages.utop
+              rocq.ocamlPackages.bisect_ppx
+              rocq.ocamlPackages.ppxlib
+              pkgs.util-linux
+            ];
+            # Should not be needed for recent Rocq setups
             shellHook = ''
               unset COQPATH
             '';
           };
-        };
 
-        devShell = devShells.default;
+          vscode = pkgs.mkShell {
+            inputsFrom = [ core ];
+            packages = [
+              vsrocq
+            ];
+          };
+        };
       });
 }

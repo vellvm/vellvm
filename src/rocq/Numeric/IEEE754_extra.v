@@ -38,9 +38,9 @@ Section Extra_ops.
 Variable prec emax : Z.
 Context (prec_gt_0_ : Prec_gt_0 prec).
 Context (prec_lt_emax_ : Prec_lt_emax prec emax).
-Notation emin := (emin prec emax).
-Notation fexp := (fexp prec emax).
-Notation binary_float := (binary_float prec emax).
+Abbreviation emin := (emin prec emax).
+Abbreviation fexp := (fexp prec emax).
+Abbreviation binary_float := (binary_float prec emax).
 
 (** Remarks on [is_finite] *)
 
@@ -605,7 +605,7 @@ Lemma int_round_odd_exact:
   forall p x, 0 <= p ->
   (2^p | x) -> int_round_odd x p = x.
 Proof.
-  clear. intros. unfold int_round_odd. apply Znumtheory.Zdivide_mod in H0.
+  clear. intros. unfold int_round_odd. apply Z.mod0_divide in H0.
   rewrite H0. simpl. rewrite Z.mul_comm. symmetry. apply Z_div_exact_2.
   apply Z.lt_gt. apply (Zpower_gt_0 radix2). auto. auto.
 Qed.

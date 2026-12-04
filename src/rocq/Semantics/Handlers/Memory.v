@@ -106,8 +106,8 @@ Section PARAMS.
   
   Variable (E F G: Type -> Type).
   Context  `{FailureE -< G} `{UBE -< G} `{OOME -< G}.
-  Notation Effin := (E +' IntrinsicE +' MemoryE +' G).
-  Notation Effout := (E +' G).
+  Abbreviation Effin := (E +' IntrinsicE +' MemoryE +' G).
+  Abbreviation Effout := (E +' G).
 
   Definition E_trigger {M} : forall R, E R -> (stateT M (itree Effout) R) :=
     fun R e m => r <- trigger e ;; ret (m, r).

@@ -1067,6 +1067,7 @@ Definition traverseWithKeyRaw {t} `{Applicative t} {a b} (f : IM.Raw.key -> a ->
   go m.
 
 #[global] Instance Traversable_RawIntMap : Traversable IM.Raw.t.
+Proof.
 split.
 intros F Ap A B X X0.
 eapply traverseWithKeyRaw.
@@ -1076,6 +1077,7 @@ apply X0.
 Defined.
 
 Definition traverseWithKey {t} `{Applicative t} {a b} (f : IM.key -> a -> t b) (m : IM.t a) : t (IM.t b).
+Proof.
   eapply @IM.fold.
   3: apply (pure (IM.empty _)).
   2: apply m.
@@ -1089,6 +1091,7 @@ Definition traverseWithKey {t} `{Applicative t} {a b} (f : IM.key -> a -> t b) (
 Defined.
 
 #[global] Instance Traversable_IntMap : Traversable IntMap.
+Proof.
 split.
 intros F Ap A B X X0.
 eapply traverseWithKey.
@@ -1099,12 +1102,14 @@ Defined.
 
 Import Monoid.
 #[global] Instance Foldable_IS : Foldable IS.t Z.
+Proof.
 split.
 intros m M conv s.
 apply (IS.fold (fun k acc => monoid_plus M (conv k) acc) s (monoid_unit M)).
 Defined.
 
 #[global] Instance Foldable_IM_Raw {a} : Foldable (IM.Raw.t a) Z.
+Proof.
 split.
 intros m M conv s.
 apply (IM.Raw.fold (fun k _ acc => monoid_plus M (conv k) acc) s (monoid_unit M)).

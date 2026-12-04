@@ -217,7 +217,7 @@ Definition float_to_float32 (f : float) : option float32 :=
   then Some (Bconv 53 1024 24 128 eq_refl eq_refl narrow_nan_32 mode_NE f)
   else None.
 
-Local Notation __ := (eq_refl Datatypes.Lt).
+Local Abbreviation __ := (eq_refl Datatypes.Lt).
 
 Local Hint Extern 1 (Prec_gt_0 _) => exact (eq_refl Datatypes.Lt) : core.
 Local Hint Extern 1 (_ < _) => exact (eq_refl Datatypes.Lt) : core.

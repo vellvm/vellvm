@@ -29,7 +29,6 @@ From Vellvm Require Import
   Theory.I2F.I2F_exp
   Theory.I2F.I2F_attributes.
 
-From Paco Require Import paco.
 
 Ltac bind_exp := erbind; [apply I2F_denote_exp'| intros].
 
@@ -662,7 +661,7 @@ Lemma unfold_run_exc_strong `{Params.Params} {A} (t : itree _ A) :
   run_exc t ≅ match observe t with
          | RetF a  => Ret (inr a)
          | TauF u' => Tau (run_exc u')
-         | VisF X e k =>
+         | @VisF _ _ _ X e k =>
              match exc_of_event e with
              | Some x => Ret (inl x)
              | None   => Vis e (fun x => Tau (run_exc (k x)))
@@ -715,30 +714,29 @@ Lemma I2F_run_exc {R1 R2 : Type} {RR : R1 -> R2 -> Prop} t1 t2 :
   ruttc cutUB cutOOM I2FE_CFG I2FA_CFG (sum_rel I2F_dvalue RR) (run_exc t1) (run_exc t2).
 Proof.
   revert t1 t2.
-  ginit; gcofix cih.
+  coinduction c cih.
   intros * HR.
   rewrite 2 unfold_run_exc_strong.
-  punfold HR; red in HR.
-  induction HR; pclearbot.
-  - gstep; constructor; eauto.
-  - gstep. constructor; eauto.
-    gfinal; left; apply cih; auto.
+  rcstep in HR.
+  induction HR.
+  - constructor; eauto.
+  - constructor; eauto.
   - pose proof (I2FE_CFG_exc_of_event _ _ H) as EXC.
     destruct (exc_of_event e1), (exc_of_event e2); inv EXC.
-    + gstep; constructor; constructor; auto.
-    + gstep; constructor; auto.
+    + constructor; constructor; auto.
+    + constructor; auto.
       intros a b HAns.
-      gstep; constructor.
-      gfinal; left; apply cih.
+      step; constructor.
+      apply cih.
       now apply H0.
   - rewrite tau_euttge, unfold_run_exc_strong.
     apply IHHR.
   - rewrite tau_euttge, unfold_run_exc_strong.
     apply IHHR.
   - rewrite cutUB_exc_of_event; auto.
-    gstep; constructor; auto.
+    constructor; auto.
   - rewrite cutOOM_exc_of_event; auto.
-    gstep; constructor; auto.
+    constructor; auto.
 Qed.
 
 Lemma I2F_denote_function d :

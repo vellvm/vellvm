@@ -67,6 +67,7 @@ Module RawIDOrd <: UsualOrderedType.
         Z.compare n1 n2
     end.
 
+  Create HintDb CMP.
   #[local]
     Hint Resolve
     Zcompare_antisym
@@ -149,6 +150,7 @@ Module RawIDOrd <: UsualOrderedType.
     end Logic.eq_refl.
 
   Definition eq_dec : forall (x y : t), {x = y} + {x <> y}.
+  Proof.
     decide equality.
     - apply string_dec.
     - apply rel_dec_p.
@@ -228,6 +230,7 @@ Hypothesis IH_Vector     : forall sz t, P t -> P(TYPE_Vector sz t).
 Hypothesis IH_Identified : forall id, P(TYPE_Identified id).
 
 Lemma typ_ind : forall (t:typ), P t.
+Proof.
   fix IH 1.
   destruct t.
   - apply IH_I.
@@ -264,6 +267,7 @@ Lemma typ_ind : forall (t:typ), P t.
 Qed.
 
 End TypInd.
+Register Scheme typ_ind as ind_dep for typ.
 
 Section TypRect.
 
@@ -288,6 +292,7 @@ Hypothesis IH_Vector     : forall sz t, P t -> P(TYPE_Vector sz t).
 Hypothesis IH_Identified : forall id, P(TYPE_Identified id).
 
 Lemma typ_rect' : forall (t:typ), P t.
+Proof.
   fix IH 1.
   destruct t.
   - apply IH_I.
@@ -544,6 +549,7 @@ F0).
 Qed.
 
 Lemma exp_metadata_mut_ind : (forall (e:exp T), P e) /\ (forall (m:metadata T), Q m).
+Proof.
   split.
   - apply exp_ind_full; auto.
   - apply metadata_ind; auto.
@@ -603,6 +609,7 @@ Section ExpInd.
   Qed.
   
 End ExpInd.
+Register Scheme exp_ind as ind_dep for exp.
 
 (* Utility function to determine whether a typ is void or is a function type returning void.
    This is needed in the parser to determine whether a function call instruction should
