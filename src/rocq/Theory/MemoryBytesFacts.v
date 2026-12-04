@@ -295,7 +295,7 @@ Section MemoryByteFacts.
           let '(offset, acc) := accumulate_padding offset pad acc in
           ret (accumulate_padding offset tail_align acc)
       | f::fs, dt::dts =>
-          let a := preferred_alignment (dtyp_alignment dt) in
+          let a := abi_alignment (dtyp_alignment dt) in
           let ssz := store_size_dtyp dt in
           let asz := alloc_size_dtyp dt in
           let '(offset, acc) :=
@@ -331,7 +331,7 @@ Section MemoryByteFacts.
       acc_dvalue_to_memory_bytes_h (DTYPE_Struct packed dts)
         (DVALUE_Struct p fields) offset ta acc =
         struct_bytes_loop acc_dvalue_to_memory_bytes_h ta
-          (if packed then None else Some (max_preferred_dtyp_alignment dts))
+          (if packed then None else Some (struct_alignment dts))
           fields dts offset acc.
   Proof. reflexivity. Qed.
 
@@ -474,7 +474,7 @@ Section MemoryByteFacts.
       from 0 is [struct_fields_extent] on the nose. *)
   Definition sfe_step (pad : option N) : N -> dtyp -> N :=
     fun a t =>
-      (tapad (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) a
+      (tapad (if pad is Some _ then Some (abi_alignment (dtyp_alignment t)) else None) a
        + alloc_size_dtyp t)%N.
 
   Lemma struct_bytes_loop_nil : forall ser ta pad offset acc,
@@ -487,7 +487,7 @@ Section MemoryByteFacts.
       struct_bytes_loop ser ta pad (f::fs) (dt::dts) offset acc =
         let '(offset, acc) :=
           accumulate_padding offset
-            (if pad is Some _ then Some (preferred_alignment (dtyp_alignment dt)) else None) acc in
+            (if pad is Some _ then Some (abi_alignment (dtyp_alignment dt)) else None) acc in
         '(coff, bs) <- ser dt f 0%N None acc ;;
         let '(offset'', bs') :=
           accumulate_padding_bytes (offset + coff)%N
@@ -519,8 +519,8 @@ Section MemoryByteFacts.
   Ltac cbn_ser H :=
     cbn -[acc_dvalue_to_memory_bytes_h accumulate_padding accumulate_padding_bytes
           struct_bytes_loop array_bytes_loop store_size_dtyp alloc_size_dtyp
-          pad_to_align dtyp_alignment preferred_alignment
-          max_preferred_dtyp_alignment] in H.
+          pad_to_align dtyp_alignment abi_alignment
+          struct_alignment] in H.
 
   Lemma struct_bytes_loop_spec :
     forall fs ts, Forall2 dvalue_has_dtyp fs ts ->
@@ -548,15 +548,15 @@ Section MemoryByteFacts.
       rewrite struct_bytes_loop_cons in Heq.
       (* leading alignment of the field *)
       destruct (accumulate_padding_spec offset
-                  (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
+                  (if pad is Some _ then Some (abi_alignment (dtyp_alignment t)) else None) acc)
         as [P1 P2].
       destruct (accumulate_padding offset
-                  (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None) acc)
+                  (if pad is Some _ then Some (abi_alignment (dtyp_alignment t)) else None) acc)
         as [o1' a1]; cbn in P1, P2; subst o1'.
       pose proof (tapad_ge
-                    (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None)
+                    (if pad is Some _ then Some (abi_alignment (dtyp_alignment t)) else None)
                     offset) as G1.
-      remember (tapad (if pad is Some _ then Some (preferred_alignment (dtyp_alignment t)) else None)
+      remember (tapad (if pad is Some _ then Some (abi_alignment (dtyp_alignment t)) else None)
                   offset) as o1 eqn:Ho1.
       (* the field itself, laid out from 0 *)
       cbn_ser Heq.
@@ -2281,7 +2281,7 @@ Section MemoryByteFacts.
       | (dt::dts) =>
           let padding :=
             if pad is Some _
-            then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
+            then pad_amount (abi_alignment (dtyp_alignment dt)) offset
             else 0%N
           in
           let dbs' := drop padding dbs in
@@ -2306,7 +2306,7 @@ Section MemoryByteFacts.
             (canonicalize_agg (DTYPE_Struct packed dts))
               <$> (read_struct_loop memory_bytes_to_dvalue np
                      (if packed then None
-                      else Some (max_preferred_dtyp_alignment dts))
+                      else Some (struct_alignment dts))
                      0%N dts dbs)
         end.
   Proof. reflexivity. Qed.
@@ -2498,7 +2498,7 @@ Section MemoryByteFacts.
   Lemma read_struct_loop_cons : forall rd np pad offset dt dts dbs,
       read_struct_loop rd np pad offset (dt::dts) dbs
       = (let padding := if pad is Some _
-                        then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
+                        then pad_amount (abi_alignment (dtyp_alignment dt)) offset
                         else 0%N in
          let dbs' := drop padding dbs in
          let start := (offset + padding)%N in
@@ -2559,7 +2559,7 @@ Section MemoryByteFacts.
       destruct HSer as [HSdt HSdts].
       rewrite struct_bytes_loop_cons, accumulate_padding_shape in Heq.
       cbv beta iota in Heq.
-      set (q := if pad is Some _ then Some (preferred_alignment (dtyp_alignment dt)) else None)
+      set (q := if pad is Some _ then Some (abi_alignment (dtyp_alignment dt)) else None)
         in Heq |- *.
       set (o1 := tapad q offset) in Heq |- *.
       set (p1 := List.repeat poison_memory_byte (N.to_nat (o1 - offset)))
@@ -2568,8 +2568,8 @@ Section MemoryByteFacts.
         as [ | | | [coff cbs] ] eqn:EF;
         cbn -[acc_dvalue_to_memory_bytes_h accumulate_padding
               accumulate_padding_bytes struct_bytes_loop store_size_dtyp
-              alloc_size_dtyp pad_to_align dtyp_alignment preferred_alignment
-              max_preferred_dtyp_alignment] in Heq;
+              alloc_size_dtyp pad_to_align dtyp_alignment abi_alignment
+              struct_alignment] in Heq;
         try discriminate.
       destruct (Hrt dt Hfdt HSdt None (p1 ++ acc) coff cbs EF)
         as (wf & Ecbs & Lwf & Hrdf & Hlivef).
@@ -2612,7 +2612,7 @@ Section MemoryByteFacts.
         rewrite <- !app_assoc in Hpre |- *.
         rewrite read_struct_loop_cons; cbv beta zeta.
         assert (Epad : (if pad is Some _
-                        then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
+                        then pad_amount (abi_alignment (dtyp_alignment dt)) offset
                         else 0%N) = (o1 - offset)%N).
         { subst o1 q; destruct pad; cbn [tapad]; unfold pad_to; lia. }
         rewrite Epad.
@@ -3948,7 +3948,7 @@ Section MemoryByteFacts.
       { cbn -[poison_of_dtyp] in H; inversion H.
         apply poison_of_dtyp_has_dtyp, serializable_NO_VOID, HS. }
       destruct (read_struct_loop memory_bytes_to_dvalue np
-                  (if pk then None else Some (max_preferred_dtyp_alignment dts)) 0%N dts mb)
+                  (if pk then None else Some (struct_alignment dts)) 0%N dts mb)
         as [| | | vs] eqn:Ev; cbn in H; try discriminate.
       inversion H; subst dv; clear H.
       unfold canonicalize_agg.
