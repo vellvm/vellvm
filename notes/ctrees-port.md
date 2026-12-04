@@ -1398,6 +1398,78 @@ What is still assumed, as named propositions in the statements:
   superseded up to `I2F_denotation.v`; `I2F_memory.v`, `I2F_memS.v`,
   `I2F_interp.v`, `I2F_toplevel.v` are the guide for the handlers.
 
+#### Infinite to finite, the handlers and the program (2026-12-03)
+
+The theorem: `F2I_model_gen` (`Theory/CTree/I2FTopLevel.v`). For every
+program, entry point and related argument generators, the model in the
+finite memory refines the model in the infinite one, with related final
+states and results:
+
+    F2I_top F2I_targs arg_gen arg_gen' ->
+    F2I_bot (res_rel2 F2I_FusedS F2I_dvalue)
+      (model_gen (Pa := PFin dl) ret_typ entry arg_gen prog)
+      (model_gen (Pa := PInf dl) ret_typ entry arg_gen' prog)
+
+`F2I_model_main` is the instance from `main` with the arguments of the
+command line. `Print Assumptions`: no hypothesis, the usual axioms.
+It is about the model (`interp_mcfg`, the choices kept), not about the
+executable semantics (`interp_mcfg_exec`).
+
+The pieces, in the order of the files:
+
+- `I2FMemS.v`: `I2F_memS RS RR`, the relation on computations of the
+  memory monad (source first), ported from `I2F_memS.v`. One new
+  constructor: a target that is stuck is related to anything
+  (`I2F_Mstuck_r`).
+- `I2FMemory.v`: the memory model, ported from `I2F_memory.v`.
+  `I2F_State` now also says that the allocation records are equal.
+  Ends with `I2F_handle_memoryM` and `I2F_handle_intrinsicM`: for
+  related events, related computations, at the answer relations of
+  `I2FRelations.v`.
+- `I2FInterp.v`:
+  - `F2I_memM_model`: related computations give related trees. At a
+    choice the target branches first (`wsim_br_l`) and the source takes
+    the same value (`wsim_br_r`). That value is allowed in the source
+    because the two memories have the same addresses (`I2F_key_ok`),
+    every address is one of the infinite model (`addr_ok_inf`,
+    `I2F_place_ok`), and the provenances are equal.
+  - `I2F_FusedS` (`F2I_FusedS`, target first): related memory states,
+    related frames (variables, pending exception, equal location),
+    related stacks and globals.
+  - one lemma per family: `F2I_fused_global`, `_local`, `_stack`,
+    `_memory`, `_intrinsic`, `_trigger`; together
+    `F2I_state_handlers_all`.
+  - tactics `norm_l` / `norm_r`: simplify the binds at the head of one
+    side (through `wsim_Seq_l` / `_r`, since `wsim` has no `Proper`
+    instance for `equ`). They name the library's lemmas as
+    `Equ.bind_bind` etc.: the bare names resolve to the monad laws.
+- `I2FIntrinsics.v`: the pass of the intrinsics, ported from the first
+  part of `I2F_interp.v`; `F2I_intrinsics_handlers_all`. `ans_top_total`:
+  every answer to the target is related to an answer to the source.
+- `I2FTopLevel.v`: the initial state, the global environment, the
+  arguments of `main`, the table of functions, the library functions,
+  `F2I_denote_vellvm`, and the theorem.
+
+Two things that were not a transcription:
+
+- Two `sum_rel` are in scope in these files: itree's inductive one and
+  the library's, which computes. `F2I_exc_dvalue` is the second; a
+  statement that means it must say `CTree.Utils.Utils.sum_rel`.
+- The loop of `puts` is a `CTree.iter` (`Guard` between iterations),
+  and `wsim_iterS` does not apply. New in the ctrees library
+  (`Eq/WSim.v`, local commit `4074a9d`): `wsim_iter_event`. The loops
+  of two bodies are related when, from related states, the bodies
+  either are related with no way to go on (`ib_end`: the result
+  relation is `sum_rel (fun _ _ => False) Rb`), or both ask related
+  events and are related afterwards (`ib_event`). So no iteration is
+  silent. The proof reuses `bind_clo` and `wsF_bind` of the bind rule;
+  `wsF_event` is the event rule as one step of the simulation.
+  In Vellvm, `F2I_i8_shape` puts `i8_str_index` in that form: its pure
+  prefix fails, or it reaches the `Load`.
+
+The old `Theory/I2F/*.v` files are now all superseded; they and
+`Utils/rutt_cutoff.v` can be removed.
+
 Within one model, still open: a relation on events and states for the
 second pass, so that local and memory events need not match one for
 one (dead stores, unused allocas).
