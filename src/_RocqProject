@@ -101,6 +101,7 @@ rocq/Theory/CTree/DenotationProgress.v
 ./rocq/Theory/CTree/I2FDenotation.v
 ./rocq/Theory/CTree/I2FValues.v
 ./rocq/Theory/CTree/I2FExp.v
+./rocq/Theory/CTree/I2FFreeze.v
 ./rocq/Theory/CTree/I2FAttributes.v
 ./rocq/Theory/CTree/I2FInstr.v
 ./rocq/Theory/Equational.v

@@ -1374,11 +1374,24 @@ What is still assumed, as named propositions in the statements:
   `trans_tr_inv`), so `translate` is monotone for `wsim` when the
   relation on the renamed events is the one on the events (in both
   directions for the answers).
-- One fact is still assumed, as a named proposition:
-  - `F2I_freeze`: `freeze` branches (`DrawB`). For a value the target
-    draws, the source must draw a related one that passes `draw_ok`;
-    this needs `draw_ok` on related values (canonical form, no
-    provenance) and a rule for a branch on both sides.
+- `I2FFreeze.v`: `F2I_freeze_all`, the fact that `I2FExp.v` takes as
+  the hypothesis `F2I_freeze`. `freeze` branches (`DrawB`):
+  - the branch on both sides (`F2I_draw_value`): for each value the
+    target draws (`wsim_br_l`), either it fails `draw_ok` and the
+    target is stuck, or the source draws a related value
+    (`F2I_dvalue_total`, `wsim_br_r`), which passes `draw_ok`;
+  - `draw_ok` on related values (`I2F_draw_ok`): canonical form is the
+    same on both sides (`I2F_dvalue_is_canonical`; related pointers
+    are equal together, `I2F_Addr_eq`), and a finite value without
+    provenance is related to an infinite one without
+    (`I2F_dvalue_no_provenance`);
+  - both sides test the default value of the type in the same way
+    (`default_dvalue_plain`: it is a value or an error in every
+    model);
+  - the two loops of `freeze` are named (`freeze_fields`,
+    `freeze_elts`), with unfolding equations that hold by conversion.
+- So `F2I_denote_function_all` has no hypothesis left: every
+  definition denotes related functions.
 - `Print Assumptions F2I_denote_function_all`: no admitted fact; the
   axioms are the usual ones of the development.
 - The old `Theory/I2F/*.v` files on interaction trees are now

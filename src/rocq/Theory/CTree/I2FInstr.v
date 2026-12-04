@@ -44,6 +44,7 @@ From Vellvm Require Import
   Theory.CTree.I2FValues
   Theory.CTree.I2FAttributes
   Theory.CTree.I2FExp
+  Theory.CTree.I2FFreeze
   Theory.CTree.I2FDenotation.
 
 Import ListNotations.
@@ -272,14 +273,14 @@ Section I2F.
   (** ** Expressions, with calls in the signature
 
       [withCall] embeds the events of expressions and preserves the
-      refinement ([F2I_withCall]).  One fact is assumed here:
-      [freeze]. *)
-  Hypothesis HFR : F2I_freeze dl.
+      refinement ([F2I_withCall]). *)
 
   Lemma F2I_denote_exp' τ e :
     F2I_cfg (dl := dl) (@F2I_dvalue dl)
       (denote_exp' (Pa := PF) τ e) (denote_exp' (Pa := PI) τ e).
-  Proof. unfold denote_exp'. apply F2I_withCall. now apply F2I_denote_exp. Qed.
+  Proof.
+    unfold denote_exp'. apply F2I_withCall, F2I_denote_exp, F2I_freeze_all.
+  Qed.
 
   (** ** Operand bundles *)
 
