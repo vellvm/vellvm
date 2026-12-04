@@ -1,0 +1,61 @@
+name: "Build Vellvm (Opam)"
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+# Cancel on new push to PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+        coq_version:
+          - "9.3"
+        ocaml_version:
+          - "4.14-flambda"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Compiling Vellvm
+        uses: rocq-prover/docker-opam-action@126d4ac196f8133729a1cb0d2aa1ee7106efec58 # v1.5.2
+        with:
+          opam_file: 'rocq-vellvm.opam'
+          coq_version: ${{ matrix.coq_version }}
+          ocaml_version: ${{ matrix.ocaml_version }}
+          before_install: |
+            startGroup "Set stack limits"
+              ulimit -s; ulimit -s unlimited; ulimit -s
+            endGroup
+            startGroup "Print opam config"
+              opam config list; opam repo list; opam list
+            endGroup
+            startGroup "Pin rocq-itree"
+              # Not officially released yet. See release.nix for the needed hacks.
+              # TODO: drop this on an official release.
+              git clone https://github.com/rogerburtonpatel/InteractionTrees /tmp/itree
+              git -C /tmp/itree checkout b248388e72f6b083dd3c1da543e8e675b17d2090
+              cp ci/rocq-itree.opam /tmp/itree/
+              opam pin add -n -y -k path rocq-itree /tmp/itree
+            endGroup

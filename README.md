@@ -1,10 +1,10 @@
 # Vellvm - verified LLVM IR
 
-[![Opam build for vellvm](https://github.com/vellvm/vellvm/actions/workflows/vellvm.yml/badge.svg)](https://github.com/vellvm/vellvm/actions/workflows/vellvm.yml)
-[![Nix build for vellvm](https://github.com/vellvm/vellvm/actions/workflows/test.yml/badge.svg)](https://github.com/vellvm/vellvm/actions/workflows/test.yml)
+[![Opam build for vellvm](https://github.com/vellvm/vellvm/actions/workflows/opam.yml/badge.svg)](https://github.com/vellvm/vellvm/actions/workflows/opam.yml)
+[![Nix build for vellvm](https://github.com/vellvm/vellvm/actions/workflows/nix.yml/badge.svg)](https://github.com/vellvm/vellvm/actions/workflows/nix.yml)
 
 Vellvm is an ongoing project aiming at the formal verification in the Rocq proof
-assistant of a compilation infrastructure inspired by the LLVM compiler.  
+assistant of a compilation infrastructure inspired by the LLVM compiler.
 
 Check out the [Vellvm home page](https://vellvm.github.io/vellvm/) for more information.
 
@@ -26,7 +26,7 @@ Check out the [Vellvm home page](https://vellvm.github.io/vellvm/) for more info
    - Note: you should be able to install all of the opam libraries by running `make opam` in the `src/` directory.
 3. Run `make vellvm` in the `src/` directory: it will produce the OCaml executable called `vellvm`
    - Note: running just `make` will _also_ build all of Vellvm's metatheory, which is necessary for proving things, but takes much longer
-  
+
 ## opam, Rocq, and opam dependencies
 
 `opam` is available via [homebrew](https://brew.sh/) on Mac, and most system's package managers on Linux, e.g. `sudo apt-get install opam`.
@@ -61,7 +61,7 @@ Then:
 Note: the dependency constraints in the opam file should be sufficient
 for installing `vellvm`, however if you are having compilation
 problems [checking the logs from CI may give you the appropriate
-versions](https://github.com/vellvm/vellvm/actions/workflows/vellvm.yml),
+versions](https://github.com/vellvm/vellvm/actions/workflows/opam.yml),
 as shown
 [here](https://github.com/vellvm/vellvm/issues/364#issuecomment-2113331499).
 
