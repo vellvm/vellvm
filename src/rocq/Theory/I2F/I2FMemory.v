@@ -1,43 +1,73 @@
-(** * I2F invariant for the memory model, restricted to the memM monad *)
+(** * Infinite to finite: the memory model
+
+    The operations of the memory model, as computations of the memory
+    monad ([memS]): related states, then each primitive and each
+    handler.  Ported from the proofs on interaction trees; the monad is
+    the same. *)
 
 From Equations Require Import Equations.
 
 From Stdlib Require Import
+  Lia
   ZArith
   Strings.String
   List
   Morphisms.
 Import ListNotations.
 
+From ExtLib Require Import Structures.Monads.
+
 From ITree Require Import Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
   Utils
   Syntax
-  Semantics
-  VellvmIntegers
+  Params
   Integers
-  Interfaces.IPtr
-  Interfaces.Params
-  Interfaces.Pointer
-  Implementations.Pointer
+  VellvmIntegers
+  EOU
+  Implementations.DataLayout
   Implementations.Provenance
+  Implementations.Pointer
   Implementations.IPtrInfinite
   Implementations.IPtrFinite
   Implementations.Memory
   Implementations.ParamsV
-  Interfaces.Memory.
+  Interfaces.Memory
+  Semantics.DynamicValues
+  Semantics.MemoryBytes
+  Semantics.LLVMEvents
+  Semantics.Operations
+  Semantics.IntrinsicsDefinitions
+  Handlers.Memory
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FMemS.
 
-From Vellvm Require Import
-  Handlers.Memory.
-
-From Vellvm Require Import
-  Theory.I2F.Refinement
-  Theory.I2F.I2F_exp
-  Theory.I2F.I2F_memS.
+Import MonadNotation.
 
 Existing Instance MemoryModelStateV.
 Existing Instance MemoryModelPrimitivesV.
+
+Section I2FMemory.
+  Variable dl : data_layout.
+
+  #[local] Abbreviation PInf := (I2FRelations.PInf dl).
+  #[local] Abbreviation PFin := (I2FRelations.PFin dl).
+  #[local] Abbreviation I2F_Iptr := (@I2FRelations.I2F_Iptr dl).
+  #[local] Abbreviation I2F_Addr := (@I2FRelations.I2F_Addr dl).
+  #[local] Abbreviation I2F_memory_bit := (@I2FRelations.I2F_memory_bit dl).
+  #[local] Abbreviation I2F_dvalue_bv := (@I2FRelations.I2F_dvalue_bv dl _).
+  #[local] Abbreviation I2F_dvalue_base := (@I2FRelations.I2F_dvalue_base dl).
+  #[local] Abbreviation I2F_dvalue := (@I2FRelations.I2F_dvalue dl).
+  #[local] Abbreviation I2F_memory_byte := (@I2FValues.I2F_memory_byte dl).
+
+  #[local] Abbreviation pbits := (ptr_index_bits dl).
+  #[local] Abbreviation IP64Bit := (IPBit pbits).
+
+  #[local] Arguments ptr_index_bits : simpl never.
+
+  #[local] Abbreviation eq := Logic.eq.
 
 (** * Relating [ptr]/[EOU] operations underlying the memory model
 
@@ -45,7 +75,7 @@ Existing Instance MemoryModelPrimitivesV.
     creation, sequences of intptrs, integer coercions) that the state-ful
     lemmas below build on. *)
 
-Lemma I2F_Addr_ptr_to_int : forall (p : @ptr (@PROV PInf) (@PTR PInf)) (p' : @ptr (@PROV PFin) (@PTR PFin)),
+Lemma I2F_Addr_to_int : forall (p : @ptr (@PROV PInf) (@PTR PInf)) (p' : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p p' -> @ptr_to_int _ _ (@P2I PInf) p = @ptr_to_int _ _ (@P2I PFin) p'.
 Proof.
   intros [z pr] [i pr'] [HI ->]; cbn; red in HI; auto.
@@ -184,7 +214,8 @@ Record I2F_Memory_stack (ms : @Memory_stack PInf) (ms' : @Memory_stack PFin) : P
 
 Record I2F_State (σ : @State PInf) (σ' : @State PFin) : Prop :=
   { i2f_st_ms   : I2F_Memory_stack (state_memory_stack σ) (state_memory_stack σ');
-    i2f_st_prov : state_provenance σ = state_provenance σ'
+    i2f_st_prov : state_provenance σ = state_provenance σ';
+    i2f_st_allocs : state_allocs σ = state_allocs σ'
   }.
 
 (** ** [IM_Refine]/map-operation corollaries *)
@@ -320,7 +351,7 @@ Lemma I2F_get_mem : I2F_memS I2F_State I2F_memory get_mem get_mem.
 Proof.
   unfold get_mem.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
   constructor; exact Hmem.
 Qed.
 
@@ -328,7 +359,7 @@ Lemma I2F_get_frame_stack : I2F_memS I2F_State I2F_Framestack get_frame_stack ge
 Proof.
   unfold get_frame_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
   constructor; exact Hfs.
 Qed.
 
@@ -336,7 +367,7 @@ Lemma I2F_get_framestack : I2F_memS I2F_State I2F_Framestack get_framestack get_
 Proof.
   unfold get_framestack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
   constructor; exact Hfs.
 Qed.
 
@@ -352,7 +383,7 @@ Lemma I2F_get_heap : I2F_memS I2F_State I2F_Heap get_heap get_heap.
 Proof.
   unfold get_heap.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
   constructor; exact Hheap.
 Qed.
 
@@ -362,7 +393,7 @@ Lemma I2F_app_mem_stack : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_mem_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [ms1 pv1] [ms2 pv2] [Hms Hprov]; cbn in *.
+  intros [ms1 pv1 al1] [ms2 pv2 al2] [Hms Hprov Hal]; cbn in *.
   apply I2F_memS_put; auto.
   constructor; cbn; auto.
 Qed.
@@ -373,11 +404,9 @@ Lemma I2F_app_mem : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_mem.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1] [[m2 s2 h2] pv2] [[Hmem Hfs Hheap] Hprov]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
   apply I2F_memS_put.
-  constructor; cbn.
-  - constructor; cbn; auto.
-  - auto.
+  constructor; cbn; auto. constructor; cbn; auto.
 Qed.
 
 Lemma I2F_app_heap : forall f1 f2,
@@ -386,11 +415,9 @@ Lemma I2F_app_heap : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_heap.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1] [[m2 s2 h2] pv2] [[Hmem Hfs Hheap] Hprov]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
   apply I2F_memS_put.
-  constructor; cbn.
-  - constructor; cbn; auto.
-  - auto.
+  constructor; cbn; auto. constructor; cbn; auto.
 Qed.
 
 Lemma I2F_app_frame_stack : forall f1 f2,
@@ -399,11 +426,29 @@ Lemma I2F_app_frame_stack : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_frame_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1] [[m2 s2 h2] pv2] [[Hmem Hfs Hheap] Hprov]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
   apply I2F_memS_put.
-  constructor; cbn.
-  - constructor; cbn; auto.
-  - auto.
+  constructor; cbn; auto. constructor; cbn; auto.
+Qed.
+
+Lemma I2F_get_allocs : I2F_memS I2F_State eq get_allocs get_allocs.
+Proof.
+  unfold get_allocs.
+  eapply I2F_memS_bind; [apply I2F_memS_get |].
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  constructor; exact Hal.
+Qed.
+
+Lemma I2F_app_allocs : forall f1 f2,
+    (forall al, f1 al = f2 al) ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@app_allocs PInf f1) (@app_allocs PFin f2).
+Proof.
+  intros f1 f2 Hf; unfold app_allocs.
+  eapply I2F_memS_bind; [apply I2F_memS_get |].
+  intros [ms1 pv1 al1] [ms2 pv2 al2] [Hms Hprov Hal]; cbn in *.
+  apply I2F_memS_put; auto.
+  constructor; cbn; auto. subst. apply Hf.
 Qed.
 
 Lemma I2F_upd_mem : forall m1 m2,
@@ -443,34 +488,61 @@ Qed.
 
 (** ** Primitives *)
 
-Lemma I2F_read_byte_raw : forall msg addr,
-    I2F_memS I2F_State I2F_byte
-      (read_byte_raw msg addr)
-      (read_byte_raw msg addr).
-Proof.
-  intros msg addr; unfold read_byte_raw, read_byte_raw_mem.
-  eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1] [[m2 s2 h2] pv2] [[Hmem Hfs Hheap] Hprov]; cbn in *.
+#[local] Arguments access_ub : simpl never.
+#[local] Arguments read_byte_raw : simpl never.
+#[local] Arguments set_byte_raw : simpl never.
+#[local] Arguments get_allocs : simpl never.
+#[local] Arguments app_allocs : simpl never.
+#[local] Arguments get_consecutive_ptrs : simpl never.
+
+Ltac mbind := eapply I2F_memS_bind.
+
+(* two lookups in related maps *)
+Ltac opt2 HL :=
   lazymatch goal with
-  | |- I2F_memS I2F_State I2F_byte
-        match ?e1 with Some _ => _ | None => _ end
-        match ?e2 with Some _ => _ | None => _ end =>
-      destruct e1 as [b1|] eqn:E1; destruct e2 as [b2|] eqn:E2
+  | |- I2F_memS _ _ match ?e1 with Some _ => _ | None => _ end
+                    match ?e2 with Some _ => _ | None => _ end =>
+      let HL' := fresh "HL" in
+      assert (HL' : option_rel _ e1 e2) by exact HL;
+      clear HL; revert HL'; destruct e1, e2; intros HL'; inversion HL'; subst; clear HL'
   end.
-  - constructor; eapply Hmem; eauto.
-  - exfalso.
-    destruct Hmem as [DOM VAL].
-    apply lookup_member in E1; apply DOM in E1; apply member_lookup in E1 as [v Hv].
-    assert (Hcontra : Some v = None)
-      by (transitivity (lookup addr m2); [symmetry; exact Hv | exact E2]).
-    discriminate.
-  - exfalso.
-    destruct Hmem as [DOM VAL].
-    apply lookup_member in E2; apply DOM in E2; apply member_lookup in E2 as [v Hv].
-    assert (Hcontra : Some v = None)
-      by (transitivity (lookup addr m1); [symmetry; exact Hv | exact E1]).
-    discriminate.
-  - constructor.
+
+Ltac if2 :=
+  lazymatch goal with
+  | |- I2F_memS _ _ (if ?c then _ else _) (if ?c then _ else _) => destruct c
+  end.
+
+Lemma I2F_alloc_of_ptr (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) al :
+  I2F_Addr p1 p2 -> @alloc_of_ptr PInf p1 al = @alloc_of_ptr PFin p2 al.
+Proof. destruct p1 as [z1 pr1], p2 as [z2 pr2]. intros [HI ->]. reflexivity. Qed.
+
+Lemma I2F_is_ghost (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) al :
+  I2F_Addr p1 p2 -> @is_ghost PInf p1 al = @is_ghost PFin p2 al.
+Proof. intros H. unfold is_ghost. now rewrite (I2F_alloc_of_ptr _ _ al H). Qed.
+
+(* a failed access: no behaviour through a ghost, on both sides *)
+Lemma I2F_access_ub {X1 X2} (RR : X1 -> X2 -> Prop)
+  (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) msg1 msg2 :
+  I2F_Addr p1 p2 ->
+  I2F_memS I2F_State RR (@access_ub PInf X1 p1 msg1) (@access_ub PFin X2 p2 msg2).
+Proof.
+  intros Hp; unfold access_ub.
+  mbind; [apply I2F_get_allocs |].
+  intros al1 al2 ->. rewrite (I2F_is_ghost _ _ al2 Hp).
+  destruct (is_ghost p2 al2); constructor.
+Qed.
+
+Lemma I2F_read_byte_raw (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) msg1 msg2 :
+  I2F_Addr p1 p2 ->
+  I2F_memS I2F_State I2F_byte (read_byte_raw p1 msg1) (read_byte_raw p2 msg2).
+Proof.
+  revert p1 p2. intros [z1 pr1] [z2 pr2] Hp; unfold read_byte_raw, read_byte_raw_mem.
+  assert (Hp' := Hp). destruct Hp' as [HI ->]; red in HI; subst.
+  mbind; [apply I2F_memS_get |].
+  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  cbn in Hmem.
+  pose proof (IM_Refine_lookup _ _ _ Hmem (unsigned z2)) as HL.
+  opt2 HL; [constructor; auto | apply I2F_access_ub; auto].
 Qed.
 
 Lemma I2F_set_byte_raw : forall addr b1 b2,
@@ -478,7 +550,7 @@ Lemma I2F_set_byte_raw : forall addr b1 b2,
     I2F_memS I2F_State (fun (_ _ : unit) => True) (set_byte_raw addr b1) (set_byte_raw addr b2).
 Proof.
   intros addr b1 b2 Hb; unfold set_byte_raw.
-  eapply I2F_memS_bind; [apply I2F_get_mem |].
+  mbind; [apply I2F_get_mem |].
   intros m1 m2 Hm.
   apply I2F_upd_mem.
   unfold set_byte_raw_mem.
@@ -490,15 +562,11 @@ Lemma I2F_Read_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@P
     I2F_memS I2F_State I2F_memory_byte (Read_byte p1) (Read_byte p2).
 Proof.
   intros [z1 pr1] [z2 pr2] Hp; unfold Read_byte.
-  destruct Hp as [HI ->]; red in HI; subst.
-  eapply I2F_memS_bind; [apply I2F_read_byte_raw |].
+  assert (Hp' := Hp). destruct Hp' as [HI ->]; red in HI; subst.
+  mbind; [apply I2F_read_byte_raw; exact Hp |].
   intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
   rewrite Haid.
-  lazymatch goal with
-  | |- I2F_memS _ _ (if ?c then _ else _) (if ?c then _ else _) => destruct c
-  end.
-  - constructor; auto.
-  - constructor.
+  if2; [constructor; auto | apply I2F_access_ub; auto].
 Qed.
 
 Lemma I2F_Write_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
@@ -507,29 +575,18 @@ Lemma I2F_Write_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@
     I2F_memS I2F_State (fun (_ _ : unit) => True) (Write_byte p1 b1) (Write_byte p2 b2).
 Proof.
   intros [z1 pr1] [z2 pr2] Hp b1 b2 Hb; unfold Write_byte.
-  destruct Hp as [HI ->]; red in HI; subst.
-  eapply I2F_memS_bind; [apply I2F_read_byte_raw |].
+  assert (Hp' := Hp). destruct Hp' as [HI ->]; red in HI; subst.
+  mbind; [apply I2F_read_byte_raw; exact Hp |].
   intros [b1' aid1] [b2' aid2] [Hb' Haid]; cbn.
   rewrite Haid.
-  lazymatch goal with
-  | |- I2F_memS _ _ (if ?c then _ else _) (if ?c then _ else _) => destruct c
-  end.
+  if2; [| apply I2F_access_ub; auto].
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  change (@lookup_alloc PInf aid2 al2) with (@lookup_alloc PFin aid2 al2).
+  destruct (@lookup_alloc PFin aid2 al2) as [r |].
+  - destruct (negb (ar_writable r)); [constructor |].
+    destruct (negb (ar_alive r)); [constructor |].
+    apply I2F_set_byte_raw; split; auto.
   - apply I2F_set_byte_raw; split; auto.
-  - constructor.
-Qed.
-
-Lemma I2F_get_free_block : forall size align pr,
-    I2F_memS I2F_State (prod_rel I2F_Addr (Forall2 I2F_Addr))
-      (@get_free_block PInf size align pr) (@get_free_block PFin size align pr).
-Proof.
-  intros size align pr; unfold get_free_block.
-  eapply I2F_memS_bind; [apply I2F_memS_next_key |].
-  intros addr1 addr2 ->.
-  eapply I2F_memS_bind; [apply I2F_memS_lift, I2F_int_to_ptr |].
-  intros ptr1 ptr2 Hptr.
-  eapply I2F_memS_bind; [apply I2F_memS_lift, I2F_get_consecutive_ptrs; auto |].
-  intros ptrs1 ptrs2 Hptrs.
-  constructor; constructor; auto.
 Qed.
 
 Lemma I2F_memory_bytes_to_bytes : forall aid
@@ -553,7 +610,7 @@ Proof.
   intros aid p1 p2 Hp ptrs1 ptrs2 bytes1 bytes2 Hbytes; unfold add_block.
   destruct p1 as [z1 pr1]; destruct p2 as [z2 pr2].
   destruct Hp as [HI ->]; red in HI; subst.
-  eapply I2F_memS_bind; [apply I2F_get_mem |].
+  mbind; [apply I2F_get_mem |].
   intros m1 m2 Hm.
   apply I2F_upd_mem.
   apply IM_Refine_add_all_index_acc; auto.
@@ -592,7 +649,7 @@ Lemma I2F_add_block_to_stack : forall aid (p1 : @ptr (@PROV PInf) (@PTR PInf)) (
       (@add_block_to_stack PInf aid p1 ptrs1 bytes1) (@add_block_to_stack PFin aid p2 ptrs2 bytes2).
 Proof.
   intros aid p1 p2 Hp ptrs1 ptrs2 Hptrs bytes1 bytes2 Hbytes; unfold add_block_to_stack.
-  eapply I2F_memS_bind; [apply I2F_add_block; auto |].
+  mbind; [apply I2F_add_block; auto |].
   intros _ _ _; apply I2F_add_ptrs_to_frame; auto.
 Qed.
 
@@ -606,9 +663,21 @@ Lemma I2F_add_block_to_heap : forall aid (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p
       (@add_block_to_heap PInf aid p1 ptrs1 bytes1) (@add_block_to_heap PFin aid p2 ptrs2 bytes2).
 Proof.
   intros aid p1 p2 Hp ptrs1 ptrs2 Hptrs bytes1 bytes2 Hbytes; unfold add_block_to_heap.
-  eapply I2F_memS_bind; [apply I2F_add_block; auto |].
+  mbind; [apply I2F_add_block; auto |].
   intros _ _ _; apply I2F_add_ptrs_to_heap; auto.
 Qed.
+
+(* the record of a new object: the same on both sides *)
+Lemma set_alloc_eq aid b1 b2 sz k w a g al :
+  b1 = b2 ->
+  @set_alloc PInf aid (mkAllocRecord b1 sz k w a g) al
+  = @set_alloc PFin aid (mkAllocRecord b2 sz k w a g) al.
+Proof. intros ->. reflexivity. Qed.
+
+Ltac rec_eq H := intros ?; apply set_alloc_eq; exact (I2F_Addr_to_int _ _ H).
+
+Lemma I2F_Addr_null : I2F_Addr (@null _ (@PTR PInf)) (@null _ (@PTR PFin)).
+Proof. split; reflexivity. Qed.
 
 Lemma I2F_Allocate_bytes_with_pr : forall
     (init_bytes1 : list (@memory_byte PInf)) (init_bytes2 : list (@memory_byte PFin)),
@@ -620,10 +689,29 @@ Lemma I2F_Allocate_bytes_with_pr : forall
 Proof.
   intros init_bytes1 init_bytes2 Hbytes align pr; unfold Allocate_bytes_with_pr.
   rewrite (Forall2_length_N Hbytes).
-  eapply I2F_memS_bind; [apply I2F_get_free_block |].
-  intros [ptr1 ptrs1] [ptr2 ptrs2] [Hptr Hptrs]; cbn in Hptr, Hptrs.
-  eapply I2F_memS_bind; [apply I2F_add_block_to_stack; auto |].
-  intros _ _ _; constructor; auto.
+  mbind; [apply I2F_get_frame_stack |].
+  intros fs1 fs2 Hfs.
+  eapply I2F_memS_bind with (RX := eq).
+  { destruct Hfs.
+    - mbind; [apply I2F_memS_next_key |]. intros a1 a2 ->. constructor; reflexivity.
+    - destruct (_ =? 0)%N.
+      + mbind; [apply I2F_memS_next_key |]. intros a1 a2 ->. constructor; reflexivity.
+      + mbind; [apply I2F_memS_place |]. intros a1 a2 ->. constructor; reflexivity. }
+  intros [k1 pl1] [k2 pl2] EQ. inversion EQ; subst. clear EQ.
+  destruct pl2 as [addr | addr |].
+  - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
+    intros ptr1 ptr2 Hptr.
+    mbind; [apply I2F_memS_lift, I2F_get_consecutive_ptrs; exact Hptr |].
+    intros ptrs1 ptrs2 Hptrs.
+    mbind; [apply I2F_add_block_to_stack; auto |].
+    intros _ _ _.
+    mbind; [apply I2F_app_allocs; rec_eq Hptr |].
+    intros _ _ _. constructor; exact Hptr.
+  - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
+    intros ptr1 ptr2 Hptr.
+    mbind; [apply I2F_app_allocs; rec_eq Hptr |].
+    intros _ _ _. constructor; exact Hptr.
+  - constructor.
 Qed.
 
 Lemma I2F_Malloc_bytes_with_pr : forall
@@ -636,10 +724,22 @@ Lemma I2F_Malloc_bytes_with_pr : forall
 Proof.
   intros init_bytes1 init_bytes2 Hbytes align pr; unfold Malloc_bytes_with_pr.
   rewrite (Forall2_length_N Hbytes).
-  eapply I2F_memS_bind; [apply I2F_get_free_block |].
-  intros [ptr1 ptrs1] [ptr2 ptrs2] [Hptr Hptrs]; cbn in Hptr, Hptrs.
-  eapply I2F_memS_bind; [apply I2F_add_block_to_heap; auto |].
-  intros _ _ _; constructor; auto.
+  mbind; [apply I2F_memS_place |].
+  intros pl1 pl2 ->.
+  destruct pl2 as [addr | addr |].
+  - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
+    intros ptr1 ptr2 Hptr.
+    mbind; [apply I2F_memS_lift, I2F_get_consecutive_ptrs; exact Hptr |].
+    intros ptrs1 ptrs2 Hptrs.
+    mbind; [apply I2F_add_block_to_heap; auto |].
+    intros _ _ _.
+    mbind; [apply I2F_app_allocs; rec_eq Hptr |].
+    intros _ _ _. constructor; exact Hptr.
+  - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
+    intros ptr1 ptr2 Hptr.
+    mbind; [apply I2F_app_allocs; rec_eq Hptr |].
+    intros _ _ _. constructor; exact Hptr.
+  - constructor. apply I2F_Addr_null.
 Qed.
 
 Lemma I2F_push_frame_stack :
@@ -656,48 +756,118 @@ Proof.
   constructor.
 Qed.
 
+(* the records dropped with the bytes of related pointers *)
+Lemma I2F_drop_allocs_of (ps1 : list (@ptr (@PROV PInf) (@PTR PInf))) (ps2 : list (@ptr (@PROV PFin) (@PTR PFin))) m1 m2 :
+  Forall2 I2F_Addr ps1 ps2 -> I2F_memory m1 m2 ->
+  forall al, @drop_allocs_of PInf ps1 m1 al = @drop_allocs_of PFin ps2 m2 al.
+Proof.
+  intros HF Hm. unfold drop_allocs_of.
+  induction HF as [| x y xs ys Hxy _ IH]; intros al; cbn [fold_left]; [reflexivity |].
+  pose proof (IM_Refine_lookup _ _ _ Hm (ptr_to_int y)) as HL.
+  rewrite <- (I2F_Addr_to_int _ _ Hxy) in HL at 1.
+  unfold read_byte_raw_mem. unfold lookup in HL. revert HL.
+  match goal with |- option_rel _ ?a ?b -> _ =>
+    destruct a as [[? ?] |], b as [[? ?] |] end;
+    intros HL; inversion HL; subst; [| apply IH].
+  match goal with H : I2F_byte _ _ |- _ => destruct H as [_ ->] end. apply IH.
+Qed.
+
 Lemma I2F_Mempop : I2F_memS I2F_State (fun (_ _ : unit) => True) Mempop Mempop.
 Proof.
   unfold Mempop.
-  eapply I2F_memS_bind; [apply I2F_get_frame |].
+  mbind; [apply I2F_get_frame |].
   intros f1 f2 Hf.
-  eapply I2F_memS_bind; [apply I2F_app_frame_stack_eob |].
+  mbind; [apply I2F_app_frame_stack_eob |].
+  intros _ _ _.
+  mbind; [apply I2F_get_mem |].
+  intros m1 m2 Hm.
+  mbind; [apply I2F_app_allocs; intros al; apply I2F_drop_allocs_of; auto |].
   intros _ _ _.
   apply I2F_app_mem.
-  intros m1 m2 Hm; apply I2F_free_frame_memory; auto.
+  intros m1' m2' Hm'; apply I2F_free_frame_memory; auto.
+Qed.
+
+Lemma I2F_free_block : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True) (free_block p1) (free_block p2).
+Proof.
+  intros [z1 pr1] [z2 pr2] Hp; unfold free_block.
+  destruct Hp as [HI ->]; red in HI; subst.
+  mbind; [apply I2F_get_heap |].
+  intros h1 h2 Hh.
+  pose proof (IM_Refine_lookup _ _ _ Hh (unsigned z2)) as HL.
+  opt2 HL; [| constructor].
+  mbind; [apply I2F_get_mem |].
+  intros m1 m2 Hm.
+  mbind; [apply I2F_app_allocs; intros al; apply I2F_drop_allocs_of; auto |].
+  intros _ _ _.
+  mbind; [apply I2F_app_mem; intros m1' m2' Hm'; apply I2F_free_block_memory; auto |].
+  intros _ _ _; apply I2F_upd_heap.
+  apply IM_Refine_remove; exact Hh.
 Qed.
 
 Lemma I2F_Free : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p1 p2 ->
     I2F_memS I2F_State (fun (_ _ : unit) => True) (Free p1) (Free p2).
 Proof.
-  intros [z1 pr1] [z2 pr2] Hp; unfold Free.
-  destruct Hp as [HI ->]; red in HI; subst.
-  eapply I2F_memS_bind; [apply I2F_get_heap |].
-  intros h1 h2 Hh.
-  destruct Hh as [DOM VAL].
+  intros p1 p2 Hp; unfold Free.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
+  destruct (alloc_of_ptr p2 al2) as [[aid r] |]; [| apply I2F_free_block; auto].
+  destruct (_ || _)%bool; [| apply I2F_free_block; auto].
+  destruct (ar_kind r); try constructor.
+  pose proof (I2F_Addr_to_int _ _ Hp) as E.
   lazymatch goal with
-  | |- I2F_memS _ _
-        match ?e1 with Some _ => _ | None => _ end
-        match ?e2 with Some _ => _ | None => _ end =>
-      destruct e1 as [b1|] eqn:E1; destruct e2 as [b2|] eqn:E2
-  end.
-  - assert (HB : Forall2 I2F_Addr b1 b2) by (eapply VAL; eauto).
-    eapply I2F_memS_bind.
-    { apply I2F_app_mem; intros m1 m2 Hm; apply I2F_free_block_memory; auto. }
-    intros _ _ _; apply I2F_upd_heap.
-    apply IM_Refine_remove; exact (conj DOM VAL).
-  - exfalso.
-    apply lookup_member in E1; apply DOM in E1; apply member_lookup in E1 as [v Hv].
-    assert (Hcontra : Some v = None)
-      by (transitivity (lookup (unsigned z2) h2); [symmetry; exact Hv | exact E2]).
-    discriminate.
-  - exfalso.
-    apply lookup_member in E2; apply DOM in E2; apply member_lookup in E2 as [v Hv].
-    assert (Hcontra : Some v = None)
-      by (transitivity (lookup (unsigned z2) h1); [symmetry; exact Hv | exact E1]).
-    discriminate.
-  - constructor.
+  | |- I2F_memS _ _ (if ?c1 then _ else _) (if ?c2 then _ else _) =>
+      replace c1 with c2 by (f_equal; symmetry; exact E); destruct c2
+  end; [apply I2F_app_allocs; reflexivity | constructor].
+Qed.
+
+Lemma I2F_Object_bounds : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State eq (Object_bounds p1) (Object_bounds p2).
+Proof.
+  intros p1 p2 Hp; unfold Object_bounds.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_alloc_of_ptr _ _ al2 Hp). constructor; reflexivity.
+Qed.
+
+Lemma I2F_Seal_object : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True) (Seal_object p1) (Seal_object p2).
+Proof.
+  intros p1 p2 Hp; unfold Seal_object.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
+  destruct (alloc_of_ptr p2 al2) as [[aid r] |];
+    [apply I2F_app_allocs; reflexivity | constructor; auto].
+Qed.
+
+Lemma I2F_Set_lifetime : forall alive (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True) (Set_lifetime alive p1) (Set_lifetime alive p2).
+Proof.
+  intros alive p1 p2 Hp; unfold Set_lifetime.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
+  destruct (alloc_of_ptr p2 al2) as [[aid r] |]; [| constructor; auto].
+  destruct (ar_kind r); try (constructor; auto; fail).
+  mbind; [apply I2F_app_allocs; reflexivity |].
+  intros _ _ _.
+  destruct (ar_ghost r); [constructor; auto |].
+  apply I2F_app_mem. intros m1 m2 Hm.
+  apply IM_Refine_add_all_index_acc; auto.
+  apply I2F_memory_bytes_to_bytes, I2F_generate_num_poison_bytes.
+Qed.
+
+Lemma I2F_Not_ghost : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True) (Not_ghost p1) (Not_ghost p2).
+Proof.
+  intros p1 p2 Hp; unfold Not_ghost.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_is_ghost _ _ al2 Hp).
+  destruct (is_ghost p2 al2); constructor; auto.
 Qed.
 
 (** ** Derived operations *)
@@ -790,6 +960,15 @@ Proof.
   destruct t_from, t_to; constructor; auto.
 Qed.
 
+Lemma I2F_ghost_check conv (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) :
+  I2F_Addr p1 p2 ->
+  I2F_memS I2F_State (fun (_ _ : unit) => True)
+    (@ghost_check PInf _ conv p1) (@ghost_check PFin _ conv p2).
+Proof.
+  intros Hp. destruct conv; cbn; try (constructor; auto; fail).
+  now apply I2F_Not_ghost.
+Qed.
+
 Lemma I2F_convert_impure_base : forall conv t_from t_to v1 v2,
     I2F_dvalue_base v1 v2 ->
     I2F_memS I2F_State I2F_dvalue_base
@@ -812,8 +991,10 @@ Proof.
         | constructor | constructor ].
     destruct HI as [HI ->]; red in HI; subst.
     destruct t_to;
-      [ apply I2F_memS_lift; apply I2F_coerce_integer_to_int
-      | apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      [ mbind; [apply I2F_ghost_check; split; reflexivity |];
+        intros _ _ _; apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      | mbind; [apply I2F_ghost_check; split; reflexivity |];
+        intros _ _ _; apply I2F_memS_lift; apply I2F_coerce_integer_to_int
       | constructor .. ].
   - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
       [ | constructor | constructor | constructor | constructor
@@ -822,8 +1003,10 @@ Proof.
         | constructor | constructor ].
     destruct HI as [HI ->]; red in HI; subst.
     destruct t_to;
-      [ apply I2F_memS_lift; apply I2F_coerce_integer_to_int
-      | apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      [ mbind; [apply I2F_ghost_check; split; reflexivity |];
+        intros _ _ _; apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      | mbind; [apply I2F_ghost_check; split; reflexivity |];
+        intros _ _ _; apply I2F_memS_lift; apply I2F_coerce_integer_to_int
       | constructor .. ].
   - constructor.
 Qed.
@@ -850,7 +1033,8 @@ Proof.
       intros x1 x2 Hx; apply I2F_convert_impure_base; auto. }
     intros val1 val2 Hval.
     apply I2F_Mret, I2F_canonicalize_agg.
-    induction Hval; cbn; constructor; auto. }
+    clear - Hval. induction Hval as [| x y l l' Hxy _ IH]; cbn; constructor;
+      [constructor; exact Hxy | exact IH]. }
   (* a scalar type: only a base value converts *)
   all: destruct Hv as [b1 b2 Hb | p s1 s2 Hs | v s1 s2 Hs]; try apply I2F_Merr.
   all: destruct (get_base_conversion_type _ t_to) as [[tf' tt']|]; cbn; [| apply I2F_Merr].
@@ -860,50 +1044,78 @@ Qed.
 
 (** ** [handle_memoryM] *)
 
+Lemma I2F_gep_in_bounds t (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin))
+  vs1 vs2 base size :
+  I2F_Addr p1 p2 -> Forall2 I2F_dvalue vs1 vs2 ->
+  @gep_in_bounds PInf t p1 vs1 base size = @gep_in_bounds PFin t p2 vs2 base size.
+Proof.
+  destruct p1 as [z pr], p2 as [i pr']. intros [HI ->] Hv; red in HI; subst.
+  unfold gep_in_bounds. erewrite I2F_gep_steps by exact Hv.
+  destruct (gep_steps t vs2) as [| | | []]; reflexivity.
+Qed.
+
+Lemma F2I_Forall2_flip (xs : list (@dvalue PFin)) (ys : list (@dvalue PInf)) :
+  Forall2 (@F2I_dvalue dl) xs ys -> Forall2 I2F_dvalue ys xs.
+Proof. induction 1; constructor; auto. Qed.
+
+(* the events of the memory: the target first, as in [I2FRelations] *)
 Theorem I2F_handle_memoryM :
   forall T1 T2 (e1 : @MemoryE PInf T1) (e2 : @MemoryE PFin T2),
-    I2FE_Memory e1 e2 ->
-    I2F_memS I2F_State (fun a b => I2FA_Memory e1 a e2 b)
+    @ask_Memory dl _ _ e2 e1 ->
+    I2F_memS I2F_State (fun a b => @ans_Memory dl _ _ e2 e1 b a)
       (@handle_memoryM PInf _ T1 e1) (@handle_memoryM PFin _ T2 e2).
 Proof.
   intros T1 T2 e1 e2 H.
-  destruct e1 as [ | | t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1];
-    destruct e2 as [ | | t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2];
-    simp I2FE_Memory in H; cbn in H; try contradiction; unfold handle_memoryM.
+  destruct e1 as [ | | t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1 | t1 a1 vs1 r1 | a1];
+    destruct e2 as [ | | t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2 | t2 a2 vs2 r2 | a2];
+    cbn in H; try contradiction; unfold handle_memoryM.
   - (* MemPush *)
-    eapply I2F_memS_mono; [ | apply I2F_Mempush].
-    intros; simp I2FA_Memory; auto.
+    eapply I2F_memS_mono; [ | apply I2F_Mempush]. intros; exact I.
   - (* MemPop *)
-    eapply I2F_memS_mono; [ | apply I2F_Mempop].
-    intros; simp I2FA_Memory; auto.
+    eapply I2F_memS_mono; [ | apply I2F_Mempop]. intros; exact I.
   - (* Alloca *)
     destruct H as [Ht [Hn Halign]]; subst.
-    destruct align2 as [align|]; cbn.
-    all: eapply I2F_memS_bind; [apply I2F_allocate_dtyp |];
+    destruct align1 as [align|]; cbn.
+    all: mbind; [apply I2F_allocate_dtyp |];
       intros ptr1 ptr2 Hptr;
-      apply I2F_Mret;
-      simp I2FA_Memory;
-      repeat constructor; auto.
+      apply I2F_Mret; repeat constructor; auto.
   - (* Load *)
-    destruct H as [Ht Ha]; subst.
+    destruct H as [Ht Ha]; subst. unfold F2I_dvalue in Ha.
     destruct Ha as [b1 b2 Hb | p1 s1 s2 Hs | v1 s1 s2 Hs].
     + destruct Hb as [p1 p2 Hp | | | | | | | ]; [ | apply I2F_Mub_l ..].
       eapply I2F_memS_mono; [ | apply I2F_read_dvalue; auto].
-      intros; simp I2FA_Memory; auto.
+      intros x y HH; exact HH.
     + apply I2F_Mub_l.
     + apply I2F_Mub_l.
   - (* Store *)
-    destruct H as [Ht [Ha Hv]]; subst.
+    destruct H as [Ht [Ha Hv]]; subst. unfold F2I_dvalue in Ha, Hv.
     destruct Ha as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs].
     + destruct Hb as [p1 p2 Hp | | | | | | | ]; [ | apply I2F_Mub_l ..].
       eapply I2F_memS_mono; [ | apply I2F_write_dvalue; auto].
-      intros; simp I2FA_Memory; auto.
+      intros; exact I.
     + apply I2F_Mub_l.
     + apply I2F_Mub_l.
   - (* Conv *)
     destruct H as [Hcv [Htf [Hv Htt]]]; subst.
-    eapply I2F_memS_mono; [ | apply I2F_convert_impure; auto].
-    intros; simp I2FA_Memory; auto.
+    eapply I2F_memS_mono; [ | apply I2F_convert_impure; exact Hv].
+    intros x y HH; exact HH.
+  - (* InBounds *)
+    destruct H as [Ht [Ha [Hvs Hr]]]; subst. unfold F2I_dvalue in Ha.
+    apply F2I_Forall2_flip in Hvs.
+    destruct Ha as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs];
+      try (apply I2F_Mret; exact Hr).
+    destruct Hb as [p1 p2 Hp | | | | | | | ]; try (apply I2F_Mret; exact Hr).
+    mbind; [apply (I2F_Object_bounds _ _ Hp) |].
+    intros ob1 ob2 ->.
+    destruct ob2 as [[base size] |]; [| apply I2F_Mret; exact Hr].
+    rewrite (I2F_gep_in_bounds _ _ _ base size Hp Hvs).
+    if2; apply I2F_Mret;
+      [exact Hr | repeat constructor].
+  - (* Seal *)
+    unfold F2I_dvalue in H.
+    destruct H as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs]; try apply I2F_Merr.
+    destruct Hb as [p1 p2 Hp | | | | | | | ]; try apply I2F_Merr.
+    eapply I2F_memS_mono; [ | apply (I2F_Seal_object _ _ Hp)]. intros; exact I.
 Qed.
 
 (** ** [handle_intrinsicM] (memcpy/memset/malloc/free) *)
@@ -918,8 +1130,8 @@ Proof.
   intros src1 dst1 src2 dst2 Hsrc Hdst size volatile.
   unfold memcpy.
   rewrite <- (I2F_no_overlap dst1 src1 size dst2 src2 size Hdst Hsrc).
-  rewrite <- (I2F_Addr_ptr_to_int _ _ Hsrc).
-  rewrite <- (I2F_Addr_ptr_to_int _ _ Hdst).
+  rewrite <- (I2F_Addr_to_int _ _ Hsrc).
+  rewrite <- (I2F_Addr_to_int _ _ Hdst).
   destruct (orb (no_overlap dst1 size src1 size) (Z.eqb (ptr_to_int src1) (ptr_to_int dst1))).
   - eapply I2F_memS_bind; [apply I2F_read_bytes; auto |].
     intros bytes1 bytes2 Hbytes.
@@ -1064,37 +1276,63 @@ Proof.
   - (* The free(NULL) test sees the same addresses on both sides. *)
     assert (HNULL : @ptr_to_int _ _ (@P2I PInf) null = @ptr_to_int _ _ (@P2I PFin) null)
       by reflexivity.
-    rewrite (I2F_Addr_ptr_to_int _ _ Hpdst), HNULL.
+    rewrite (I2F_Addr_to_int _ _ Hpdst), HNULL.
     destruct (_ =? _)%Z; [constructor; auto | apply I2F_Free; auto].
   - (* free(poison) is UB on the infinite side. *)
     apply I2F_Mub_l.
 Qed.
 
+Lemma I2F_handle_lifetime : forall alive
+    (args1 : list (@dvalue_base PInf)) (args2 : list (@dvalue_base PFin)),
+    Forall2 I2F_dvalue_base args1 args2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (handle_lifetime alive args1) (handle_lifetime alive args2).
+Proof.
+  intros alive args1 args2 Hargs; unfold handle_lifetime.
+  destruct Hargs as [ | a1 a2 l1 l2 Ha Hargs]; [apply I2F_Merr |].
+  destruct Hargs as [ | b1 b2 l1 l2 Hb Hargs].
+  - destruct Ha; try apply I2F_Merr; [now apply I2F_Set_lifetime | constructor; auto].
+  - destruct Hargs; [| destruct Ha, Hb; apply I2F_Merr].
+    destruct Hb; try (destruct Ha; apply I2F_Merr).
+    + destruct Ha; now apply I2F_Set_lifetime.
+    + destruct Ha; constructor; auto.
+Qed.
+
+Lemma F2I_targs_snd_flip (args2 : list (dtyp * @dvalue PFin)) (args1 : list (dtyp * @dvalue PInf)) :
+  @F2I_targs dl args2 args1 -> Forall2 I2F_dvalue (List.map snd args1) (List.map snd args2).
+Proof. induction 1 as [| a b l l' [_ HV] _ IH]; cbn; constructor; auto. Qed.
+
 Theorem I2F_handle_intrinsicM :
   forall T1 T2 (e1 : @IntrinsicE PInf T1) (e2 : @IntrinsicE PFin T2),
-    I2FE_Intrinsic e1 e2 ->
-    I2F_memS I2F_State (fun a b => I2FA_Intrinsic e1 a e2 b)
+    @ask_Intrinsic dl _ _ e2 e1 ->
+    I2F_memS I2F_State (fun a b => @ans_Intrinsic dl _ _ e2 e1 b a)
       (@handle_intrinsicM PInf _ T1 e1) (@handle_intrinsicM PFin _ T2 e2).
 Proof.
   intros T1 T2 e1 e2 H.
   destruct e1 as [t1 f1 args1 va1]; destruct e2 as [t2 f2 args2 va2].
-  simp I2FE_Intrinsic in H; cbn in H.
+  cbn in H.
   destruct H as [Ht [Hf [Hargs Hva]]]; subst.
   unfold handle_intrinsicM.
-  eapply I2F_memS_bind.
+  mbind.
   { apply I2F_memS_lift.
-    eapply I2F_EOU_map_monad2; [exact (I2F_targs_snd Hargs) |].
+    eapply I2F_EOU_map_monad2; [exact (F2I_targs_snd_flip Hargs) |].
     intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
   intros args1' args2' Hargs'.
-  destruct (lookup_intrinsic f2) as [[] | ]; try apply I2F_Merr.
-  - eapply I2F_memS_bind; [apply I2F_handle_memcpy; auto |].
-    intros _ _ _; apply I2F_Mret; simp I2FA_Intrinsic; repeat constructor.
-  - eapply I2F_memS_bind; [apply I2F_handle_memmove; auto |].
-    intros _ _ _; apply I2F_Mret; simp I2FA_Intrinsic; repeat constructor.
-  - eapply I2F_memS_bind; [apply I2F_handle_memset; auto |].
-    intros _ _ _; apply I2F_Mret; simp I2FA_Intrinsic; repeat constructor.
-  - eapply I2F_memS_bind; [apply I2F_handle_malloc; auto |].
-    intros ptr1 ptr2 Hptr; apply I2F_Mret; simp I2FA_Intrinsic; repeat constructor; auto.
-  - eapply I2F_memS_bind; [apply I2F_handle_free; auto |].
-    intros _ _ _; apply I2F_Mret; simp I2FA_Intrinsic; repeat constructor.
+  destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr.
+  - mbind; [apply I2F_handle_memcpy; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
+  - mbind; [apply I2F_handle_memmove; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
+  - mbind; [apply I2F_handle_memset; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
+  - mbind; [apply I2F_handle_malloc; auto |].
+    intros ptr1 ptr2 Hptr; apply I2F_Mret; cbn; repeat constructor; auto.
+  - mbind; [apply I2F_handle_free; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
+  - mbind; [apply I2F_handle_lifetime; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
+  - mbind; [apply I2F_handle_lifetime; auto |].
+    intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
 Qed.
+
+End I2FMemory.

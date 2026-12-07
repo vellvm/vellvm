@@ -11,7 +11,7 @@ EXTRACTDIR = ml/extracted
 
 ROCQINCLUDES=$(foreach d, $(ROCQDIR), -R $(d) Vellvm) -R $(EXTRACTDIR) Extract
 ROCQEXEC="$(ROCQBIN)rocq" top -q -w none $(ROCQINCLUDES) -batch -load-vernac-source
-ROCQMAKEFILE="$(ROCQBIN)rocq" makefile
+ROCQMAKEFILE="$(ROCQBIN)rocq" makefile --rocq-package rocq-vellvm
 
 ######## The full vellvm executable
 VELLVM_EXE=_build/default/ml/main.exe
@@ -46,8 +46,8 @@ extracted: $(EXTRACTDIR)/STAMP
 $(EXTRACTDIR)/STAMP: $(EXEC_VOFILES) $(EXTRACTDIR)/Extract.v
 	@echo "Extracting"
 	$(ROCQEXEC) $(EXTRACTDIR)/Extract.v
-	@echo "Post-processing extraction: unbox the itree node wrapper"
-	perl -i -pe 's/^(\| Coq_go of .* itreeF)$$/$$1 [\@\@unboxed]/' $(EXTRACTDIR)/ITreeDefinition.ml $(EXTRACTDIR)/ITreeDefinition.mli
+	@echo "Post-processing extraction: unbox the ctree node wrapper"
+	perl -i -pe 's/^(\| Coq_go of .* ctreeF)$$/$$1 [\@\@unboxed]/' $(EXTRACTDIR)/CTreeDefinitions.ml $(EXTRACTDIR)/CTreeDefinitions.mli
 	touch $(EXTRACTDIR)/STAMP
 
 $(VELLVM_EXE): extracted ml/dune ml/extracted/dune ml/testing/dune

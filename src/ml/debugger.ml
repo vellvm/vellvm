@@ -1,7 +1,6 @@
 module DV = DynamicValues
 open LLVMEvents
 
-open ITreeDefinition
 open Result
 open Interpreter
 
@@ -10,7 +9,7 @@ open Interpreter
 type __ = Obj.t
 
 let string_of_dvalue (d : DV.dvalue) =
-  Camlcoq.camlstring_of_coqstring (DV.show_dvalue Interpreter.params d)
+  Camlcoq.camlstring_of_coqstring (DV.show_dvalue !Interpreter.params d)
 
 type file_location =
   { file : string;
@@ -67,14 +66,14 @@ let rec step m =
 let rec next_helper level m =
   match step m with
   | Either.Left x ->
-     let new_stack_level = List.length ((Stack.local_stack_object Interpreter.params).local_stack_get ()) in
+     let new_stack_level = List.length ((Stack.local_stack_object !Interpreter.params).local_stack_get ()) in
      if new_stack_level = level
      then Either.Left x
      else next_helper level x
   | res -> res
 
 let next m =
-  let stack_level = List.length ((Stack.local_stack_object Interpreter.params).local_stack_get ()) in
+  let stack_level = List.length ((Stack.local_stack_object !Interpreter.params).local_stack_get ()) in
   next_helper stack_level m
 
 let location_parse loc =
@@ -185,7 +184,7 @@ let help_msg : string =
     "\t h : display this help message\n"
 
 let rec debugger
-    (m : (__ coq_MCFGEbot, Interpreter.interp_state) itree)
+    (m : Interpreter.exec_tree)
     : (DV.dvalue, exit_condition) result =
   let command = read_command () in
   match command with
@@ -202,15 +201,15 @@ let rec debugger
      | Either.Left x -> debugger x
      | Either.Right res -> res)
   | PrintGlobals ->
-     let globals = ((Global.globals_object Interpreter.params).globals_get ()) in
+     let globals = ((Global.globals_object !Interpreter.params).globals_get ()) in
      print_globals globals;
      debugger m
   | PrintLocals ->
-     let stack = (Stack.local_stack_object Interpreter.params).local_stack_get () in
+     let stack = (Stack.local_stack_object !Interpreter.params).local_stack_get () in
      print_stack_vars stack;
      debugger m
   | StackTrace ->
-     let stack = (Stack.local_stack_object Interpreter.params).local_stack_get () in
+     let stack = (Stack.local_stack_object !Interpreter.params).local_stack_get () in
      print_stack_frames stack;
      debugger m
   | AddBreakpoint (file, line) ->
@@ -240,5 +239,5 @@ let vellvm_debugger
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  let prog = (TopLevel.interpreter (List.map Camlcoq.coqstring_of_camlstring args) prog) in
+  let prog = (TopLevel.interpreter !Interpreter.finite !Interpreter.layout (Interpreter.coq_stack_sched !Interpreter.stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog) in
   debugger prog

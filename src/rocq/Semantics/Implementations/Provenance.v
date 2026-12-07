@@ -12,6 +12,7 @@ From Vellvm Require Import
 Definition eq_dec_option [A]
   (dec : forall (a b : A), {a = b} + {a <> b}) :
   forall (a b : option A), {a = b} + {a <> b}.
+Proof.
   refine (fun a b => match a,b with
                   | Some a, Some b =>
                       match dec a b with
@@ -65,6 +66,13 @@ Instance ProvenanceV : Provenance :=
     provenance_to_allocation_id pr := Some pr;
 
     provenance_to_prov pr := Some [pr];
+
+    allocation_id_key aid := option_map Z.of_N aid;
+    prov_allocation_id pr :=
+      match pr with
+      | Some [n] => Some (Some n)
+      | _ => None
+      end;
 
     initial_provenance := 0%N;
     next_provenance pr := N.succ pr;

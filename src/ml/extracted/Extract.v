@@ -6,18 +6,14 @@ Import ListNotations.
 From Stdlib Require Import ZArith.
 Import ZArith.BinInt.
 
-From ITree Require Import
-     ITree
-     Basics.Monad
-     Eq.Eqit.
+From CTree Require Import
+     CTree.
 
 From Vellvm Require Import
      Utils
      Syntax
      Semantics
      Handlers.
-
-Import ITreeNotations.
 
 Import ListNotations.
 

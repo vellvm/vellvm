@@ -23,30 +23,6 @@
 %"core::option::Option<alloc::string::String>" = type { {}*, [2 x i64] }
 @anon.cb3a820676433a993734d74257001914.1 = private unnamed_addr constant <{ i8*, [16 x i8], i8*, i8*, i8* }> <{ i8* bitcast (void (i8**)* @"_ZN4core3ptr27drop_in_place$LT$$RF$u8$GT$17h2e7752968013085eE" to i8*), [16 x i8] c"\08\00\00\00\00\00\00\00\08\00\00\00\00\00\00\00", i8* bitcast (i1 (%2**, [0 x i8]*, i64)* @"_ZN50_$LT$$RF$mut$u20$W$u20$as$u20$core..fmt..Write$GT$9write_str17hee7ed837f2be72c2E" to i8*), i8* bitcast (i1 (%2**, i32)* @"_ZN50_$LT$$RF$mut$u20$W$u20$as$u20$core..fmt..Write$GT$10write_char17h0564e19f9542fbb8E" to i8*), i8* bitcast (i1 (%2**, %13*)* @"_ZN50_$LT$$RF$mut$u20$W$u20$as$u20$core..fmt..Write$GT$9write_fmt17hc11cd155d0861a3cE" to i8*) }>, align 8
 
-define void @llvm.lifetime.start.p0i8(i64 %blah, i8* nonnull %foo) {
-     ret void
-}
-
-define void @llvm.lifetime.end.p0i8(i64 immarg %a1, i8* nocapture %a2) {
-     ret void
-}
-
-define void @llvm.lifetime.start.p0(ptr captures(none) %foo) {
-     ret void
-}
-
-define void @llvm.lifetime.end.p0(ptr captures(none) %foo) {
-     ret void
-}
-
-define void @llvm.lifetime.start(i64 %blah, i8* nonnull %foo) {
-     ret void
-}
-
-define void @llvm.lifetime.end(i64 immarg %a1, i8* nocapture %a2) {
-     ret void
-}
-
 ; Function Attrs: nonlazybind uwtable
 define noundef i32 @rust_eh_personality(i32 %a1, i32 noundef %a2, i64 %a3, %"unwind::libunwind::_Unwind_Exception"*, %"unwind::libunwind::_Unwind_Context"*) {
      ret i32 0

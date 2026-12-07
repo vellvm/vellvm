@@ -36,6 +36,7 @@ From Vellvm.Semantics Require Import
   Interfaces.Memory
   MemoryBytes
   Operations.Conversion
+  Operations.Gep
   IntrinsicsDefinitions.
 From Stdlib Require Import FunctionalExtensionality.
 Import Logic.
@@ -124,6 +125,15 @@ Section MemoryModel.
     | _, _ => mub "inttoptr: illegal type cast"
     end.
   
+  (* [ptrtoint] exposes the provenance of the pointer, which lets a later
+     [inttoptr] access the object: not for a ghost.  [ptrtoaddr] only reads
+     the address, which a ghost has. *)
+  Definition ghost_check (conv : impure_conversion) (p : ptr) : memM unit :=
+    match conv with
+    | Ptrtoint => not_ghost p
+    | _ => ret tt
+    end.
+
   Definition convert_impure_base (conv : impure_conversion) (t_from : dtyp_base) (dv : dvalue_base) (t_to : dtyp_base) : memM dvalue_base :=
     match conv with
     | Inttoptr =>
@@ -136,8 +146,12 @@ Section MemoryModel.
     | Ptrtoint | Ptrtoaddr =>
     (* In this memory model there is no difference because we don't (yet) "leak" any state by these casts *)                      
        match dv, t_to with
-        | DVALUE_Pointer ptr, DTYPE_I sz => lift (coerce_integer_to_int (Some sz) (ptr_to_int ptr))
-        | DVALUE_Pointer ptr, DTYPE_Iptr => lift (coerce_integer_to_int None (ptr_to_int ptr))
+        | DVALUE_Pointer ptr, DTYPE_I sz =>
+            ghost_check conv ptr ;;
+            lift (coerce_integer_to_int (Some sz) (ptr_to_int ptr))
+        | DVALUE_Pointer ptr, DTYPE_Iptr =>
+            ghost_check conv ptr ;;
+            lift (coerce_integer_to_int None (ptr_to_int ptr))
         | DVALUE_Poison, (DTYPE_I _ | DTYPE_Iptr) => lift (ret DVALUE_Poison)
         | _, _ => mub "Invalid PTOI conversion"
        end
@@ -208,6 +222,25 @@ Section MemoryModel.
           end
       | Conv ct t_from v t_to =>
           convert_impure ct t_from v t_to
+      | InBounds t a vs r =>
+          match a with
+          | DVALUE_Base (DVALUE_Pointer p) =>
+              ob <- object_bounds p ;;
+              match ob with
+              | Some (base, size) =>
+                  if gep_in_bounds t p vs base size
+                  then ret r
+                  else ret (DVALUE_Base DVALUE_Poison)
+              (* no single live object: nothing to check against *)
+              | None => ret r
+              end
+          | _ => ret r
+          end
+      | Seal a =>
+          match a with
+          | DVALUE_Base (DVALUE_Pointer a) => seal_object a
+          | _ => merr "Sealing something that isn't an address."
+          end
       end.
 
   (** ** Memory-sensitive intrinsics *)
@@ -328,12 +361,22 @@ Section MemoryModel.
         (* C11 7.22.3.3: "If ptr is a null pointer, no action occurs."
            Compare addresses only: provenance does not matter, so e.g.
            [inttoptr 0] (which has wildcard provenance) is also null. *)
-        if (ptr_to_int ptr =? ptr_to_int null)%Z then ret tt else free ptr
+        if (ptr_to_int ptr =? ptr_to_int null)%Z then ret tt
+        else free ptr
     | [DVALUE_Poison] =>
         (* Poison could be any address, including one that is neither null
            nor the start of a live heap block. *)
         mub "Free of a poison pointer."
     | _ => merr "Free: invalid arguments."
+    end.
+
+  (* LangRef: "The argument is either a pointer to an alloca instruction or
+     a poison value."  The older signature has a leading size argument. *)
+  Definition handle_lifetime (alive : bool) (args : list dvalue_base) : memM unit :=
+    match args with
+    | [DVALUE_Pointer p] | [_; DVALUE_Pointer p] => set_lifetime alive p
+    | [DVALUE_Poison] | [_; DVALUE_Poison] => ret tt
+    | _ => merr "lifetime marker: invalid arguments."
     end.
 
   Definition NONE := DVALUE_Base DVALUE_None.
@@ -355,6 +398,8 @@ Section MemoryModel.
               ptr <- handle_malloc args' 8%N;;
               ret (inr (DVALUE_Base (DVALUE_Pointer ptr)))
           | Some Intr_free => handle_free args' ;; ret (inr NONE)
+          | Some Intr_lifetime_start => handle_lifetime true args' ;; ret (inr NONE)
+          | Some Intr_lifetime_end => handle_lifetime false args' ;; ret (inr NONE)
           | _ => merr ("Unknown intrinsic: " ++ name)
           end
       end.
@@ -396,14 +441,44 @@ Section Implementation.
   Definition empty_memory_stack : Memory_stack :=
     mkMemoryStack memory_empty frame_empty heap_empty.
 
+  (** ** Allocation records
+      What the memory knows about an allocated object as a whole, as opposed
+      to its bytes: where it is, where it was allocated, whether it may be
+      written and whether it is alive.  A record is kept under the
+      allocation id of the object ([allocation_id_key]), which its bytes
+      and the pointers based on it carry, and is dropped with the object:
+      an id with no record is that of an object that no longer exists. *)
+  (* [AK_Global]: static storage, which is what is allocated in the bottom
+     frame (globals, function addresses, the arguments of [main]). *)
+  Variant alloc_kind : Set := AK_Stack | AK_Heap | AK_Global.
+
+  Record AllocRecord : Set :=
+    mkAllocRecord
+      { ar_base : Z;            (* address of the first byte *)
+        ar_size : N;            (* in bytes *)
+        ar_kind : alloc_kind;
+        (* [false] for a [constant] global once it is initialized *)
+        ar_writable : bool;
+        (* [false] for a stack object outside its lifetime
+           ([llvm.lifetime.start] / [llvm.lifetime.end]) *)
+        ar_alive : bool;
+        (* [true] for a ghost: the object takes no address range.  It has
+           no bytes: [ar_base] is only the address of its pointer, and may
+           lie inside another object. *)
+        ar_ghost : bool;
+      }.
+
+  Definition Allocs := IntMap AllocRecord.
+
   (** ** MemState
-      A memory stack enriched with a provenance
+      A memory stack enriched with a provenance and the allocation records
    *)
   Record State :=
     mkState
       { state_memory_stack : Memory_stack;
         (* Used to keep track of allocation ids in use *)
         state_provenance : provenance;
+        state_allocs : Allocs;
       }.
 
   Instance MemoryModelStateV : @MemoryModelState Pa :=
@@ -417,8 +492,8 @@ Section Implementation.
       state_get_provenance := state_provenance ;
       memory_stack_framestack := Memory_stack_frame_stack ;
       memory_stack_heap  := Memory_stack_heap ;
-      state_put_memory s m := let '(mkState m' p) := s in mkState m p ;
-      initial_state := mkState empty_memory_stack initial_provenance ;
+      state_put_memory s m := let '(mkState m' p a) := s in mkState m p a ;
+      initial_state := mkState empty_memory_stack initial_provenance IntMaps.empty ;
       initial_frame := [] ;
       initial_heap := heap_empty ;
     |}.
@@ -489,14 +564,47 @@ Section Implementation.
   Definition app_provenance (f : provenance -> provenance) : memM unit :=
     s <- get ;;
     put {| state_memory_stack := s.(state_memory_stack) ;
-          state_provenance := f s.(state_provenance) |}.
+          state_provenance := f s.(state_provenance) ;
+          state_allocs := state_allocs s |}.
    Definition app_state (f : state -> state) : memM unit :=
     s <- get ;;
     put (f s). 
   Definition app_mem_stack (f : Memory_stack -> Memory_stack) : memM unit :=
     s <- get ;;
     put {| state_memory_stack := f s.(state_memory_stack) ;
-          state_provenance := state_provenance s |}.
+          state_provenance := state_provenance s ;
+             state_allocs := state_allocs s |}.
+  Definition get_allocs : memM Allocs :=
+    s <- get ;;
+    ret (state_allocs s).
+  Definition app_allocs (f : Allocs -> Allocs) : memM unit :=
+    s <- get ;;
+    put {| state_memory_stack := s.(state_memory_stack) ;
+          state_provenance := state_provenance s ;
+          state_allocs := f s.(state_allocs) |}.
+
+  Definition lookup_alloc (aid : allocationId) (al : Allocs) : option AllocRecord :=
+    match allocation_id_key aid with
+    | Some k => IM.find k al
+    | None => None
+    end.
+  Definition set_alloc (aid : allocationId) (r : AllocRecord) (al : Allocs) : Allocs :=
+    match allocation_id_key aid with
+    | Some k => IM.add k r al
+    | None => al
+    end.
+  Definition drop_alloc (aid : allocationId) (al : Allocs) : Allocs :=
+    match allocation_id_key aid with
+    | Some k => IM.remove k al
+    | None => al
+    end.
+  (* The record of the object a pointer is based on, with its id *)
+  Definition alloc_of_ptr (p : ptr) (al : Allocs) : option (allocationId * AllocRecord) :=
+    match prov_allocation_id (ptr_provenance p) with
+    | Some aid => option_map (fun r => (aid, r)) (lookup_alloc aid al)
+    | None => None
+    end.
+
   Definition upd_provenance (p : provenance) : memM unit := app_provenance (fun _ => p).
   Definition upd_mem_stack (m : Memory_stack) : memM unit := app_mem_stack (fun _ => m).
   Definition app_mem (f : memory -> memory) : memM unit :=
@@ -506,7 +614,8 @@ Section Implementation.
                Memory_stack_frame_stack := s.(state_memory_stack).(Memory_stack_frame_stack);
                Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
              |};
-           state_provenance := state_provenance s |}.
+           state_provenance := state_provenance s ;
+             state_allocs := state_allocs s |}.
   Definition upd_mem (m : memory) : memM unit := app_mem (fun _ => m).
   Definition app_heap (f : heap -> heap) : memM unit :=
     s <- get ;;
@@ -515,7 +624,8 @@ Section Implementation.
                Memory_stack_frame_stack := s.(state_memory_stack).(Memory_stack_frame_stack);
                Memory_stack_heap        := f s.(state_memory_stack).(Memory_stack_heap)
              |};
-           state_provenance := state_provenance s |}.
+           state_provenance := state_provenance s ;
+             state_allocs := state_allocs s |}.
   Definition upd_heap (h : heap) : memM unit := app_heap (fun _ => h).
   Definition app_frame_stack (f : Framestack -> Framestack) : memM unit :=
     s <- get ;;
@@ -524,7 +634,8 @@ Section Implementation.
                  Memory_stack_frame_stack := f s.(state_memory_stack).(Memory_stack_frame_stack);
                  Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
                |};
-             state_provenance := state_provenance s |}.
+             state_provenance := state_provenance s ;
+             state_allocs := state_allocs s |}.
   Definition upd_frame_stack (fs : Framestack) : memM unit := app_frame_stack (fun _ => fs).
   Definition app_frame_stack_eob : (Framestack -> EOU Framestack) -> memM unit :=
     fun f =>
@@ -540,11 +651,30 @@ Section Implementation.
     | Snoc s f => ret s
     end.
 
-  Definition read_byte_raw (msg : string) (phys_ptr : Z) : memM byte :=
+  Definition is_ghost (p : ptr) (al : Allocs) : bool :=
+    match alloc_of_ptr p al with
+    | Some (_, r) => r.(ar_ghost)
+    | None => false
+    end.
+
+  Definition Not_ghost (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    if is_ghost p al then mstuck else ret tt.
+
+  (* A failed access through [p]: no behaviour if [p] is based on a ghost,
+     UB otherwise.  A ghost has no bytes, so an access through its pointer
+     always fails (no byte at the address, or the byte of another object,
+     which the provenance check rejects): it is enough to look for the
+     ghost here, and a successful access pays nothing for it. *)
+  Definition access_ub {X} (p : ptr) (msg : string) : memM X :=
+    al <- get_allocs ;;
+    if is_ghost p al then mstuck else mub msg.
+
+  Definition read_byte_raw (p : ptr) (msg : string) : memM byte :=
     s <- get ;;
-    match read_byte_raw_mem (Memory_stack_memory (state_get_memory s)) phys_ptr with
+    match read_byte_raw_mem (Memory_stack_memory (state_get_memory s)) (ptr_to_int p) with
     | Some b => ret b
-    | None => Mub msg
+    | None => access_ub p msg
     end.
   
   Definition set_byte_raw (phys_addr : Z) (byte : byte) : memM unit :=
@@ -585,41 +715,83 @@ Section Implementation.
   Definition Read_byte (p : ptr) : memM memory_byte :=
     let addr := ptr_to_int p in
     let pr := ptr_provenance p in
-    '(byte,aid) <- read_byte_raw "Reading from unallocated memory." addr;;
+    '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
     if access_allowed pr aid
     then ret byte
-    else mub ("Read from memory with invalid provenance").
+    else access_ub p "Read from memory with invalid provenance".
 
   (** Writes *)
   Definition Write_byte (p : ptr) (byte : memory_byte) : memM unit :=
     let addr := ptr_to_int p in
     let pr := ptr_provenance p in
-    '(_,aid) <- read_byte_raw "Writing to unallocated memory" addr ;;
+    '(_,aid) <- read_byte_raw p "Writing to unallocated memory" ;;
     if access_allowed pr aid
-    then set_byte_raw addr (byte,aid)
-    else mub "Trying to write to memory with invalid provenance".
+    then
+      al <- get_allocs ;;
+      match lookup_alloc aid al with
+      | Some r =>
+          if negb r.(ar_writable) then mub "Write to a constant."
+          else if negb r.(ar_alive)
+               then mub "Write to a stack object outside its lifetime."
+               else set_byte_raw addr (byte,aid)
+      | None => set_byte_raw addr (byte,aid)
+      end
+    else access_ub p "Trying to write to memory with invalid provenance".
 
-  Definition get_free_block (size : N) (align : N) (pr : provenance) : memM (ptr * list ptr) :=
-    let aid := provenance_to_allocation_id pr in
-    addr <- next_key size align ;;
-    ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
-    ptrs <- lift (get_consecutive_ptrs ptr size);;
-    ret (ptr,ptrs).
-
+  (* A stack object is put where the model chooses ([place]), or nowhere:
+     a ghost gets a record and a pointer, but no bytes, and nothing in the
+     frame.  Or the allocation fails.  Two kinds of object are always
+     placed, as by [next_key]:
+     - one allocated in the bottom frame, which has static storage;
+     - one of size 0, which needs no memory.  (Every call allocates one, for
+       its variadic arguments: see [push_call_frame].) *)
   Definition Allocate_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
     let size := N.length init_bytes in
     let aid := provenance_to_allocation_id pr in
-    '(ptr, ptrs) <- get_free_block size align pr;;
-    add_block_to_stack aid ptr ptrs init_bytes;;
-    ret ptr.
+    fs <- get_frame_stack ;;
+    '(kind, pl) <- match fs with
+                  | Singleton _ => addr <- next_key size align ;; ret (AK_Global, Placed addr)
+                  | Snoc _ _ =>
+                      if (size =? 0)%N
+                      then addr <- next_key size align ;; ret (AK_Stack, Placed addr)
+                      else pl <- place PK_stack size align ;; ret (AK_Stack, pl)
+                  end ;;
+    match pl with
+    | Placed addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        ptrs <- lift (get_consecutive_ptrs ptr size);;
+        add_block_to_stack aid ptr ptrs init_bytes;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true false));;
+        ret ptr
+    | Ghost addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Stack true true true));;
+        ret ptr
+    (* nothing was done yet but taking a fresh provenance *)
+    | NoPlace => moom "Out of stack memory."
+    end.
 
-  (** Heap allocation *)
+  (** Heap allocation.  A heap object is put where the model chooses
+      ([place]), like a stack object; but when it is put nowhere [malloc]
+      returns null, and the program carries on.  (Nothing was done yet but
+      taking a fresh provenance.) *)
   Definition Malloc_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
     let size := N.length init_bytes in
     let aid := provenance_to_allocation_id pr in
-    '(ptr, ptrs) <- get_free_block size align pr;;
-    add_block_to_heap aid ptr ptrs init_bytes;;
-    ret ptr.
+    pl <- place PK_heap size align ;;
+    match pl with
+    | Placed addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        ptrs <- lift (get_consecutive_ptrs ptr size);;
+        add_block_to_heap aid ptr ptrs init_bytes;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
+        ret ptr
+    | Ghost addr =>
+        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true true));;
+        ret ptr
+    | NoPlace => ret null
+    end.
 
   Definition Mempush : memM unit :=
     app_frame_stack (push_frame_stack initial_frame).
@@ -630,26 +802,101 @@ Section Implementation.
   Definition free_frame_memory (f : Frame) (m : memory) : memory :=
     fold_left (fun m key => free_byte (ptr_to_int key) m) f m.
 
+  (* Drop the records of the objects the bytes at [ptrs] belong to; to be
+     done before the bytes themselves are freed.  An object with no byte
+     keeps its record. *)
+  Definition drop_allocs_of (ptrs : list ptr) (m : memory) (al : Allocs) : Allocs :=
+    fold_left
+      (fun al p =>
+         match read_byte_raw_mem m (ptr_to_int p) with
+         | Some (_, aid) => drop_alloc aid al
+         | None => al
+         end)
+      ptrs al.
+
   (** Stack free *)
   Definition Mempop : memM unit :=
     f <- get_frame ;;
     app_frame_stack_eob pop_frame_stack;;
+    m <- get_mem ;;
+    app_allocs (drop_allocs_of f m);;
     app_mem (free_frame_memory f).
 
   Definition free_block_memory (b : block) (m : memory) : memory :=
     fold_left (fun m key => free_byte (ptr_to_int key) m) b m.
 
-  Definition Free (p : ptr) : memM unit :=
+  Definition free_block (p : ptr) : memM unit :=
     let raw_addr := ptr_to_int p in
     h <- get_heap ;;
     match lookup raw_addr h with
     | None => mub "Attempt to free non-heap allocated address."
     | Some block =>
         let h' := delete raw_addr h in
+        m <- get_mem ;;
+        app_allocs (drop_allocs_of block m);;
         app_mem (free_block_memory block);;
         upd_heap h'
     end.
-  
+
+  (* A heap object with no bytes, a ghost or a block of size 0, is not in
+     the heap map: freeing it drops its record, as freeing a real block
+     does, so a later use or a second [free] is UB.  Freeing a ghost is not
+     an access.  The record is looked at first: a ghost's address is not
+     reserved, and a real block may start there. *)
+  Definition Free (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    match alloc_of_ptr p al with
+    | Some (aid, r) =>
+        if (r.(ar_ghost) || (r.(ar_size) =? 0)%N)%bool
+        then match r.(ar_kind) with
+             | AK_Heap =>
+                 if (ptr_to_int p =? r.(ar_base))%Z
+                 then app_allocs (drop_alloc aid)
+                 else mub "Attempt to free a pointer that is not the start of a heap block."
+             | _ => mub "Attempt to free non-heap allocated address."
+             end
+        else free_block p
+    | None => free_block p
+    end.
+
+  Definition Object_bounds (p : ptr) : memM (option (Z * N)) :=
+    al <- get_allocs ;;
+    ret (option_map (fun '(_, r) => (r.(ar_base), r.(ar_size))) (alloc_of_ptr p al)).
+
+  Definition Seal_object (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    match alloc_of_ptr p al with
+    | Some (aid, r) =>
+        app_allocs (set_alloc aid
+                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive) r.(ar_ghost)))
+    | None => ret tt
+    end.
+
+  (* LangRef (Object Lifetime): after [llvm.lifetime.start] the object is
+     alive and its contents are uninitialized; after [llvm.lifetime.end]
+     it is dead.  A store to a dead object is UB ([Write_byte]); a load
+     from one is poison, which is why the contents are reset to poison in
+     both cases rather than checked at each read.  Only stack objects have
+     lifetime markers. *)
+  Definition Set_lifetime (alive : bool) (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    match alloc_of_ptr p al with
+    | Some (aid, r) =>
+        match r.(ar_kind) with
+        | AK_Stack =>
+            app_allocs (set_alloc aid
+                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive
+                             r.(ar_ghost)));;
+            (* a ghost has no bytes to reset: the markers only set the flag *)
+            if r.(ar_ghost) then ret tt
+            else
+              let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
+              app_mem (add_all_index_acc bytes r.(ar_base))
+        | AK_Heap | AK_Global => ret tt
+        end
+    | None => ret tt
+    end.
+
   Instance MemoryModelPrimitivesV : @MemoryModelPrimitives Pa :=
     {|
       mm_state := MemoryModelStateV ;
@@ -659,7 +906,11 @@ Section Implementation.
       malloc_bytes_with_pr := Malloc_bytes_with_pr ;
       mempush := Mempush ;
       mempop := Mempop ;
-      free := Free
+      free := Free ;
+      object_bounds := Object_bounds ;
+      seal_object := Seal_object ;
+      set_lifetime := Set_lifetime ;
+      not_ghost := Not_ghost
     |}.
   
 End Implementation.

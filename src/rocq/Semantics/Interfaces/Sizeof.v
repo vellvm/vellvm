@@ -13,17 +13,15 @@ Record alignment :=
   ; preferred_alignment : N  (** Preferred alignment in bytes *)
   }.
 
-(* SAZ/TODO: LLVM lays values out using the *ABI* alignment
-   ([getABITypeAlign]); [preferred_alignment] is only an upper bound it may
-   use for allocations it controls.  Vellvm currently uses the preferred
-   alignment at every layout site, which is what these two helpers encode.
-   Switching to [abi_alignment] is a separate (behaviour-changing) decision;
-   keeping it in one place here makes it a one-line change when we make it. *)
+(* As LLVM does ([getABITypeAlign]), values are laid out using the *ABI*
+   alignment: struct field offsets, tail padding, array strides.
+   [preferred_alignment] is only what an allocation with no stated alignment
+   gets ([alloca]). *)
 Definition pad_to_align (align : alignment) (sz : N) :=
-  pad_to (preferred_alignment align) sz.
+  pad_to (abi_alignment align) sz.
 
 Definition pad_to_align_bitwise (align : alignment) (sz : N) :=
-  pad_to ((preferred_alignment align) * 8) sz.
+  pad_to ((abi_alignment align) * 8) sz.
 
 Section PadLemmas.
   Local Open Scope N_scope.
@@ -103,12 +101,10 @@ Class Sizeof : Type :=
 Definition alloc_size_dtyp `{Sizeof} (t : dtyp) : N :=
   pad_to_align (dtyp_alignment t) (store_size_dtyp t).
 
-(* The alignment of a non-packed struct: the maximum over its fields,
-   defaulting to 1.  Written as the same [fold_left] shape that
-   [Dtyp_alignment] uses for structs, so that the two agree on the nose
-   (see [preferred_Dtyp_alignment_Struct]). *)
-Definition max_preferred_dtyp_alignment {S : Sizeof} (dts : list dtyp) : N :=
-  List.fold_left (fun acc dt => N.max acc (preferred_alignment (dtyp_alignment dt))) dts 1%N.
+(* The (ABI) alignment of the non-packed struct with these fields: what
+   its tail is padded to. *)
+Definition struct_alignment {S : Sizeof} (dts : list dtyp) : N :=
+  abi_alignment (dtyp_alignment (DTYPE_Struct false dts)).
 
 Definition ptr_size `{Sizeof} : N := store_size_dtyp (DTYPE_Base DTYPE_Pointer).
 
@@ -133,7 +129,7 @@ Class SizeofTheory {S : Sizeof} : Prop :=
     store_size_dtyp_Struct :
     forall dts,
       store_size_dtyp (DTYPE_Struct false dts) =
-        pad_to (max_preferred_dtyp_alignment dts) (struct_fields_extent false dts);
+        pad_to (struct_alignment dts) (struct_fields_extent false dts);
 
     (** A packed struct places fields back to back with no offset alignment and
         no tail padding -- but still advances by each field's alloc size, as

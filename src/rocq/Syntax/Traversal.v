@@ -3,8 +3,10 @@ From Vellvm Require Import
   Utils
   Syntax.CFG
   Syntax.LLVMAst.
-(* TODO: Only export what is relevant from the itree library (notation +' ?) *)
-From ITree Require Import ITree.
+(* The ctree library is required but not imported: its names ([br],
+   [block], ...) would shadow the binders and AST types used below. *)
+From ITree Require Import Basics.Basics Indexed.Sum.
+From CTree Require CTree Interp.Fold.
 (* end hide *)
 
 (** ** Definition of generic transformations on Vellvm's abstract syntax.
@@ -467,12 +469,12 @@ Section Endo.
         | inr1 b => inr1 (endo b)
         end.
 
-    #[global] Instance Endo_itree {X E}
+    #[global] Instance Endo_ctree {X E B}
            `{Endo X}
            `{forall T, Endo (E T)}
-      : Endo (itree E X) | 50 :=
+      : Endo (CTreeDefinitions.ctree E B X) | 50 :=
       fun t =>
-        ITree.map endo (@translate E E (fun T => endo) _ t).
+        CTreeDefinitions.CTree.map endo (@Fold.translate E E B (fun T => endo) _ t).
 
   End Semantics.
 

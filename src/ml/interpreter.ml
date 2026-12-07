@@ -11,19 +11,45 @@
 module DV = DynamicValues
 
 let iptr   = IPtrInfinite.coq_IPZ
-let params = ParamsV.coq_ParamsV iptr
+
+(* The data layout of the program being run, and the parameters of the
+   semantics for it.  Set by [set_layout] before a program is run; LLVM's
+   default layout until then. *)
+let layout = ref DataLayout.default_layout
+(* Run in the finite model: addresses and [iptr] values are unsigned
+   integers of the layout's pointer width.  Otherwise they are unbounded. *)
+let finite = ref false
+let params = ref (TopLevel.exec_params false DataLayout.default_layout)
+
+(* [modules]: the program first, then what it is linked with.  The first
+   module that declares a layout decides.  As LLVM's linker does, the others
+   are not required to agree: the result is the layout strings of those
+   that differ, for a warning. *)
+let set_layout ?finite:(fin = !finite) modules : string list =
+  match TopLevel.modules_layout modules with
+  | Datatypes.Coq_inl msg -> failwith (Camlcoq.camlstring_of_coqstring msg)
+  | Datatypes.Coq_inr dl ->
+     layout := dl;
+     finite := fin;
+     params := TopLevel.exec_params fin dl;
+     List.filter_map (fun m ->
+         match TopLevel.modules_layout [m], TopLevel.module_layout_string m with
+         | Datatypes.Coq_inr dl', Some s when not (TopLevel.layout_eqb dl dl') ->
+            Some (Camlcoq.camlstring_of_coqstring s)
+         | _ -> None) modules
+
 let pointer_v = Pointer0.coq_PointerV iptr
 
 open LLVMEvents
 
 open Format
-open ITreeDefinition
+open CTreeDefinitions
 open Result
 
 let ocaml_str = Camlcoq.camlstring_of_coqstring
 
 let string_of_dvalue (d : DV.dvalue) =
-  ocaml_str (DV.show_dvalue params d)
+  ocaml_str (DV.show_dvalue !params d)
 
 let string_of_function_id id : string =
   LLVMAst.( match id with
@@ -49,6 +75,18 @@ let string_of_bytes (bytes : Integers.bit_int list) : bytes =
 
 let debug_flag = ref false
 
+(* How the scheduler places objects (see [mem_sched] in
+   Handlers/Memory.v): as usual; every alloca a ghost, or failing; every
+   malloc a ghost, or returning null. *)
+type stack_sched = Place | Ghost | Fail | HeapGhost | HeapFail
+let stack_sched = ref Place
+let coq_stack_sched = function
+  | Place -> TopLevel.sched_place
+  | Ghost -> TopLevel.sched_ghost
+  | Fail -> TopLevel.sched_fail
+  | HeapGhost -> TopLevel.sched_heap_ghost
+  | HeapFail -> TopLevel.sched_heap_fail
+
 (** Print a debug message to stdout if the `debug_flag` is enabled.
 
     This is used to implement `debugE` events.
@@ -56,7 +94,7 @@ let debug_flag = ref false
 let debug (msg : string) =
   if !debug_flag then Printf.printf "DEBUG: %s\n%!" msg
 
-(** The `step` function walks through an itree and handles some
+(** The `step` function walks through a ctree and handles some
     remaining events.
 
     In particular, `step` handles `debugE`, `failE`, and
@@ -64,7 +102,10 @@ let debug (msg : string) =
     TopLevel.interpreter function extracted from Coq.
 
     Calling `step` could either loop forever, return an error,
-    or return the dvalue result returned from the itree.
+    or return the dvalue result returned from the ctree.
+
+    The tree is the executable semantics ([InterpretationStack.MCFGexec]):
+    its choices have been resolved, so it has no branching node.
  *)
 
 let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()))
@@ -73,13 +114,23 @@ let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_obje
 type interp_state =
   (Memory.state * ((Stack.stack_frame * Stack.stack) * Global.global_env)) * DV.dvalue
 
-let single_step (m : (__ coq_MCFGEbot, interp_state) itree)
-    : ((__ coq_MCFGEbot, interp_state) itree,
-       (DV.dvalue, exit_condition) result) Either.t =
-  let open ITreeDefinition in
+type exec_tree = (__ coq_MCFGEbot, __, interp_state) ctree
+
+let single_step (m : exec_tree)
+    : (exec_tree, (DV.dvalue, exit_condition) result) Either.t =
+  let open CTreeDefinitions in
   match observe m with
+  (* No choice is left in the executable semantics *)
+  | BrF (_, _) ->
+     failwith "single_step: unresolved choice in the executable semantics"
+  (* A stuck tree: no behaviour.  The executable semantics only gets here
+     under a scheduler that makes ghosts (Theory/Progress/ExecProgress.v) *)
+  | StuckF ->
+     let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
+     print_string (loc_str ^ ": stuck: no behaviour (an access through a ghost pointer)\n");
+     Either.right (Error (Stuck loc_str))
   (* Internal steps compute as nothing *)
-  | TauF x ->
+  | StepF x | GuardF x ->
      if !debug_flag then begin
          let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
          if loc_str <> !current_line then begin
@@ -137,7 +188,7 @@ let single_step (m : (__ coq_MCFGEbot, interp_state) itree)
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      Either.right (Error (Failed loc_str))
 
-let rec step (m : (__ coq_MCFGEbot, interp_state) itree)
+let rec step (m : exec_tree)
     : (DV.dvalue, exit_condition) result =
   match single_step m with
   | Either.Left x -> step x
@@ -159,4 +210,4 @@ let interpret
     : (DV.dvalue, exit_condition) result =
   Out_channel.set_buffered stdout false;
   Out_channel.set_buffered stderr false;
-  step (TopLevel.interpreter (List.map Camlcoq.coqstring_of_camlstring args) prog)
+  step (TopLevel.interpreter !finite !layout (coq_stack_sched !stack_sched) (List.map Camlcoq.coqstring_of_camlstring args) prog)

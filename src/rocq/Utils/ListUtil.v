@@ -1341,7 +1341,6 @@ Definition repeatMN {A m} `{Monad m} (n : N) (ma : m A) : m (list A)
   := sequence (repeatN n ma).
 
 From ITree Require Import ITree Eq.
-From Paco Require Import paco.
  
 Section map_monad_itree.
   (* map_monad *)
@@ -1373,7 +1372,8 @@ Section map_monad_itree.
       (map_monad f1 l1)
       (map_monad f2 l2).
   Proof.
-    eapply (eqit_mon _ _ b1 b2 b1 b2); auto; [apply Forall2_eq | apply eqit_map_monad; eauto].
+    eapply (eqit_mono (Forall2 Logic.eq) Logic.eq b1 b2 b1 b2); auto;
+      [intros ? ? ?; now apply Forall2_eq | apply eqit_map_monad; eauto].
   Qed.
 
 End map_monad_itree.

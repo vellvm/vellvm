@@ -39,6 +39,13 @@ Class Provenance :=
     provenance_to_allocation_id : provenance -> allocationId;
     provenance_to_prov : provenance -> prov;
 
+    (* The key under which the memory keeps the record of an allocation;
+       none for the wildcard. *)
+    allocation_id_key : allocationId -> option Z;
+    (* The allocation a pointer with this provenance is based on, when
+       there is exactly one. *)
+    prov_allocation_id : prov -> option allocationId;
+
     (* provenance allocation *)
     initial_provenance : provenance;
     (* TODO: this field contains already in itself the deterministic instance, which is weird *)

@@ -3,8 +3,8 @@
 From Stdlib Require Import
   Bool.Bool.
 
-From ITree Require Import
-  ITree.
+From CTree Require Import
+  CTree.
 
 From Vellvm Require Import
   Numeric
@@ -33,7 +33,7 @@ Open Scope string_scope.
 
     Most of them are pure ([EOU]).  The ones that must read memory (the
     bytes promised by [dereferenceable]) and the ones built on them are
-    itrees, written generically over any event signature with memory, UB,
+    ctrees, written generically over any event signature with memory, UB,
     out-of-memory, and failure events (section [MemoryChecks]).
  *)
 
@@ -118,6 +118,20 @@ Section Attributes.
   Definition assert_alignment (a : dvalue) (anns : list (annotation dtyp)) (msg : string)
     : EOU unit :=
     assert_aligned_to a (find_option ann_align anns) msg.
+
+  (** The alignment of a [load] or [store] of type [dt].  LangRef: "A value
+      of 0 or an omitted align argument means that the operation has the ABI
+      alignment for the target."  So with no [align] the check is against
+      the ABI alignment of [dt] in the program's data layout. *)
+  Definition assert_access_alignment (dt : dtyp) (a : dvalue) (anns : list (annotation dtyp))
+    (msg : string) : EOU unit :=
+    match find_option ann_align anns, a with
+    | Some al, _ => assert_aligned_to a (Some al) msg
+    | None, DVALUE_Base (DVALUE_Pointer p) =>
+        if ptr_aligned_to p (abi_alignment (dtyp_alignment dt)) then ret tt
+        else raise_ub msg
+    | None, _ => ret tt
+    end.
 
   (** ** Value attributes on parameters and return values
 
@@ -318,9 +332,9 @@ Section Attributes.
 End Attributes.
 
 Section MemoryChecks.
-  Context {Pa : Params} {E : Type -> Type}
+  Context {Pa : Params} {E B : Type -> Type}
     `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemoryE -< E}.
-  #[local] Notation lift := EOU_to_itree.
+  #[local] Abbreviation lift := EOU_to_ctree.
 
   (** ** Dereferenceable memory
 
@@ -334,7 +348,7 @@ Section MemoryChecks.
       they are not accessible through the pointer (unallocated, freed, out
       of bounds, or another object's provenance). *)
   Definition assert_dereferenceable (or_null : bool) (n : N) (v : dvalue) (msg : string)
-    : itree E unit :=
+    : ctree E B unit :=
     match v with
     | DVALUE_Base (DVALUE_Pointer p) =>
         if (or_null && (ptr_to_int p =? ptr_to_int null)%Z) || (n =? 0)%N
@@ -349,7 +363,7 @@ Section MemoryChecks.
       under [dereferenceable] is already UB through the [noundef] it
       implies.) *)
   Definition assert_attrs_dereferenceable (attrs : list param_attr) (v : dvalue) (msg : string)
-    : itree E unit :=
+    : ctree E B unit :=
     match find_option attr_dereferenceable attrs, v with
     | Some (or_null, n), DVALUE_Base (DVALUE_Pointer _) =>
         assert_dereferenceable or_null (Z.to_N (denote_int_syntax n)) v msg
@@ -359,7 +373,7 @@ Section MemoryChecks.
   (** A load's [!dereferenceable] / [!dereferenceable_or_null] metadata, on
       the loaded value. *)
   Definition assert_load_dereferenceable (md : list (metadata dtyp)) (v : dvalue) (msg : string)
-    : itree E unit :=
+    : ctree E B unit :=
     match load_metadata_dereferenceable md with
     | Some (or_null, n) => assert_dereferenceable or_null (Z.to_N (denote_int_syntax n)) v msg
     | None => ret tt
@@ -370,7 +384,7 @@ Section MemoryChecks.
       All of a parameter's or return value's attributes: [apply_value_attrs],
       then the memory part of [dereferenceable]. *)
   Definition apply_attrs (attrs : list param_attr) (msg : string) (dt : dtyp) (v : dvalue)
-    : itree E dvalue :=
+    : ctree E B dvalue :=
     v <- lift (apply_value_attrs attrs msg dt v);;
     assert_attrs_dereferenceable attrs v msg;;
     ret v.
@@ -379,7 +393,7 @@ Section MemoryChecks.
       past the end of [attrss] (e.g. variadic ones) have no attributes.
       Each argument comes, and is returned, with its type. *)
   Fixpoint apply_args_attrs (attrss : list (list param_attr)) (msg : string)
-    (args : list (dtyp * dvalue)) : itree E (list (dtyp * dvalue)) :=
+    (args : list (dtyp * dvalue)) : ctree E B (list (dtyp * dvalue)) :=
     match args with
     | [] => ret []
     | (t, v) :: vs =>
@@ -402,7 +416,7 @@ Section MemoryChecks.
       UB messages. *)
   Definition check_call_return (fattrs : list fn_attr) (ret_attrs : list param_attr)
     (ranges : option (list (int_syntax * int_syntax))) (loc : string)
-    (ret_t : dtyp) (args : list dvalue) (res : exc + dvalue) : itree E (exc + dvalue) :=
+    (ret_t : dtyp) (args : list dvalue) (res : exc + dvalue) : ctree E B (exc + dvalue) :=
     lift (check_call_result fattrs loc args res);;
     match res with
     | inl _ => ret res
@@ -420,12 +434,12 @@ Section MemoryChecks.
       (already evaluated) operands; the string locates its error messages.
       [denote_operand_bundles] (Denotation.v) evaluates the operands and
       runs the check that [bundle_check] picks. *)
-  Definition assume_bundle_check : Type := string -> list dvalue -> itree E unit.
+  Definition assume_bundle_check : Type := string -> list dvalue -> ctree E B unit.
 
-  Definition assume_violated {A} (loc tag : string) : itree E A :=
+  Definition assume_violated {A} (loc tag : string) : ctree E B A :=
     raiseUB (loc ++ ": llvm.assume operand bundle """ ++ tag ++ """ is violated.").
 
-  Definition assume_malformed {A} (loc tag : string) : itree E A :=
+  Definition assume_malformed {A} (loc tag : string) : ctree E B A :=
     raise (loc ++ ": malformed llvm.assume operand bundle """ ++ tag ++ """.").
 
   (* ["nonnull"(ptr %p)]: "Equivalent to nonnull on %p". *)

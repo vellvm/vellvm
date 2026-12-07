@@ -3,9 +3,8 @@
 (* begin hide *)
 From Stdlib Require Import Program.
 From ExtLib Require Import Structures.Maps.
-From ITree Require Import
-  ITree
-  Events.State.
+From CTree Require Import
+  CTree.
 
 From Vellvm Require Import Handlers.
 From Vellvm Require Import
@@ -27,7 +26,7 @@ From Vellvm Require Import
    This file ties things together to concretely defines the semantics of a [Vellvm]
    program. It covers two main tasks to do so: to initialize the memory, and to
    chain together the successive interpreters.
-   As such, the raw denotation of a [Vellvm] program in terms of an [itree] is
+   As such, the raw denotation of a [Vellvm] program in terms of a [ctree] is
    progressively stripped out of its events.
    We provide two such chains of interpretations: a model, that handles the
    internal non-determinism due to under-defined values into the non-determinism
@@ -123,7 +122,7 @@ Section withParams.
 
     The initialization phase allocates and initializes globals, and allocates
    function pointers. This initialization phase is internalized in [Vellvm], it
-   is an [itree] as any other.  *)
+   is a [ctree] as any other.  *)
 
   (** Allocate space for a global *)
   Definition allocate_global (g:global dtyp) : MCFGtop unit :=
@@ -213,7 +212,10 @@ Section withParams.
          | None => ret (poison_of_dtyp dt)
          | Some e => denote_exp (Some dt) e
          end ;;
-    store dt a uv.
+    store dt a uv ;;
+    (* LangRef (Global Variables): a [constant] is never modified once it
+       is initialized *)
+    if g_constant g then seal a else ret tt.
 
   Definition initialize_globals (gs:list (global dtyp)): MCFGtop unit :=
     loop_monad initialize_global gs.
@@ -267,7 +269,7 @@ Section withParams.
 
   (**
    We are now ready to define our semantics. Guided by the events and handlers,
-   we work in layers: the first layer is defined as the uninterpreted [itree]
+   we work in layers: the first layer is defined as the uninterpreted [ctree]
    resulting from the denotation of the LLVM program. Each successive handler
    then transform a tree at layer n to a tree at layer (n+1).
    *)
@@ -298,7 +300,7 @@ Section withParams.
     'defns <- map_monad address_one_function (m_definitions mcfg) ;;
     'libraries <- map_monad address_one_library_function (library_functions (m_declarations mcfg));;
     'addr <- gread entry ;;
-    'rv <- denote_mcfg (IP.of_list (defns ++ libraries)) ret_typ addr args;;
+    'rv <- denote_mcfg (fn_table_of_list (defns ++ libraries)) ret_typ addr args;;
     match rv with
     | inl exc => raiseLLVM exc
     | inr rv => ret rv
@@ -306,37 +308,89 @@ Section withParams.
 
   (**
      Now that we know how to denote a whole llvm program, we can _interpret_
-     the resulting [itree].
+     the resulting [ctree].
 
-     arg_gen is an itree so that main args can be allocated prior to
+     arg_gen is a ctree so that main args can be allocated prior to
      interpretation (on the correct interpretation level).
+
+     [model_gen] interprets the events and keeps the choices: it is the
+     model.  [interpreter_gen] is the executable semantics, which refines
+     it by resolving them (see [interp_mcfg_exec]).
    *)
-  Definition interpreter_gen
+  Definition denote_gen
+    (ret_typ : dtyp)
+    (entry : function_id)
+    (arg_gen : MCFGtop (list (dtyp * dvalue)))
+    (prog: ll_toplevel_entities) : MCFGtop dvalue :=
+    args <- arg_gen;;
+    denote_vellvm ret_typ entry args
+      (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog))).
+
+  Definition initial_fused_state : FusedS :=
+    (initial_state, ((Build_stack_frame Maps.empty None None,[]), Maps.empty)).
+
+  Definition model_gen
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
     (prog: ll_toplevel_entities) : MCFGbot (Res dvalue) :=
-    let t :=
-      args <- arg_gen;;
-      denote_vellvm ret_typ entry args
-        (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)))
-    in interp_mcfg t (initial_state, ((Build_stack_frame Maps.empty None None,[]), Maps.empty)).
+    interp_mcfg (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
+
+  Definition interpreter_gen
+    (ss : stack_sched)
+    (ret_typ : dtyp)
+    (entry : function_id)
+    (arg_gen : MCFGtop (list (dtyp * dvalue)))
+    (prog: ll_toplevel_entities) : MCFGexec (Res dvalue) :=
+    interp_mcfg_exec ss (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   (**
      Finally, the reference interpreter assumes no user-defined intrinsics and starts
      from "main" using bogus initial inputs.
    *)
   Definition interpreter_param
+             (ss : stack_sched)
              (args : list string)
              (prog : ll_toplevel_entities)
-              : MCFGbot _ 
-    := interpreter_gen (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
+              : MCFGexec _
+    := interpreter_gen ss (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog.
 
 End withParams.
 
-From Vellvm Require Import ParamsV IPtrInfinite.
-Definition interpreter := interpreter_param (Pa := @ParamsV IPZ IPZTheory).
-Definition dvalue_eqb := @DynamicValues.dvalue_eqb (@ParamsV IPZ IPZTheory).
+From Vellvm Require Import ParamsV IPtrInfinite DataLayout.
+
+(** ** The data layout of a program
+
+    Sizes and alignments are those of the program's [target datalayout].
+    The parameters of the semantics ([Params]) depend on it, so it is read
+    off the program before anything is denoted.
+
+    Of several modules, the first that declares a layout decides, as when
+    LLVM links them; the others are not required to agree.  With no
+    declaration at all the layout is LLVM's default. *)
+Definition module_layout_string (m : ll_toplevel_entities) : option string :=
+  find_option (@datalayout_of _ _) m.
+
+(* For the driver, which warns when linked modules disagree. *)
+Definition layout_eqb := data_layout_eqb.
+
+Definition modules_layout (ms : list ll_toplevel_entities) : string + data_layout :=
+  layout_of_string (find_option module_layout_string ms).
+
+(* For the driver *)
+Definition sched_place := SS_place.
+Definition sched_ghost := SS_ghost.
+Definition sched_fail := SS_fail.
+Definition sched_heap_ghost := SS_heap_ghost.
+Definition sched_heap_fail := SS_heap_fail.
+(* The parameters of the executable semantics: the program's layout, in the
+   finite or the infinite model. *)
+Definition exec_params (finite : bool) (dl : data_layout) : Params :=
+  if finite then ParamsFinite dl else ParamsInfinite dl.
+
+Definition interpreter finite dl := interpreter_param (Pa := exec_params finite dl).
+Definition dvalue_eqb finite dl := @DynamicValues.dvalue_eqb (exec_params finite dl).
 (* [dvalue_is_canonical t v]: [v] is a value of type [t] in canonical form;
    the test harness checks it of every result it compares. *)
-Definition dvalue_is_canonical := @DynamicValues.dvalue_is_canonical (@ParamsV IPZ IPZTheory).
+Definition dvalue_is_canonical finite dl :=
+  @DynamicValues.dvalue_is_canonical (exec_params finite dl).

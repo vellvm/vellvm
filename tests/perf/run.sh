@@ -15,11 +15,14 @@ status=0
 printf '%-22s %10s  %s\n' "test" "seconds" "assertions"
 for f in "$here"/*.ll; do
   name="$(basename "$f")"
-  start=$(python3 -c 'import time; print(time.monotonic())')
+  # Wall-clock time, not time.monotonic(): the two readings come from
+  # separate python processes, and the monotonic clock's origin is not
+  # guaranteed to be shared between processes (here it restarts with each).
+  start=$(python3 -c 'import time; print(time.time())')
   # -L must precede -test-file: the -test* options stop argument processing.
   # libll supplies printf and friends, which some tests call.
   out="$(cd "$src" && ./vellvm -L libll -test-file "$f" 2>&1)"
-  end=$(python3 -c 'import time; print(time.monotonic())')
+  end=$(python3 -c 'import time; print(time.time())')
   secs=$(python3 -c "print(f'{$end - $start:.2f}')")
   passed="$(printf '%s\n' "$out" | grep -E '^Passed:' || echo 'no result')"
   printf '%-22s %10s  %s\n' "$name" "$secs" "$passed"

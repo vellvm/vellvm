@@ -155,6 +155,31 @@ let args =
     , "enable debugging trace output"
     )
 
+  ; ( "-ghost-allocas"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.Ghost)
+    , "make every alloca a ghost: it takes no memory, and accessing it is stuck"
+    )
+
+  ; ( "-finite"
+    , Unit (fun () -> Interpreter.finite := true; Test.finite_flag := true)
+    , "run in the finite model: addresses are bounded by the layout's pointer width"
+    )
+
+  ; ( "-ghost-mallocs"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.HeapGhost)
+    , "make every malloc a ghost: it takes no memory, and accessing it is stuck"
+    )
+
+  ; ( "-fail-mallocs"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.HeapFail)
+    , "make every malloc return null"
+    )
+
+  ; ( "-fail-allocas"
+    , Unit (fun () -> Interpreter.stack_sched := Interpreter.Fail)
+    , "make every alloca fail: the program stops, out of memory"
+    )
+
   ; ( "-debugger"
     , Set debugger
     , "debug an ll program (use `h` at prompt to get help)"
@@ -174,6 +199,11 @@ let main () =
     Arg.parse args process_file
       "USAGE: ./vellvm [options] <files>\n" ;
     let prog = TopLevel.link_all !link_files [] in
+    (* the files, last named first: the layout is that of the first of
+       them that declares one *)
+    if !interpret || !debugger then
+      List.iter (fun s -> Platform.verb (Printf.sprintf "warning: linked module has a different datalayout: %s\n" s))
+        (Interpreter.set_layout !link_files) ;
     if !interpret then
       match Interpreter.interpret !command_line_args prog with
       | Ok dv ->

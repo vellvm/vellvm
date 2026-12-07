@@ -4,10 +4,11 @@ From Stdlib Require Import
   FSets.FMapWeakList
   Bool.Bool.
 
-From ITree Require Import
-  ITree
+From CTree Require Import
+  CTree
+  Interp.Fold
   Interp.Recursion
-  Events.Exception.
+  Interp.WSimRec.
 
 From Vellvm Require Import
   Numeric
@@ -32,8 +33,8 @@ Open Scope N_scope.
 (* end hide *)
 
 (** * Denotation of VIR
-    Layered [itree]-based denotation of VIR programs. Entry point of the
-    semantics pipeline: VIR AST → uninterpreted [itree] over [MCFGtopE].
+    Layered [ctree]-based denotation of VIR programs. Entry point of the
+    semantics pipeline: VIR AST → uninterpreted [ctree] over [MCFGEtop].
     Handlers in [rocq/Handlers/] then strip events layer by layer.
 *)
 
@@ -51,11 +52,13 @@ Definition fast_mode_object : fast_mode :=
 
     More specifically, we follow the overall structure of itree-based denotations which consist
     in splitting the process in two main phases:
-    1. Denote syntactic entities in terms of uninterpreted itrees, where syntactic events are carried in the tree.
-    2. Interpret these itrees into the appropriate monad to implement the effect of these events.
+    1. Denote syntactic entities in terms of uninterpreted trees, where syntactic events are carried in the tree.
+    2. Interpret these trees into the appropriate monad to implement the effect of these events.
 
     This file implements step 1: to a [mcfg], and to every internal syntactic constructs of _VIR_, we associate
-    an uninterpreted interaction tree.
+    an uninterpreted choice tree ([ctree]).  Its branching nodes are the non-deterministic
+    choices of the semantics; here the only one is the value [freeze] gives to poison
+    ([DrawB], see Operations/Freeze.v).
 
     The events used for this denotation are defined in LLVMEvents.v:
      - Internal calls                                 (CallE)
@@ -65,7 +68,6 @@ Definition fast_mode_object : fast_mode :=
      - Manipulation of the local environment          (LocalE)
      - Manipulation of the stack of local environments (StackE)
      - Manipulation of the memory                     (MemoryE)
-     - Choice of a value for [freeze]                 (DrawE)
      - Running out of memory                          (OOME)
      - LLVM exceptions (unwinding)                    (LLVMExcE)
      - Undefined behavior                             (UBE)
@@ -88,12 +90,69 @@ Definition fast_mode_object : fast_mode :=
 
     The effect of each event used through this first phase is defined by the corresponding [handler] in
     the Handlers repository. These handlers are chained together to form the interpretation of the
-    itrees in the second phase.
+    trees in the second phase.
  *)
+
+(** The table of function denotations, indexed by address.
+
+    This is not an [IntMap], on purpose.  The finite maps of the standard
+    library ([FMapAVL], [FMapList], [FMapPositive]) are not universe
+    polymorphic, and they share, through their common interface, the
+    universe of the elements of a map.  The memory is an [IntMap]; a
+    function denotation is a type of trees.  Putting both in such maps
+    forces the universe of the memory state to be at least that of the
+    trees, which is inconsistent with the lemmas of the ctree library about
+    [interp] and [refine] once the state is part of the value a tree returns
+    (as it is after [interp_mcfg]).  So the table is a binary trie of its
+    own, indexed by the (positive) address of the function. *)
+Inductive fn_table (A : Type) : Type :=
+| FnLeaf
+| FnNode (l : fn_table A) (o : option A) (r : fn_table A).
+Arguments FnLeaf {A}.
+Arguments FnNode {A}.
+
+Fixpoint fn_table_find_pos {A} (p : positive) (m : fn_table A) : option A :=
+  match m with
+  | FnLeaf => None
+  | FnNode l o r =>
+      match p with
+      | xH => o
+      | xO p => fn_table_find_pos p l
+      | xI p => fn_table_find_pos p r
+      end
+  end.
+
+Fixpoint fn_table_add_pos {A} (p : positive) (a : A) (m : fn_table A) : fn_table A :=
+  let '(l, o, r) :=
+    match m with
+    | FnLeaf => (FnLeaf, None, FnLeaf)
+    | FnNode l o r => (l, o, r)
+    end in
+  match p with
+  | xH => FnNode l (Some a) r
+  | xO p => FnNode (fn_table_add_pos p a l) o r
+  | xI p => FnNode l o (fn_table_add_pos p a r)
+  end.
+
+Definition fn_table_find {A} (z : Z) (m : fn_table A) : option A :=
+  match z with
+  | Zpos p => fn_table_find_pos p m
+  | _ => None
+  end.
+
+(* As with [of_list] on finite maps, the first binding of an address wins. *)
+Definition fn_table_of_list {A} (l : list (Z * A)) : fn_table A :=
+  List.fold_right
+    (fun '(z, a) m =>
+       match z with
+       | Zpos p => fn_table_add_pos p a m
+       | _ => m
+       end)
+    FnLeaf l.
 
 Section Denotation.
   Context {Pa : Params}.
-  #[local] Notation lift := EOU_to_itree.
+  #[local] Abbreviation lift := EOU_to_ctree.
 
   (** ** Ident lookups
       Look-ups depend on the nature of the [ident], that may be local or global.
@@ -131,7 +190,7 @@ Section Denotation.
   Qed.
 
   (** ** Denotation of expressions
-      [denote_exp top o] is the main entry point for evaluating itree expressions.
+      [denote_exp top o] is the main entry point for evaluating LLVM expressions.
       top : the type at which the expression should be evaluated (if any)
       o   : the expression to be evaluated
       INVARIANT:
@@ -140,9 +199,9 @@ Section Denotation.
         + OP_* cases
 
      Note that when top is Some t, the resulting dvalue can never be a function pointer
-     for a well-typed itree program.
+     for a well-typed LLVM program.
 
-     Expressions are denoted as itrees that return a [dvalue].
+     Expressions are denoted as ctrees that return a [dvalue].
    *)
 
   (* TODO: move this guy?  ([denote_int_syntax] is in [Attributes.v].) *)
@@ -171,12 +230,12 @@ Section Denotation.
                      ret (DVALUE_Base v)
     (* LangRef: byte constants are "strictly equivalent to integer
        constants", so [bN k] carries the bits of [iN k]. *)
-    | DTYPE_B sz   => ret (DVALUE_Base (@DVALUE_B _ sz (BYTE_I (repr (denote_int_syntax x)))))
+    | DTYPE_B sz   => ret (DVALUE_Base (DVALUE_B sz (BYTE_I (repr (denote_int_syntax x)))))
     | typ          => raise_error ("bad type for constant int: " ++ show typ)
     end.
 
   (* Pure type guard for [EXP_Packed_struct]: keeping the [dtyp] dispatch
-     inside [EOU] (rather than at the itree level) lets proofs treat it as
+     inside [EOU] (rather than at the ctree level) lets proofs treat it as
      an opaque pure computation. It mentions no value, so it is the same
      computation in every instantiation of [Params]. *)
   Definition assert_packed_struct_typ (top : option dtyp) : EOU unit :=
@@ -321,7 +380,9 @@ Section Denotation.
     | OP_GetElementPtr flags dt1 (dt2, ptrval) idxs =>
         vptr <- denote_exp (Some dt2) ptrval ;;
         vs <- map_monad (fun '(dt, index) => denote_exp (Some dt) index) idxs ;;
-        lift (eval_gep flags dt1 vptr vs)
+        r <- lift (eval_gep flags dt1 vptr vs) ;;
+        (* being in bounds of the object depends on the memory *)
+        if gep_inbounds flags then in_bounds dt1 vptr vs r else ret r
 
      | OP_ExtractElement (dt_vec, vecop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;
@@ -600,7 +661,7 @@ Section Denotation.
     (* Load *)
     | (IId id, INSTR_Load dt (du,ptr) anns) =>
       a <- denote_exp' (Some du) ptr;;
-      lift (assert_alignment a anns (err_loc tt ++ ": Load with overestimated alignment."));;
+      lift (assert_access_alignment dt a anns (err_loc tt ++ ": Load with overestimated alignment."));;
       v <- load dt a;;
       (* the load's !range, then its !nonnull / !align / !noundef metadata,
          which act like the corresponding attributes on the loaded value (so
@@ -616,7 +677,7 @@ Section Denotation.
     | (IVoid _, INSTR_Store (dt, val) (du, ptr) anns) =>
       v <- denote_exp' (Some dt) val ;;
       a <- denote_exp' (Some du) ptr ;;
-      lift (assert_alignment a anns (err_loc tt ++ ": Store with overestimated alignment."));;
+      lift (assert_access_alignment dt a anns (err_loc tt ++ ": Store with overestimated alignment."));;
       match a with
       | DVALUE_Poison => raiseUB (err_loc tt ++ ": Store to poisoned address.")
       | _ => store dt a v
@@ -700,6 +761,7 @@ Section Denotation.
   Fixpoint select_switch
            (value : dvalue) (default_dest : block_id)
            (switches : list (dvalue * block_id)) : EOU block_id.
+  Proof.
     refine
       (match switches with
        | [] => ret default_dest
@@ -747,7 +809,7 @@ Section Denotation.
       | _ => raise (err_loc tt ++ ": Br got non-bool value")
       end
 
-    | TERM_Br_1 br => ret (inl br)
+    | TERM_Br_1 b => ret (inl b)
                          
     | TERM_Switch (dt,e) default_br dests =>
       selector <- denote_exp' (Some dt) e;;
@@ -756,7 +818,7 @@ Section Denotation.
       else (* We evaluate all the selectors. Note that they are enforced to be
               constants, we could reflect this in the syntax and avoid this step.
               The whole elaboration runs in EOU under a single [lift]: with the
-              [map_monad] in the itree monad, every case paid itree-bind
+              [map_monad] in the tree monad, every case paid tree-bind
               machinery on every execution (see perf/switch-cases.ll) *)
         bid <- lift (switches <- map_monad
                                   (fun '((TInt_Literal sz x),id) =>
@@ -874,7 +936,10 @@ Section Denotation.
      it once per function definition rather than once per call. *)
   Definition denote_ocfg_map (bmap : rmap (block dtyp)) (varargs : option ptr)
     : (block_id * block_id) -> CFGtop ((block_id * block_id) + dvalue) :=
-    ITree.iter
+    (* [iterS]: a jump to a block is a [Step], a visible silent transition.
+       With a [Guard] here a loop that runs forever without an event would
+       be a tree with no transition, that is, the same as [Stuck]. *)
+    CTree.iterS
       (fun '((bid_from,bid_src) : block_id * block_id) =>
          match RM.find bid_src bmap with
          | None => ret (inr (inl (bid_from,bid_src)))
@@ -908,6 +973,10 @@ Section Denotation.
       [inr a]. Every other event, including the abortive [OOME]/[UBE]/[FailureE],
       is passed through unchanged. Cf. [ITree.Events.Exception.throw_prefix].
 
+      Choices ([Br]) are passed through like events: an unwind is caught on
+      each branch separately.  [Guard]s are absorbed by the loop, which
+      puts one back per iteration; [Step]s are kept.
+
       This is applied once per function, at the [denote_function] boundary, to
       convert that frame's unwind into the [exc + dvalue] *value* returned by
       its [Call]. The value (not an abortive event) is what crosses the [mrec]
@@ -915,27 +984,30 @@ Section Denotation.
       the design note in todonotes.md on why an abortive event cannot.
 
       [exc_of_event] selects the [LLVMExcE] summand at its current position in
-      [CFGEtop] (9th summand); keep the [inr1 .. inl1] depth in sync. *)
+      [CFGEtop] (8th summand); keep the [inr1 .. inl1] depth in sync. *)
   Definition exc_of_event {X} (e : CFGEtop X) : option exc :=
     match e with
-    | inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inl1 (LLVMExc x))))))))) => Some x
+    | inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inl1 (LLVMExc x)))))))) => Some x
     | _ => None
     end.
 
   Definition run_exc {A} (t : CFGtop A) : CFGtop (exc + A) :=
-    ITree.iter
+    CTree.iter
       (fun u =>
          match observe u with
-         | RetF a  => Ret (inr (inr a))
-         | TauF u' => Ret (inl u')
-         | VisF X e k =>
+         | RetF a    => Ret (inr (inr a))
+         | StuckF    => Stuck
+         | GuardF u' => Ret (inl u')
+         | StepF u'  => Step (Ret (inl u'))
+         | VisF e k  =>
              match exc_of_event e with
              | Some x => Ret (inr (inl x))
              | None   => Vis e (fun y => Ret (inl (k y)))
              end
+         | BrF c k   => Br c (fun y => Ret (inl (k y)))
          end) t.
 
-  (* The denotation of an itree function is a rocq function that takes a list of
+  (* The denotation of an LLVM function is a rocq function that takes a list of
      dvalues and returns the appropriate semantics: a function either returns
      normally with a [dvalue] or unwinds with an exception [exc]. *)
   (* A function's denotation takes the calling convention of the call site,
@@ -956,7 +1028,7 @@ Section Denotation.
         ret ([], vargs)
     end.
 
-  Definition pop_call_frame {E} `{MemoryE -< E} `{StackE -< E} : itree E unit :=
+  Definition pop_call_frame {E B} `{MemoryE -< E} `{StackE -< E} : ctree E B unit :=
     stack_pop;;
     mem_pop.
 
@@ -1002,7 +1074,7 @@ Section Denotation.
       pop_call_frame;;
       check_call_return (dc_attrs (df_prototype df)) ret_attrs None fname ret_t (List.map snd args) rv.
 
-  (* We now turn to the second knot to be tied: a top-level itree program is a set
+  (* We now turn to the second knot to be tied: a top-level LLVM program is a set
          of mutually recursively defined functions, i.e. [cfg]s. We hence need to
          resolve this mutually recursive definition by interpreting away the call events.
          As mentionned above, calls are not tail recursive: we need a more general fixpoint
@@ -1016,17 +1088,17 @@ Section Denotation.
          that life in the "right" injection of the [_CFGtop_INTERNAL] effect
    *)
 
-  Definition lookup_defn (dv : dvalue) (m : IntMap function_denotation) : option function_denotation
+  Definition lookup_defn (dv : dvalue) (m : fn_table function_denotation) : option function_denotation
     := match dv with
        | DVALUE_Base (DVALUE_Pointer addr) =>
-           lookup (ptr_to_int addr) m
+           fn_table_find (ptr_to_int addr) m
        | _ => None
        end.
 
   Definition denote_mcfg
-    (fundefs : IntMap function_denotation) (dt : dtyp)
+    (fundefs : fn_table function_denotation) (dt : dtyp)
     (f_value : dvalue) (args : list (dtyp * dvalue)) : MCFGtop (dvalue + dvalue) :=
-    @mrec CallE (ExternalCallE +' _)
+    @mrecS CallE (ExternalCallE +' _) DrawB
       (fun T call =>
          match call with
          | Call dt cc fv args =>
@@ -1036,6 +1108,14 @@ Section Denotation.
              | Some f_den => (* If the call is internal *)
                  (* [f_den] already produces [exc + dvalue] (see [denote_function]),
                     so the callee's unwind crosses the [mrec] knot as this value. *)
+                 (* Entering a function is a [Step], like a jump to a block
+                    (see [denote_ocfg_map]).  It is [mrecS] that takes it,
+                    at every call: with the [Guard]s of [mrec] alone, a
+                    recursion that runs forever would, once its events are
+                    interpreted, be a tree with no transition, and the
+                    knot would not be monotone for the refinement
+                    (CTree.Interp.WSimRec).  The first call (the entry
+                    point) is not a call of the knot and takes none. *)
                  f_den cc dt args
              | None => inr <$> external_call dt fv args
              end

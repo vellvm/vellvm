@@ -1,10 +1,5 @@
 -R rocq Vellvm
 
--arg -w -arg -masking-absolute-name
--arg -w -arg -deprecated-hint-without-locality
--arg -w -arg -deprecated-hint-rewrite-without-locality
--arg -w -arg -require-in-module
-
 ./rocq/Numeric/Archi.v
 ./rocq/Numeric/Rocqlib.v
 ./rocq/Numeric/Zbits.v
@@ -24,6 +19,7 @@
 ./rocq/Utils/IntMaps.v
 ./rocq/Utils/Assoc.v
 ./rocq/Utils/ITreeUtil.v
+./rocq/Utils/CTreeUtil.v
 ./rocq/Utils.v
 
 ./rocq/Syntax/LLVMAst.v
@@ -57,6 +53,7 @@
 ./rocq/Semantics/Implementations/IPtrInfinite.v
 ./rocq/Semantics/Implementations/Provenance.v
 ./rocq/Semantics/Implementations/Pointer.v
+./rocq/Semantics/Implementations/DataLayout.v
 ./rocq/Semantics/Implementations/Sizeof.v
 ./rocq/Semantics/Implementations/ParamsV.v
 
@@ -87,15 +84,29 @@
 ./rocq/Semantics/Notations.v
 ./rocq/Semantics.v
 
+./rocq/Theory/FreezeFacts.v
+./rocq/Theory/Refinement/ExecRefinement.v
+./rocq/Theory/Progress/MemoryProgress.v
+./rocq/Theory/Refinement/MemoryExec.v
+./rocq/Theory/Progress/ExecProgress.v
+./rocq/Theory/Progress/DenotationProgress.v
+./rocq/Theory/Refinement/InterpRefinement.v
+./rocq/Theory/Refinement/RefinementExamples.v
+./rocq/Theory/I2F/I2FRelations.v
+./rocq/Theory/I2F/I2FBasics.v
+./rocq/Theory/I2F/I2FDenotation.v
+./rocq/Theory/I2F/I2FValues.v
+./rocq/Theory/I2F/I2FExp.v
+./rocq/Theory/I2F/I2FFreeze.v
+./rocq/Theory/I2F/I2FAttributes.v
+./rocq/Theory/I2F/I2FInstr.v
+./rocq/Theory/I2F/I2FMemS.v
+./rocq/Theory/I2F/I2FMemory.v
+./rocq/Theory/I2F/I2FInterp.v
+./rocq/Theory/I2F/I2FIntrinsics.v
+./rocq/Theory/I2F/I2FTopLevel.v
+./rocq/Theory/Equational.v
+
 ./rocq/Utils/rutt_cutoff.v
 ./rocq/Theory/MemoryBytesFacts.v
-./rocq/Theory/I2F/Refinement.v
-./rocq/Theory/I2F/I2F_exp.v
-./rocq/Theory/I2F/I2F_attributes.v
-./rocq/Theory/I2F/I2F_denotation.v
-./rocq/Theory/I2F/I2F_memS.v
-./rocq/Theory/I2F/I2F_memory.v
-./rocq/Theory/I2F/I2F_interp.v
-./rocq/Theory/I2F/I2F_toplevel.v
 
-./rocq/Theory/Equational.v

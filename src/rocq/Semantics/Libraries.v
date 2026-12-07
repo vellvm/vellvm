@@ -1,8 +1,7 @@
 (* begin hide *)
 From Stdlib Require Import Program.
-From ITree Require Import
-  ITree
-  Events.State.
+From CTree Require Import
+  CTree.
 
 From Vellvm Require Import Handlers.
 From Vellvm Require Import
@@ -43,8 +42,8 @@ Section withParams.
       value read does not concretize to a DVALUE_I8.
    *)
   Definition i8_str_index (strptr : ptr) (index : Z) : CFGtop (@Integers.bit_int 8) :=
-    iptr <- EOU_to_itree (from_Z index) ;;
-    addr <- EOU_to_itree (ptr_byte_offset strptr iptr) ;;
+    iptr <- EOU_to_ctree (from_Z index) ;;
+    addr <- EOU_to_ctree (ptr_byte_offset strptr iptr) ;;
     d_byte <- load (DTYPE_I 8) (DVALUE_Pointer addr) ;;
     match d_byte with
     | DVALUE_Base (DVALUE_I 8 b) => ret b
@@ -86,7 +85,7 @@ Section withParams.
       | DVALUE_Base (DVALUE_Pointer strptr) =>
           char <- i8_str_index strptr 0%Z ;;
           bytes <-
-            ITree.iter
+            CTree.iter
               (fun '(c, bytes, offset) =>
                  if @Integers.eq 8 c (@Integers.zero 8) then
                    (* null terminated string so end the iteration, add the newline *)
@@ -127,7 +126,7 @@ Section withParams.
       they _do_ get addresses.
 
       These definitions assume that the built-in functions are declared in the .ll file
-      but that their semantics as itrees are defined here.  Note that the type at which
+      but that their semantics as ctrees are defined here.  Note that the type at which
       the function is declared in the ll file should match that used for the semantics,
       but there is no check about that.
 

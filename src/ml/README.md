@@ -72,6 +72,61 @@ This represents a test case asserting that the result of calling function
 This represents a test case asserting that the result of calling function
 `@function_name` with the given inputs fails.
 
+## ASSERT STUCK
+
+```
+; ASSERT STUCK: call <typ> <@function_name> (<typ_1> <lit_1>, ..., <typ_n> <lit_n>)
+```
+
+Asserts that the call has no behaviour: the interpreter gets stuck, which
+is neither an error nor UB. Under the ordinary scheduler this only happens
+at a `freeze` whose type has no default value.
+
+## ASSERT OOM
+
+```
+; ASSERT OOM: call <typ> <@function_name> (<typ_1> <lit_1>, ..., <typ_n> <lit_n>)
+```
+
+Asserts that the call stops with an out-of-memory event.
+
+## ASSERT GHOST, ASSERT NOSTACK, ASSERT HEAPGHOST, ASSERT NOHEAP
+
+```
+; ASSERT GHOST EQ: ...
+; ASSERT GHOST STUCK: ...
+; ASSERT NOSTACK OOM: ...
+; ASSERT HEAPGHOST EQ: ...
+; ASSERT NOHEAP EQ: ...
+```
+
+Any assertion, run under another scheduler of the model:
+
+- `GHOST`: every `alloca` is a ghost. The object takes no memory, and
+  accessing it is stuck (see `tests/memory/ghost-alloca.ll`).
+- `NOSTACK`: every `alloca` fails, out of memory (see
+  `tests/memory/alloca-fail.ll`).
+
+- `HEAPGHOST`: every `malloc` is a ghost. Accessing it is stuck; freeing
+  it is allowed (see `tests/memory/malloc-ghost.ll`).
+- `NOHEAP`: every `malloc` returns null (see
+  `tests/memory/malloc-null.ll`).
+
+The flags `-ghost-allocas`, `-fail-allocas`, `-ghost-mallocs` and
+`-fail-mallocs` do the same for `-interpret`.
+
+## ASSERT FINITE
+
+```
+; ASSERT FINITE EQ: ...
+; ASSERT FINITE OOM: ...
+```
+
+Any assertion, run in the finite model: addresses are unsigned integers of
+the pointer width of the file's `target datalayout`, and an address outside
+that range is out of memory (see `tests/datalayout/finite-p16.ll`). The
+flag `-finite` runs everything that way.
+
 ## ASSERT UB
 
 ```

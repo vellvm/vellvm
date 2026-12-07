@@ -1,3 +1,10 @@
+(** * Finite pointer-sized integers
+
+    [IPBit sz] is the [IPtr] of [sz]-bit unsigned integers: addresses and
+    [iptr] values are in [0, 2^sz), and going outside is out of memory.  The
+    width is that of the program's data layout (see [ParamsFinite] in
+    ParamsV.v). *)
+
 (* Used in [to_Z_inj] *)
 From Stdlib Require Import ProofIrrelevance.
 
@@ -46,7 +53,7 @@ Definition from_Z_bits {sz : positive} : Z -> EOU (@bit_int sz) :=
     mmul :=
       fun x y =>
         let res := ((Integers.unsigned x) * (Integers.unsigned y))%Z in
-        if (res >? @Integers.max_unsigned 64)
+        if (res >? @Integers.max_unsigned sz)
         then raise_oom "IPBit multiplication overflow."
         else ret (@Integers.repr sz res);
 
@@ -86,27 +93,27 @@ Definition from_Z_bits {sz : positive} : Z -> EOU (@bit_int sz) :=
     mdtyp_of_int := DTYPE_Iptr
   }.
 
-#[local]Instance IP64Bit : IPtr :=
+Definition IPBit (sz : positive) : IPtr :=
   {|
-    iptr := int64;
-    zero_iptr := @Integers.zero 64;
+    iptr := @bit_int sz;
+    zero_iptr := @Integers.zero sz;
 
-    eq_dec_iptr := @Integers.eq_dec 64;
-    eqb_iptr := @Integers.eq 64;
+    eq_dec_iptr := @Integers.eq_dec sz;
+    eqb_iptr := @Integers.eq sz;
 
-    to_Z := Integers.unsigned;
+    to_Z := @Integers.unsigned sz;
 
-    VMemInt_iptr := @VMemInt_intptr_ix 64;
+    VMemInt_iptr := @VMemInt_intptr_ix sz;
 
     (* TODO: negatives;;;; ???? *)
-    to_unsigned := Integers.unsigned;
-    from_Z (x : Z)  := @from_Z_bits 64 x;
+    to_unsigned := @Integers.unsigned sz;
+    from_Z (x : Z)  := @from_Z_bits sz x;
 
-    show_iptr p := show (unsigned p);
+    show_iptr p := show (@Integers.unsigned sz p);
 
   |}.
 
-#[local]Instance IP64BitTheory : IPtrTheory.
+Lemma IPBitTheory (sz : positive) : @IPtrTheory (IPBit sz).
 Proof.
   constructor; auto.
   - intros z i FROM.
@@ -118,8 +125,8 @@ Proof.
     cbn in *; unfold from_Z, from_Z_bits in *.
     break_match_hyp; inversion Z2.
     break_match_hyp; inversion Z1.
-    pose proof (@Integers.unsigned_repr 64 z1);
-    pose proof (@Integers.unsigned_repr 64 z2);
+    pose proof (@Integers.unsigned_repr sz z1);
+    pose proof (@Integers.unsigned_repr sz z2);
     forward H; try lia;
     forward H2; try lia;
     congruence.
@@ -130,6 +137,11 @@ Proof.
     + pose proof Integers.unsigned_range i;
       unfold Integers.max_unsigned in *;
       lia.
+  - cbn; unfold from_Z_bits.
+    pose proof (Integers.unsigned_range (@Integers.zero sz)) as R.
+    replace (0 <=? Integers.max_unsigned)%Z with true
+      by (symmetry; apply Z.leb_le; unfold Integers.max_unsigned; lia).
+    reflexivity.
   - intros x y EQ;
     cbn in *; unfold to_Z in *.
     destruct x, y;
@@ -137,5 +149,17 @@ Proof.
     cbn in *; subst.
   (* TODO : do we need this? Should we assume and leverage it more broadly? *)
     rewrite (proof_irrelevance _ intrange intrange0); auto.
+  - intros z1 z2 z i1 i2 F1 F2 R; cbn in *; unfold from_Z_bits in *.
+    assert (B : forall x, ((x <=? @Integers.max_unsigned sz)%Z && (x >=? 0)%Z = true)
+                     <-> (0 <= x <= @Integers.max_unsigned sz)%Z)
+      by (intros; rewrite Bool.andb_true_iff, Z.leb_le, Z.geb_le; lia).
+    destruct ((z1 <=? Integers.max_unsigned)%Z && (z1 >=? 0)%Z) eqn:E1; [| discriminate].
+    destruct ((z2 <=? Integers.max_unsigned)%Z && (z2 >=? 0)%Z) eqn:E2; [| discriminate].
+    apply B in E1, E2.
+    assert (E : (0 <= z <= @Integers.max_unsigned sz)%Z) by lia.
+    apply B in E; rewrite E; eexists; reflexivity.
 Qed.
 
+(* The 64-bit instance, by name *)
+#[local]Instance IP64Bit : IPtr := IPBit 64.
+#[local]Instance IP64BitTheory : IPtrTheory := IPBitTheory 64.

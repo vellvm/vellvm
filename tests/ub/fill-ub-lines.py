@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fill in the <lineno> of `; ASSERT UB <n>: call <ty> @f(...)` from a
+"""Fill in the <lineno> of `; ASSERT [PREFIX] UB <n>: call <ty> @f(...)` from a
 `; <- UB @f` marker on the instruction that should raise UB."""
 import re, sys
 for path in sys.argv[1:]:
@@ -13,7 +13,7 @@ for path in sys.argv[1:]:
     used = set()
     out = []
     for l in lines:
-        m = re.match(r'(\s*;\s*ASSERT\s+UB\s+)(\d+|\?)(\s*:\s*call\s+.*?@([\w.$]+)\s*\(.*)$', l)
+        m = re.match(r'(\s*;\s*ASSERT\s+(?:[A-Z]+\s+)*UB\s+)(\d+|\?)(\s*:\s*call\s+.*?@([\w.$]+)\s*\(.*)$', l)
         if m:
             f = m.group(4)
             if f not in sites:

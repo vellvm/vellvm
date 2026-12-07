@@ -1,11 +1,21 @@
+(** * Infinite to finite: values
+
+    The pure part of the proof: what the two models compute on related
+    values, in the monad [EOU].  Source (infinite) first, as in the
+    relations on values; [F2I_EOU] of [I2FBasics] is [I2F_EOU] with its
+    arguments exchanged ([F2I_EOU_of]).
+
+    Ported from the proofs on interaction trees ([Theory/I2F/I2F_exp.v]),
+    whose statements at this level did not mention trees. *)
+
 From Equations Require Import Equations.
 
-From Stdlib Require Import Lia Logic.ProofIrrelevance.
+From Stdlib Require Import Lia Logic.ProofIrrelevance Program.Equality List String ZArith.
 
 From ExtLib Require Import Structures.Monads.
 
-From ITree Require Import
-  ITree Eq HeterogeneousRelations.
+From ITree Require Import Basics.HeterogeneousRelations.
+
 From Vellvm Require Import
   Utils
   Syntax
@@ -14,143 +24,276 @@ From Vellvm Require Import
   Integers
   Interfaces.IPtr
   Interfaces.Params
+  Implementations.DataLayout
   Implementations.Pointer
   Implementations.Provenance
   Implementations.IPtrInfinite
   Implementations.IPtrFinite
   Implementations.Memory
-  Implementations.ParamsV.
-
-From Vellvm Require Import
-  Utils.rutt_cutoff
+  Implementations.ParamsV
   Theory.MemoryBytesFacts
-  Theory.I2F.Refinement.
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics.
 
-From Paco Require Import paco.
+Import ListNotations.
+Import MonadNotation.
+Open Scope monad_scope.
 
-Ltac rstep :=
-  first [apply ruttc_trigger; eauto 10; try easy |
-          apply ruttc_trigger_cast |
-          apply ruttc_ret; eauto 10 
-    ].
-Tactic Notation "rbind" uconstr(x) := eapply ruttc_bind with (RR := x).
-Tactic Notation "erbind" := eapply ruttc_bind.
-Hint Resolve ruttc_ret ruttc_trigger : core.
-Hint Unfold I2F_refine_MCFG : core.
-Hint Unfold I2F_refine : core.
-Hint Unfold I2F_Addr: core.
-Hint Unfold I2F_Iptr : core.
-Hint Transparent dvp : core.
-Ltac cbnn := cbn; unfold resum, ReSum_id, id_, Id_IFun.
-Tactic Notation "cbnn" "in" ident(h) :=
-  cbn in h; unfold resum, ReSum_id, id_, Id_IFun in h.
+Section I2FValues.
+  Variable dl : data_layout.
 
-(** [refine_dvalue_base_map] is [refine_dvalue_base_map_gen]
-      (Refinement.v) at the MCFG signature. *)
-Lemma refine_dvalue_base_map t1 t2 :
-  I2F_refine_MCFG I2F_dvalue_base t1 t2 ->
-  I2F_refine_MCFG I2F_dvalue (ITree.map DVALUE_Base t1) (ITree.map DVALUE_Base t2).
-Proof. apply refine_dvalue_base_map_gen. Qed.
+  #[local] Abbreviation PInf := (I2FRelations.PInf dl).
+  #[local] Abbreviation PFin := (I2FRelations.PFin dl).
+  #[local] Abbreviation I2F_Iptr := (@I2FRelations.I2F_Iptr dl).
+  #[local] Abbreviation I2F_Addr := (@I2FRelations.I2F_Addr dl).
+  #[local] Abbreviation I2F_memory_bit := (@I2FRelations.I2F_memory_bit dl).
+  #[local] Abbreviation I2F_dvalue_bv := (@I2FRelations.I2F_dvalue_bv dl _).
+  #[local] Abbreviation I2F_dvalue_base := (@I2FRelations.I2F_dvalue_base dl).
+  #[local] Abbreviation I2F_dvalue := (@I2FRelations.I2F_dvalue dl).
+  (* the width of an address of the finite model *)
+  #[local] Abbreviation pbits := (ptr_index_bits dl).
+  #[local] Abbreviation IP64Bit := (IPBit pbits).
+  (* keep the width folded *)
+  #[local] Arguments ptr_index_bits : simpl never.
+  (* [Integers.eq] is the one in scope otherwise *)
+  #[local] Abbreviation eq := Logic.eq.
 
-Hint Resolve refine_dvalue_base_map : core.
+  Hint Constructors I2FRelations.I2F_memory_bit : core.
+  Hint Constructors I2FRelations.I2F_dvalue_bv : core.
+  Hint Constructors I2FRelations.I2F_dvalue_base : core.
+  Hint Constructors I2FRelations.I2F_dvalue : core.
+  Hint Unfold I2FRelations.I2F_Addr : core.
+  Hint Unfold I2FRelations.I2F_Iptr : core.
 
-(** * Unfolding [freeze]
-
-    [freeze] is a [Definition] whose body is one outer [fix] over the
-    [dvalue] with two inner loops over the fields / elements. Reasoning
-    about it by [cbn] would splice the whole outer [fix] into every goal
-    (and leave the recursive calls unfolded, so no induction hypothesis
-    applies). Instead we name the two inner loops here --- [freeze_fields]
-    and [freeze_elts], phrased in terms of [freeze] itself --- and give
-    the unfolding equations, each of which holds by conversion. All of
-    [freeze]/[freeze_base]'s arguments are supplied explicitly: with a
-    [Params] that is a section *variable*, resolution of the [-<]
-    instances in this file's import environment diverges.
-
-    [reflexivity] diverges on these goals for the same reason, so each
-    proof hands the conversion check the right-hand side directly. *)
-Section FreezeUnfold.
-  Variable Pa : Params.
-  Variable E : Type -> Type.
-  Variables (HD : @DrawE Pa -< E) (HF : FailureE -< E) (HO : OOME -< E) (HU : UBE -< E).
-
-  Local Notation FRZ := (@freeze Pa E HD HF HO HU).
-  Local Notation FRZB := (@freeze_base Pa E HD HF HO HU).
-  Local Notation RAISE := (@raise E _ HF).
-  Local Notation MISMATCH := "freeze_fields: mismatched field types and values".
-
-  (** The [DVALUE_Struct] loop: walks the values and the field types in
-      lockstep, accumulating in reverse. *)
-  Definition freeze_fields : list dvalue -> list dtyp -> list dvalue -> itree E (list dvalue) :=
-    fix loop (dvs : list dvalue) (dts : list dtyp) (acc : list dvalue) : itree E (list dvalue) :=
-      match dts, dvs with
-      | [], [] => ret (rev_append acc [])
-      | t::ts, v::vs => v <- FRZ t v ;; loop vs ts (v :: acc)
-      | _, _ => RAISE MISMATCH
-      end.
-
-  (** The [DVALUE_Array] loop: same, at a single element type. *)
-  Definition freeze_elts (t : dtyp) : list dvalue -> list dvalue -> itree E (list dvalue) :=
-    fix loop (dvs : list dvalue) (acc : list dvalue) : itree E (list dvalue) :=
-      match dvs with
-      | [] => ret (rev_append acc [])
-      | v::vs => v <- FRZ t v ;; loop vs (v :: acc)
-      end.
-
-  Lemma freeze_Base_eq : forall (dt:dtyp) (v : @dvalue_base Pa),
-      FRZ dt (DVALUE_Base v) = FRZB dt v.
-  Proof. intros dt v; exact (@eq_refl _ (FRZB dt v)). Qed.
-
-  Lemma freeze_Struct_eq : forall (b:bool) (fields : list (@dvalue Pa)) (dt:dtyp),
-      FRZ dt (DVALUE_Struct b fields) =
-        match dt with
-        | DTYPE_Struct p dts => val <- freeze_fields fields dts [] ;; ret (DVALUE_Struct p val)
-        | _ => RAISE "freeze: type mismatch non-struct type"
-        end.
+  (** Related pointers have the same address, so every alignment check
+      ([ptr_aligned_to]) gives the same answer on both sides. *)
+  Lemma I2F_Addr_ptr_aligned_to :
+    forall (p : @ptr (@PROV PInf) (@PTR PInf)) (p' : @ptr (@PROV PFin) (@PTR PFin)) align,
+      I2F_Addr p p' ->
+      @ptr_aligned_to _ _ (@P2I PInf) p align = @ptr_aligned_to _ _ (@P2I PFin) p' align.
   Proof.
-    intros b fields dt.
-    exact (@eq_refl _ (match dt with
-        | DTYPE_Struct p dts => val <- freeze_fields fields dts [] ;; ret (DVALUE_Struct p val)
-        | _ => RAISE "freeze: type mismatch non-struct type" end)).
+    intros [z pr] [i pr'] align [HI ->]; red in HI; subst; reflexivity.
   Qed.
 
-  Lemma freeze_Array_eq : forall (b:bool) (elts : list (@dvalue Pa)) (dt:dtyp),
-      FRZ dt (DVALUE_Array b elts) =
-        match dt with
-        | DTYPE_Array v sz t => val <- freeze_elts t elts [] ;; ret (DVALUE_Array v val)
-        | _ => RAISE "freeze: type mismatch non-array type"
-        end.
+
+  Lemma I2F_dvalue_ind :
+    forall P : @dvalue PInf -> @dvalue PFin -> Prop,
+      (forall b b', I2F_dvalue_base b b' -> P (DVALUE_Base b) (DVALUE_Base b')) ->
+      (forall p (s1 s2 : list dvalue), Forall2 I2F_dvalue s1 s2 -> Forall2 P s1 s2 -> P (DVALUE_Struct p s1) (DVALUE_Struct p s2)) ->
+      (forall v (s1 s2 : list dvalue), Forall2 I2F_dvalue s1 s2 -> Forall2 P s1 s2 -> P (DVALUE_Array v s1) (DVALUE_Array v s2)) ->
+      forall [d d0 : dvalue], I2F_dvalue d d0 -> P d d0.
   Proof.
-    intros b elts dt.
-    exact (@eq_refl _ (match dt with
-        | DTYPE_Array v sz t => val <- freeze_elts t elts [] ;; ret (DVALUE_Array v val)
-        | _ => RAISE "freeze: type mismatch non-array type" end)).
+    intros P HB HS HA d.
+    induction d using dvalue_ind.
+    all: intros ? HI; inv HI; auto.
+    - apply HS; auto.
+      match goal with
+      | F : Forall2 I2F_dvalue ?l _, IH : Forall _ ?l |- _ =>
+          revert IH; induction F
+      end; intros FIH; auto;
+        inv FIH; apply Forall2_cons; auto.
+    - apply HA; auto.
+      match goal with
+      | F : Forall2 I2F_dvalue ?l _, IH : Forall _ ?l |- _ =>
+          revert IH; induction F
+      end; intros FIH; auto;
+        inv FIH; apply Forall2_cons; auto.
   Qed.
 
-  Lemma freeze_fields_nil : forall acc, freeze_fields [] [] acc = ret (rev_append acc []).
-  Proof. intros acc; exact (@eq_refl _ (ret (rev_append acc []))). Qed.
+  Variant I2F_EOU {A1 A2} (RR : A1 -> A2 -> Prop) : EOU A1 -> EOU A2 -> Prop :=
+    | I2F_EOU_ret a1 a2 : RR a1 a2 -> I2F_EOU RR (raise_ret a1) (raise_ret a2)
+    | I2F_EOU_error s1 s2 : I2F_EOU RR (raise_error s1) (raise_error s2)
+    | I2F_EOU_ub s m : I2F_EOU RR (raise_ub s) m
+    | I2F_EOU_oom m s : I2F_EOU RR m (raise_oom s)
+  .
 
-  Lemma freeze_fields_nil_cons : forall t ts acc, freeze_fields [] (t::ts) acc = RAISE MISMATCH.
-  Proof. intros; exact (@eq_refl _ (RAISE MISMATCH)). Qed.
+  Variant MaybePoisonRel {A1 A2} (RR : A1 -> A2 -> Prop) : MaybePoison A1 -> MaybePoison A2 -> Prop :=
+    | MaybePoison_NoPois a1 a2 : RR a1 a2 -> MaybePoisonRel RR (NoPois a1) (NoPois a2)
+    | MaybePoison_Pois : MaybePoisonRel RR (@Pois A1) (@Pois A2).
 
-  Lemma freeze_fields_cons_nil : forall v vs acc, freeze_fields (v::vs) [] acc = RAISE MISMATCH.
-  Proof. intros; exact (@eq_refl _ (RAISE MISMATCH)). Qed.
+  Variant I2F_EOUP {A1 A2} (RR : A1 -> A2 -> Prop) : EOUP A1 -> EOUP A2 -> Prop :=
+    | I2F_EOUP_ret a1 a2 : RR a1 a2 -> I2F_EOUP RR (raise_ret (NoPois a1)) (raise_ret (NoPois a2))
+    | I2F_EOUP_poison : I2F_EOUP RR (raise_ret (@Pois A1)) (raise_ret (@Pois A2))
+    | I2F_EOUP_error s1 s2 : I2F_EOUP RR (raise_error s1) (raise_error s2)
+    | I2F_EOUP_ub s m : I2F_EOUP RR (raise_ub s) m
+    | I2F_EOUP_oom m s : I2F_EOUP RR m (raise_oom s).
 
-  Lemma freeze_fields_cons : forall v vs t ts acc,
-      freeze_fields (v::vs) (t::ts) acc = x <- FRZ t v ;; freeze_fields vs ts (x :: acc).
-  Proof. intros; exact (@eq_refl _ (x <- FRZ t v ;; freeze_fields vs ts (x :: acc))). Qed.
+  Lemma I2F_EOUP_EOU {A1 A2} (RR : A1 -> A2 -> Prop) (c1 : EOUP A1) (c2 : EOUP A2) :
+    I2F_EOUP RR c1 c2 ->
+    I2F_EOU (MaybePoisonRel RR) c1 c2.
+  Proof.
+    intros H.
+    inversion H; subst; constructor.
+    eapply MaybePoison_NoPois. auto.
+    apply MaybePoison_Pois.
+  Qed.
 
-  Lemma freeze_elts_nil : forall t acc, freeze_elts t [] acc = ret (rev_append acc []).
-  Proof. intros t acc; exact (@eq_refl _ (ret (rev_append acc []))). Qed.
 
-  Lemma freeze_elts_cons : forall t v vs acc,
-      freeze_elts t (v::vs) acc = x <- FRZ t v ;; freeze_elts t vs (x :: acc).
-  Proof. intros; exact (@eq_refl _ (x <- FRZ t v ;; freeze_elts t vs (x :: acc))). Qed.
+  
 
-End FreezeUnfold.
+  Hint Constructors I2F_EOU : core.
+  Hint Constructors I2F_EOUP : core.
+  Hint Constructors MaybePoisonRel : core.
 
-Arguments freeze_fields {Pa E HD HF HO HU}.
-Arguments freeze_elts {Pa E HD HF HO HU}.
+  Ltac cbnn := cbn.
+
+
+(** [I2F_EOU] is reflexive at [eq]: parameter-independent pure
+      computations (e.g. type guards, which mention no value) are related
+      to themselves for free, with no case analysis on their input. *)
+Lemma I2F_EOU_refl {A} (m : EOU A) : I2F_EOU eq m m.
+Proof.
+  destruct m; auto.
+Qed.
+
+(** Compatibility of [I2F_EOU] with the monadic structure of [EOU]. *)
+Lemma I2F_EOU_bind {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
+  (m1 : EOU A1) (m2 : EOU A2) (k1 : A1 -> EOU B1) (k2 : A2 -> EOU B2) :
+  I2F_EOU RA m1 m2 ->
+  (forall a1 a2, RA a1 a2 -> I2F_EOU RB (k1 a1) (k2 a2)) ->
+  I2F_EOU RB (bind m1 k1) (bind m2 k2).
+Proof.
+  intros [] KEQ; cbn; eauto.
+Qed.
+
+(** Compatibility of [I2F_EOUP] with the monadic structure of [EOUP]. *)
+Lemma I2F_EOUP_bind {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
+  (m1 : EOUP A1) (m2 : EOUP A2) (k1 : A1 -> EOUP B1) (k2 : A2 -> EOUP B2) :
+  I2F_EOUP RA m1 m2 ->
+  (forall a1 a2, RA a1 a2 -> I2F_EOUP RB (k1 a1) (k2 a2)) ->
+  I2F_EOUP RB (bind m1 k1) (bind m2 k2).
+Proof.
+  intros [] KEQ; cbn; eauto.
+Qed.
+
+
+Lemma I2F_EOU_map_monad {A B1 B2} (RB : B1 -> B2 -> Prop)
+  (f1 : A -> EOU B1) (f2 : A -> EOU B2) (l : list A) :
+  (forall a, In a l -> I2F_EOU RB (f1 a) (f2 a)) ->
+  I2F_EOU (Forall2 RB) (map_monad f1 l) (map_monad f2 l).
+Proof.
+  induction l as [| a l IH]; intros HIN; cbn.
+  - now constructor.
+  - eapply I2F_EOU_bind; [apply HIN; now left|].
+    intros b1 b2 HB.
+    eapply I2F_EOU_bind; [apply IH; intros; apply HIN; now right|].
+    intros bs1 bs2 HBS.
+    do 2 constructor; auto.
+Qed.
+
+(** Compatibility of [I2F_EOU] with [vec_loop] over pairwise-related
+      lists of pairs. *)
+Lemma I2F_EOU_vec_loop {A1 A2 B1 B2 C1 C2}
+  (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop) (RC : C1 -> C2 -> Prop)
+  (f1 : A1 -> B1 -> EOU C1) (f2 : A2 -> B2 -> EOU C2) :
+  forall l1 l2,
+    Forall2 (prod_rel RA RB) l1 l2 ->
+    (forall a b a' b', RA a a' -> RB b b' -> I2F_EOU RC (f1 a b) (f2 a' b')) ->
+    I2F_EOU (Forall2 RC) (vec_loop f1 l1) (vec_loop f2 l2).
+Proof.
+  intros l1 l2 F HF; induction F; cbn.
+  - do 2 constructor.
+  - destruct x as [a b], y as [a' b'], H as [Ha Hb]; cbn in *.
+    eapply I2F_EOU_bind; [apply IHF|].
+    intros acc1 acc2 HACC.
+    eapply I2F_EOU_bind; [now apply HF|].
+    intros v1 v2 HV.
+    do 2 constructor; auto.
+Qed.
+
+(** [I2F_EOU_map_monad] generalized to two [Forall2]-related lists. *)
+Lemma I2F_EOU_map_monad2 {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
+  (f1 : A1 -> EOU B1) (f2 : A2 -> EOU B2) :
+  forall l1 l2,
+    Forall2 RA l1 l2 ->
+    (forall a1 a2, RA a1 a2 -> I2F_EOU RB (f1 a1) (f2 a2)) ->
+    I2F_EOU (Forall2 RB) (map_monad f1 l1) (map_monad f2 l2).
+Proof.
+  intros l1 l2 F HF; induction F; cbn.
+  - do 2 constructor.
+  - eapply I2F_EOU_bind; [now apply HF|].
+    intros b1 b2 HB.
+    eapply I2F_EOU_bind; [apply IHF|].
+    intros bs1 bs2 HBS.
+    do 2 constructor; auto.
+Qed.
+
+
+(** [I2F_EOUP_map_monad] generalized to two [Forall2]-related lists. *)
+Lemma I2F_EOUP_map_monad2 {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
+  (f1 : A1 -> EOUP B1) (f2 : A2 -> EOUP B2) :
+  forall l1 l2,
+    Forall2 RA l1 l2 ->
+    (forall a1 a2, RA a1 a2 -> I2F_EOUP RB (f1 a1) (f2 a2)) ->
+    I2F_EOUP (Forall2 RB) (map_monad f1 l1) (map_monad f2 l2).
+Proof.
+  intros l1 l2 F HF; induction F; cbn.
+  - do 2 constructor.
+  - eapply I2F_EOUP_bind; [now apply HF|].
+    intros b1 b2 HB.
+    eapply I2F_EOUP_bind; [apply IHF|].
+    intros bs1 bs2 HBS.
+    do 2 constructor; auto.
+Qed.    
+
+(** [I2F_EOU] is monotone in its result relation: massaging the
+      accumulator invariant of [I2F_EOU_map_monad_acc2] into the shape
+      expected at each recursive call needs nothing more than
+      strengthening the postcondition. *)
+Lemma I2F_EOU_mono {A1 A2} (RR RR' : A1 -> A2 -> Prop) (m1 : EOU A1) (m2 : EOU A2) :
+  (forall a1 a2, RR a1 a2 -> RR' a1 a2) ->
+  I2F_EOU RR m1 m2 -> I2F_EOU RR' m1 m2.
+Proof.
+  intros SUB []; constructor; auto.
+Qed.
+
+(** [I2F_EOU_map_monad2] for [map_monad_acc]: the tail-recursive,
+      accumulator-passing sibling of [map_monad] used by
+      [get_consecutive_ptrs]/[read_bytes] for performance
+      (see [Semantics/Implementations/Memory.v]). The accumulator
+      invariant tracks, for any pair of related accumulators, that the
+      result is the accumulator (reversed) followed by a [RB]-related
+      suffix; [rev_append (b :: acc) bs' = rev_append acc (b :: bs')]
+      holds by a single unfolding step of [rev_append], which is what
+      lets the induction thread through the accumulator update. *)
+Lemma I2F_EOU_map_monad_acc2 {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
+  (f1 : A1 -> EOU B1) (f2 : A2 -> EOU B2) :
+  forall l1 l2,
+    Forall2 RA l1 l2 ->
+    (forall a1 a2, RA a1 a2 -> I2F_EOU RB (f1 a1) (f2 a2)) ->
+    I2F_EOU (Forall2 RB) (map_monad_acc f1 l1) (map_monad_acc f2 l2).
+Proof.
+  intros l1 l2 F HF.
+  unfold map_monad_acc.
+  assert (H : forall xs1 xs2, Forall2 RA xs1 xs2 -> forall acc1 acc2,
+             I2F_EOU
+               (fun r1 r2 =>
+                  exists bs1 bs2,
+                    r1 = rev_append acc1 bs1 /\
+                    r2 = rev_append acc2 bs2 /\
+                    Forall2 RB bs1 bs2)
+               ((fix loop acc l :=
+                   match l with
+                   | [] => ret (rev_append acc [])
+                   | a::l' => b <- f1 a;; loop (b::acc) l'
+                   end) acc1 xs1)
+               ((fix loop acc l :=
+                   match l with
+                   | [] => ret (rev_append acc [])
+                   | a::l' => b <- f2 a;; loop (b::acc) l'
+                   end) acc2 xs2)).
+  { intros xs1 xs2 FA; induction FA as [| x1 x2 xs1 xs2 Rx FA' IH]; intros acc1 acc2; cbn.
+    - constructor.
+      exists [], []; auto.
+    - eapply I2F_EOU_bind; [now apply HF |].
+      intros b1 b2 HB.
+      eapply I2F_EOU_mono; [| apply (IH (b1::acc1) (b2::acc2))].
+      intros r1 r2 (bs1 & bs2 & -> & -> & HBS).
+      exists (b1::bs1), (b2::bs2); auto.
+  }
+  eapply I2F_EOU_mono; [| apply (H l1 l2 F [] [])].
+  intros r1 r2 (bs1 & bs2 & -> & -> & HBS); auto.
+Qed.
 
 
 (** ** Per-bit freeze of a byte value
@@ -216,156 +359,6 @@ Qed.
 (* keep [freeze_mixed_bits] folded under [cbn] so [I2F_freeze_mixed_bits] applies *)
 #[local] Arguments freeze_mixed_bits : simpl never.
 
-(** Generic [freeze]/[freeze_base], parameterized over the single event
-      they trigger: [draw]. The MCFG and CFG instances then differ only in
-      the [draw]-refinement fed in ([I2F_draw_MCFG] / [I2F_draw_CFG]). *)
-Lemma I2F_freeze_base_gen {E1 E2}
-  `{@DrawE PInf -< E1} `{FailureE -< E1} `{OOME -< E1} `{UBE -< E1}
-  `{@DrawE PFin -< E2} `{FailureE -< E2} `{OOME -< E2} `{UBE -< E2}
-  {Rcutl : pred1 E1} {Rcutr : pred1 E2}
-  {REv : prerel E1 E2} {RAns : postrel E1 E2}
-  (Hdraw : forall dt, ruttc Rcutl Rcutr REv RAns I2F_dvalue (draw dt) (draw dt))
-  (dt:dtyp) (a : @dvalue_base PInf) (b : @dvalue_base PFin) :
-  I2F_dvalue_base a b ->
-  ruttc Rcutl Rcutr REv RAns I2F_dvalue (freeze_base dt a) (freeze_base dt b).
-Proof.
-  intros HDV; destruct HDV as [| | | | | | | sz bv bv' HBV]; cbn;
-    try solve [ apply ruttc_ret; auto
-              | apply refine_dvalue_base_map_gen; apply ruttc_ret; auto
-              | apply Hdraw ].
-  (* [DVALUE_B]: only a [BYTE_Mixed] with poison bits draws *)
-  destruct HBV as [i | p p' n HA | bits bits' F];
-    try solve [ apply refine_dvalue_base_map_gen; apply ruttc_ret;
-                repeat constructor; auto ].
-  rewrite (I2F_existsb_poison_bits F).
-  destruct (existsb is_poison_bit bits');
-    [| apply refine_dvalue_base_map_gen; apply ruttc_ret; repeat constructor; auto ].
-  rbind I2F_dvalue; [apply Hdraw |].
-  intros r1 r2 HR; apply ruttc_ret.
-  do 2 constructor.
-  apply I2F_freeze_mixed_bits; [now apply I2F_draw_Z | exact F].
-Qed.
-
-(** The [FailureE] branches of [freeze]: a value/type shape mismatch
-    raises on *both* sides at once (the two [dvalue]s are [I2F_dvalue]-
-    related, hence of the same shape and length, and the [dtyp] is
-    shared), so all we need of [REv] is that it relates [Throw] to
-    [Throw] --- the same side condition [I2F_refine_lift_gen] asks for,
-    discharged by [I2FE_MCFG_Throw] / [I2FE_CFG_Throw]. This is the extra
-    constraint [freeze] now imposes that [freeze_base] does not: the old
-    [map_monad]-based [freeze] could not fail. *)
-Lemma I2F_raise_gen {E1 E2}
-  `{FailureE -< E1} `{FailureE -< E2}
-  {Rcutl : pred1 E1} {Rcutr : pred1 E2}
-  {REv : prerel E1 E2} {RAns : postrel E1 E2}
-  (HThrow : forall u1 u2 : unit,
-      REv void void (subevent _ (Throw u1)) (subevent _ (Throw u2)))
-  {A1 A2} (RR : A1 -> A2 -> Prop) (s1 s2 : string) :
-  ruttc Rcutl Rcutr REv RAns RR (raise s1) (raise s2).
-Proof. apply ruttc_trigger_cast, HThrow. Qed.
-
-(** The two inner loops, each by induction on the [Forall2] carrying the
-    induction hypothesis of [I2F_freeze_gen], generalized over the
-    accumulators. In [freeze_fields] the field types are consumed in
-    lockstep with the values, so the three mismatch branches
-    ([] / t::ts, v::vs / [], and the [dtyp] guard) fire simultaneously on
-    both sides. *)
-Lemma I2F_freeze_fields_gen {E1 E2}
-  `{@DrawE PInf -< E1} `{FailureE -< E1} `{OOME -< E1} `{UBE -< E1}
-  `{@DrawE PFin -< E2} `{FailureE -< E2} `{OOME -< E2} `{UBE -< E2}
-  {Rcutl : pred1 E1} {Rcutr : pred1 E2}
-  {REv : prerel E1 E2} {RAns : postrel E1 E2}
-  (HThrow : forall u1 u2 : unit,
-      REv void void (subevent _ (Throw u1)) (subevent _ (Throw u2))) :
-  forall s1 s2,
-    Forall2 (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
-               forall dt, ruttc Rcutl Rcutr REv RAns I2F_dvalue (freeze dt a) (freeze dt b))
-      s1 s2 ->
-    forall dts acc1 acc2,
-      Forall2 I2F_dvalue acc1 acc2 ->
-      ruttc Rcutl Rcutr REv RAns (Forall2 I2F_dvalue)
-        (freeze_fields s1 dts acc1) (freeze_fields s2 dts acc2).
-Proof.
-  intros s1 s2 HF; induction HF as [| v1 v2 vs1 vs2 Hv HF IH];
-    intros [| t ts] acc1 acc2 HACC.
-  - rewrite 2 freeze_fields_nil; apply ruttc_ret; now apply Forall2_rev_append.
-  - rewrite 2 freeze_fields_nil_cons; now apply I2F_raise_gen.
-  - rewrite 2 freeze_fields_cons_nil; now apply I2F_raise_gen.
-  - rewrite 2 freeze_fields_cons.
-    rbind I2F_dvalue; [apply Hv |].
-    intros r1 r2 HR; apply IH; now constructor.
-Qed.
-
-Lemma I2F_freeze_elts_gen {E1 E2}
-  `{@DrawE PInf -< E1} `{FailureE -< E1} `{OOME -< E1} `{UBE -< E1}
-  `{@DrawE PFin -< E2} `{FailureE -< E2} `{OOME -< E2} `{UBE -< E2}
-  {Rcutl : pred1 E1} {Rcutr : pred1 E2}
-  {REv : prerel E1 E2} {RAns : postrel E1 E2} :
-  forall t s1 s2,
-    Forall2 (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
-               forall dt, ruttc Rcutl Rcutr REv RAns I2F_dvalue (freeze dt a) (freeze dt b))
-      s1 s2 ->
-    forall acc1 acc2,
-      Forall2 I2F_dvalue acc1 acc2 ->
-      ruttc Rcutl Rcutr REv RAns (Forall2 I2F_dvalue)
-        (freeze_elts t s1 acc1) (freeze_elts t s2 acc2).
-Proof.
-  intros t s1 s2 HF; induction HF as [| v1 v2 vs1 vs2 Hv HF IH];
-    intros acc1 acc2 HACC.
-  - rewrite 2 freeze_elts_nil; apply ruttc_ret; now apply Forall2_rev_append.
-  - rewrite 2 freeze_elts_cons.
-    rbind I2F_dvalue; [apply Hv |].
-    intros r1 r2 HR; apply IH; now constructor.
-Qed.
-
-(** The aggregate flag of the result ([DVALUE_Struct p] / [DVALUE_Array v])
-    is read off the *type*, which is shared, so the two sides agree on it
-    without any appeal to the relation between the input values. *)
-Lemma I2F_freeze_gen {E1 E2}
-  `{@DrawE PInf -< E1} `{FailureE -< E1} `{OOME -< E1} `{UBE -< E1}
-  `{@DrawE PFin -< E2} `{FailureE -< E2} `{OOME -< E2} `{UBE -< E2}
-  {Rcutl : pred1 E1} {Rcutr : pred1 E2}
-  {REv : prerel E1 E2} {RAns : postrel E1 E2}
-  (Hdraw : forall dt, ruttc Rcutl Rcutr REv RAns I2F_dvalue (draw dt) (draw dt))
-  (HThrow : forall u1 u2 : unit,
-      REv void void (subevent _ (Throw u1)) (subevent _ (Throw u2)))
-  (dt:dtyp) (a : @dvalue PInf) (b : @dvalue PFin) :
-  I2F_dvalue a b ->
-  ruttc Rcutl Rcutr REv RAns I2F_dvalue (freeze dt a) (freeze dt b).
-Proof.
-  intros HDV; revert dt.
-  induction HDV as [b1 b2 HB | p s1 s2 HF IH | v s1 s2 HF IH]; intros dt.
-  - rewrite 2 freeze_Base_eq; now apply (I2F_freeze_base_gen Hdraw).
-  - rewrite 2 freeze_Struct_eq.
-    destruct dt; try now apply I2F_raise_gen.
-    rbind (Forall2 I2F_dvalue).
-    + now apply I2F_freeze_fields_gen.
-    + intros ?? HR; apply ruttc_ret; now constructor.
-  - rewrite 2 freeze_Array_eq.
-    destruct dt; try now apply I2F_raise_gen.
-    rbind (Forall2 I2F_dvalue).
-    + now apply I2F_freeze_elts_gen.
-    + intros ?? HR; apply ruttc_ret; now constructor.
-Qed.
-
-(** [draw] refined by itself at the MCFG signature --- the sole
-      event-triggering step of [freeze]/[freeze_base]. *)
-Lemma I2F_draw_MCFG : forall dt,
-    I2F_refine_MCFG I2F_dvalue (draw dt) (draw dt).
-Proof. intros; unfold I2F_refine_MCFG, draw; rstep. Qed.
-
-Lemma I2F_freeze_base dt a b :
-  I2F_dvalue_base a b ->
-  I2F_refine (freeze_base dt a) (freeze_base dt b).
-Proof. intros H; unfold I2F_refine, I2F_refine_MCFG; now apply (I2F_freeze_base_gen I2F_draw_MCFG). Qed.
-
-Lemma I2F_freeze dt a b :
-  I2F_dvalue a b ->
-  I2F_refine (freeze dt a) (freeze dt b).
-Proof.
-  intros H; unfold I2F_refine, I2F_refine_MCFG;
-    now apply (I2F_freeze_gen I2F_draw_MCFG I2FE_MCFG_Throw).
-Qed.
 
 (** The pure content of the [EXP_Integer] case, and the one place where
       the 14-way case analysis on [dtyp] happens. *)
@@ -378,9 +371,8 @@ Proof with (cbn; repeat constructor).
   destruct dt...
   (* [DTYPE_Iptr]: the finite side either OOMs ([I2F_EOU_oom]) or
        returns [repr x] with [x] in range, so that [unsigned (repr x) = x]. *)
-  unfold from_Z_bits.
-  destruct ((denote_int_syntax x <=? @Integers.max_unsigned 64)%Z
-            && (denote_int_syntax x >=? 0)%Z) eqn:EQ...
+  cbv delta [from_Z_bits] beta.
+  match goal with |- context [if ?c then _ else _] => destruct c eqn:EQ end...
   apply andb_prop in EQ as [LE GE].
   apply Z.leb_le in LE; apply Z.geb_le in GE...
   red; rewrite Integers.unsigned_repr; [reflexivity | lia].
@@ -414,7 +406,7 @@ Proof.
     destruct t; cbn;
       try (unfold default_dvalue_of_dtyp_i);
       try (destruct fp; cbn); auto 8.
-    do 4 constructor.
+    all: repeat constructor.
   - (* DTYPE_Struct *)
     eapply I2F_EOU_bind; [apply I2F_EOU_map_monad; auto|].
     intros; do 2 constructor; auto.
@@ -663,19 +655,19 @@ Proof.
   - (* Mul: the finite side OOMs on overflow; the left side carries a
          vacuous [z >? z] guard. *)
     rewrite Z_gtb_irrefl; cbn.
-    destruct ((unsigned x' * unsigned y' >? @Integers.max_unsigned 64)%Z) eqn:B; cbn; auto.
+    destruct ((unsigned x' * unsigned y' >? @Integers.max_unsigned pbits)%Z) eqn:B; cbn; auto.
     rewrite Z.gtb_ltb, Z.ltb_ge in B.
-    assert (RANGE : (0 <= unsigned x' * unsigned y' <= @Integers.max_unsigned 64)%Z).
+    assert (RANGE : (0 <= unsigned x' * unsigned y' <= @Integers.max_unsigned pbits)%Z).
     { pose proof (Integers.unsigned_range x'); pose proof (Integers.unsigned_range y'); nia. }
     rewrite Integers.unsigned_repr; auto.
     rewrite Z_gtb_irrefl; cbn.
     do 2 constructor; red; rewrite Integers.unsigned_repr; auto.
   - (* Shl: same shape as Mul *)
     rewrite Z_gtb_irrefl; cbn.
-    destruct ((Z.shiftl (unsigned x') (unsigned y') >? @Integers.max_unsigned 64)%Z) eqn:B;
+    destruct ((Z.shiftl (unsigned x') (unsigned y') >? @Integers.max_unsigned pbits)%Z) eqn:B;
       cbn; auto.
     rewrite Z.gtb_ltb, Z.ltb_ge in B.
-    assert (RANGE : (0 <= Z.shiftl (unsigned x') (unsigned y') <= @Integers.max_unsigned 64)%Z).
+    assert (RANGE : (0 <= Z.shiftl (unsigned x') (unsigned y') <= @Integers.max_unsigned pbits)%Z).
     { pose proof (Integers.unsigned_range x'); split; auto.
       apply Z.shiftl_nonneg; lia. }
     rewrite Integers.unsigned_repr; auto.
@@ -903,8 +895,8 @@ Ltac i2f_scalar_case base_lemma H1 H2 :=
    (a concrete array, or the scalar poison) to related lane lists, or
    fails on both sides. *)
 Ltac i2f_vector_case base_lemma sz H1 H2 :=
-  let V1 := fresh "V" in
-  let V2 := fresh "V" in
+  let V1 := fresh "VA" in
+  let V2 := fresh "VB" in
   pose proof (I2F_vector_elts sz H1) as V1;
   pose proof (I2F_vector_elts sz H2) as V2;
   destruct (vector_elts sz _) as [?|], (vector_elts sz _) as [?|] in V1 |- *;
@@ -1410,7 +1402,7 @@ Qed.
 Lemma I2F_from_Z : forall z, I2F_EOU I2F_Iptr (@from_Z IPZ z) (@from_Z IP64Bit z).
 Proof.
   intros z; cbn; unfold from_Z_bits.
-  destruct ((z <=? @Integers.max_unsigned 64) && (z >=? 0))%Z eqn:RANGE.
+  destruct ((z <=? @Integers.max_unsigned pbits) && (z >=? 0))%Z eqn:RANGE.
   - constructor.
     red.
     apply andb_prop in RANGE as [LE GE].
@@ -1891,8 +1883,8 @@ Lemma I2F_alloc_size_dtyp : forall t,
 Proof. reflexivity. Qed.
 
 Lemma I2F_max_alignment : forall ts,
-    @max_preferred_dtyp_alignment (@SIZE PInf) ts
-    = @max_preferred_dtyp_alignment (@SIZE PFin) ts.
+    @struct_alignment (@SIZE PInf) ts
+    = @struct_alignment (@SIZE PFin) ts.
 Proof. reflexivity. Qed.
 
 (** Deserialization: related byte lists deserialize to related values;
@@ -1904,7 +1896,8 @@ Lemma I2F_dvalue_well_defined : forall v1 v2,
     I2F_dvalue v1 v2 ->
     @dvalue_well_defined PInf v1 = @dvalue_well_defined PFin v2.
 Proof.
-  intros v1 v2 H; induction H as [b b' Hb | p s1 s2 _ IH | v s1 s2 _ IH] using I2F_dvalue_ind; cbn.
+  apply (@I2F_dvalue_ind (fun v1 v2 => @dvalue_well_defined PInf v1 = @dvalue_well_defined PFin v2));
+    [intros b b' Hb | intros p s1 s2 _ IH | intros v s1 s2 _ IH]; cbn.
   - destruct Hb; cbn; auto.
     match goal with HB : I2F_dvalue_bv _ _ |- _ => destruct HB as [| | bits bits' Hbits] end;
       cbn; auto.
@@ -1993,7 +1986,7 @@ Proof.
        that the field loop runs in lockstep.
        [destruct p] comes first because it makes the [if p then None else
        Some ...] padding selector reduce, discarding the
-       [max_preferred_dtyp_alignment fields] payload.  Without that, [goL]
+       [struct_alignment fields] payload.  Without that, [goL]
        below mentions [fields] and the induction on [fields] stops
        [fold goL] from matching.  The two flavours then have identical
        scripts. *)
@@ -2238,11 +2231,11 @@ Section SerUnfold.
           let '(offset, acc) := accumulate_padding offset pad acc in
           ret (accumulate_padding offset tail_align acc)
       | f::fs, dt::dts =>
-          let a := preferred_alignment (dtyp_alignment dt) in
+          let a := abi_alignment (dtyp_alignment dt) in
           let ssz := store_size_dtyp dt in
           let asz := alloc_size_dtyp dt in
           let '(offset, acc) :=
-            accumulate_padding offset (if pad then Some a else None) acc in
+            accumulate_padding offset (if pad is Some _ then Some a else None) acc in
           (* the field is laid out from its own start; the parent adds its
              extent (see [MemoryBytes.acc_dvalue_to_memory_bytes_h]) *)
           '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
@@ -2275,7 +2268,7 @@ Section SerUnfold.
   Lemma ser_Struct_eq : forall packed dts b fields offset tail_align acc,
       acc_dvalue_to_memory_bytes_h (DTYPE_Struct packed dts) (DVALUE_Struct b fields) offset tail_align acc =
         accumulate_struct_bytes tail_align
-          (if packed then None else Some (max_preferred_dtyp_alignment dts))
+          (if packed then None else Some (struct_alignment dts))
           fields dts offset acc.
   Proof. reflexivity. Qed.
 
@@ -2322,9 +2315,9 @@ Section SerUnfold.
 
   Lemma acc_struct_cons : forall tail_align pad f fs dt dts offset acc,
       accumulate_struct_bytes tail_align pad (f::fs) (dt::dts) offset acc =
-        let a := preferred_alignment (dtyp_alignment dt) in
+        let a := abi_alignment (dtyp_alignment dt) in
         let '(offset, acc) :=
-          accumulate_padding offset (if pad then Some a else None) acc in
+          accumulate_padding offset (if pad is Some _ then Some a else None) acc in
         '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
         let '(offset'', bs') :=
           accumulate_padding_bytes (offset + coff)%N
@@ -2408,7 +2401,7 @@ Proof.
   - (* B *) now apply I2F_memory_byte_of_dvalue_bv.
 Qed.
 
-Local Notation SER :=
+Local Abbreviation SER :=
   (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
      forall dt offset pad_to acc acc',
        Forall2 I2F_memory_byte acc acc' ->
@@ -2722,24 +2715,7 @@ Proof.
        end.
 Qed.
 
-Lemma I2F_convert ct t_from t_to a b :
-  I2F_dvalue a b ->
-  I2F_refine (convert ct t_from a t_to) (convert ct t_from b t_to).
-Proof.
-  intros R.
-  destruct ct.
-  - cbn.
-    destruct (dtyp_eqb t_from t_to); auto.
-    break_match_goal_safe.
-    apply I2F_refine_lift.
-    apply I2F_bitcast_bytes; auto.
-    rstep. constructor.
-  - cbn.
-    apply I2F_refine_lift.
-    apply I2F_convert_pure; auto.
-  - cbn.
-    rstep.
-Qed.      
+
 
 
 (** * eval_gep *)
@@ -3202,155 +3178,10 @@ Proof.
         intros; constructor; apply I2F_canonicalize_agg; auto.
 Qed.
     
-Lemma I2F_denote_exp :
-  forall (e : exp dtyp) τ, I2F_refine (@denote_exp PInf τ e) (@denote_exp PFin τ e).
-Proof with try (rstep || cbnn; simp I2FE_Failure; reflexivity).
-  induction e.
-  - destruct id; intros; cbn...
-  - intros [d|]; cbn...
-    apply I2F_refine_lift, I2F_denote_int_syntax_as_int.
-  - intros [d|]; cbn...
-    apply I2F_refine_lift, I2F_denote_float_syntax_as_float.
-  - destruct b; intros ?; cbn...
-  - intros; cbn...
-  - (* initializer *)
-    intros [d|]; cbn...
-    apply I2F_refine_lift, I2F_default_dvalue_of_dtyp.
-  - cbn; intros.
-    erbind.
-    + apply ruttc_map_monad.
-      intros [d e] HIN; now apply (H (d,e)).
-    + intros * HF...
-  - (* EXP_Undef: poison at the literal's type *)
-    intros [d|]; cbn -[poison_of_dtyp]; [rstep; apply I2F_poison_of_dtyp | idtac]...
-  - (* EXP_Poison *)
-    intros [d|]; cbn -[poison_of_dtyp]; [rstep; apply I2F_poison_of_dtyp | idtac]...
-  - (* EXP_Struct: the literal is canonicalised ([canonicalize_agg]), at a
-       type read off its fields, the same on both sides *)
-    cbn -[canonicalize_agg]; intros.
-    erbind.
-    + apply ruttc_map_monad.
-      intros [d e] HIN; now apply (H (d,e)).
-    + intros * HF; rstep; apply I2F_canonicalize_agg; auto.
-  - (* EXP_Packed_struct: the [dtyp] guard is a pure, parameter-free
-         computation, related to itself by reflexivity of [I2F_EOU] ---
-         no case analysis on the type. *)
-    cbn -[canonicalize_agg]; intros.
-    erbind.
-    + apply I2F_refine_lift, I2F_EOU_refl.
-    + intros [] [] _.
-      erbind.
-      * apply ruttc_map_monad.
-        intros [d e] HIN; now apply (H (d,e)).
-      * intros * HF; rstep; apply I2F_canonicalize_agg; auto.
-  - (* EXP_Array *)
-    cbn -[canonicalize_agg]; intros.
-    erbind.
-    + apply ruttc_map_monad.
-      intros [d e] HIN; now apply (H (d,e)).
-    + intros * HF; rstep; apply I2F_canonicalize_agg; auto.
-  - (* EXP_Vector *)
-    cbn -[canonicalize_agg]; intros.
-    erbind.
-    + apply ruttc_map_monad.
-      intros [d e] HIN; now apply (H (d,e)).
-    + intros * HF; rstep; apply I2F_canonicalize_agg; auto.
-  - cbn; intros.
-    erbind; [apply IHe1 | intros].
-    erbind; [apply IHe2 | intros].
-    apply I2F_refine_lift, I2F_eval_iop...
-  - destruct v; cbn; intros.
-    erbind; [apply IHe | intros].
-    apply I2F_refine_lift, I2F_eval_fneg...
-  - cbn; intros.
-    erbind; [apply IHe1 | intros].
-    erbind; [apply IHe2 | intros].
-    apply I2F_refine_lift, I2F_eval_icmp; eauto.
-  - cbn; intros.
-    erbind; [apply IHe1 | intros].
-    erbind; [apply IHe2 | intros].
-    apply I2F_refine_lift, I2F_eval_fop; eauto.
-  - cbn; intros.
-    erbind; [apply IHe1 | intros].
-    erbind; [apply IHe2 | intros].
-    apply I2F_refine_lift, I2F_eval_fcmp; eauto.
-  - cbn; intros _.
-    erbind; [apply IHe | intros].
-    apply I2F_convert; eauto.
-  - destruct ptrval; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind.
-    + apply ruttc_map_monad.
-      intros [x y] HIN; now apply (H (x,y)).
-    + intros; apply I2F_refine_lift, I2F_eval_gep; eauto.
-  - destruct vec, idx; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind; [apply IHe0 | intros].
-    apply I2F_refine_lift, I2F_extract_element; eauto.
-  - destruct vec, elt, idx; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind; [erbind; [apply IHe0 | intros] | intros].
-    apply I2F_refine_lift,I2F_dvalue_to_dvalue_base; auto.
-    erbind; [apply IHe1 | intros].
-    apply I2F_refine_lift, I2F_insert_element; auto.
-  - destruct vec1,vec2,idxmask; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind; [apply IHe0 | intros].
-    erbind; [apply IHe1 | intros].
-    apply I2F_refine_lift, I2F_shuffle_vector; auto.
-  - destruct vec; cbn; intros _.
-    erbind; [apply IHe | intros].
-    apply I2F_refine_lift, I2F_extract_value; eauto.
-  - destruct vec, elt; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind; [apply IHe0 | intros].
-    apply I2F_refine_lift, I2F_insert_value; eauto.
-  - destruct cnd,v1,v2; cbn; intros _.
-    erbind; [apply IHe | intros].
-    erbind; [apply IHe0 | intros].
-    erbind; [apply IHe1 | intros].
-    apply I2F_refine_lift, I2F_eval_select; auto.
-  - destruct v; cbn; intros _.
-    erbind; [apply IHe | intros].
-    apply I2F_freeze; auto.
-  - cbn; intros _...
-  - cbn; intros _; destruct m...
-    all: try now rstep; constructor; eauto.
-    destruct tv; cbn.
-    eapply H; eauto.
-  - (* EXP_Splat: the vector-type accessor is a pure, parameter-free
-         computation, related to itself by reflexivity of [I2F_EOU] ---
-         no case analysis on the type. *)
-    destruct elt; cbn; intros.
-    erbind.
-    + apply I2F_refine_lift, I2F_EOU_refl.
-    + intros [sz t'] ? <-; cbn -[canonicalize_agg].
-      erbind; [apply IHe |].
-      intros ? ? HR; rstep.
-      apply I2F_canonicalize_agg; apply Forall2_repeat; auto.
-  - (* EXP_BlockAddress: a global read, like [EXP_Ident] *)
-    intros; cbn...
-Qed.
 
-Lemma I2F_denote_exp' :
-  forall e τ,
-    I2F_refine_CFG I2F_dvalue (@denote_exp' PInf τ e) (@denote_exp' PFin τ e).
-Proof. 
-  unfold denote_exp', withCall.
-  intros.
-  unfold I2F_refine_CFG.
-  eapply ruttc_translate_inr'; cycle -1.
-  apply I2F_denote_exp.
-  all:clear.
-  - exact I2F_cutUB_CFG.
-  - exact I2F_cutOOM_CFG.
-  (* [rutt_cutoff.inr_prerel] of the (computing) sum is definitionally
-       its right component *)
-  - intros A B; split; intros e1 e2 HR.
-    + now destruct HR.
-    + now constructor.
-  - intros A B; split; intros [e1 a] [e2 b] HR.
-    + now destruct HR.
-    + now constructor.
-Qed.
+(** [F2I_EOU], target first, is [I2F_EOU] with its arguments exchanged. *)
+Lemma F2I_EOU_of {A1 A2} (RR : A1 -> A2 -> Prop) (m1 : EOU A1) (m2 : EOU A2) :
+  I2F_EOU RR m1 m2 -> F2I_EOU (fun y x => RR x y) m2 m1.
+Proof. intros []; constructor; auto. Qed.
 
+End I2FValues.

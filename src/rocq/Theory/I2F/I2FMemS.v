@@ -1,12 +1,23 @@
-(** * Relating computations in the [memS] free monad *)
+(** * Infinite to finite: computations of the memory monad
+
+    [memS] is a free monad over the state and the choices of the memory
+    model.  Two computations are related, source first as in
+    [I2FValues], when they agree step by step: the source may have
+    undefined behaviour, and the target may run out of memory or have
+    no behaviour ([Mstuck]), whatever the other does.  Both make the
+    same choices; that a choice of the target is one the source may
+    make is shown where the choices become branches ([I2FInterp]). *)
+
+From Stdlib Require Import List ZArith.
 
 From Vellvm Require Import
   Utils
   Semantics.EOU
-  Semantics.Interfaces.Memory.
+  Semantics.Interfaces.Memory
+  Theory.I2F.I2FValues.
 
-From Vellvm Require Import
-  Theory.I2F.Refinement.
+Import ListNotations.
+Import MonadNotation.
 
 Section I2F_MemS.
   Context {S1 S2 A1 A2 P : Type}.
@@ -17,6 +28,7 @@ Section I2F_MemS.
   | I2F_Merr  s1 s2 : I2F_memS RS RR (Merr s1) (Merr s2)
   | I2F_Mub_l s m2  : I2F_memS RS RR (Mub s) m2
   | I2F_Moom_r m1 s : I2F_memS RS RR m1 (Moom s)
+  | I2F_Mstuck_r m1 : I2F_memS RS RR m1 Mstuck
   | I2F_Mget  k1 k2 :
       (forall σ1 σ2, RS σ1 σ2 -> I2F_memS RS RR (k1 σ1) (k2 σ2)) ->
       I2F_memS RS RR (Mget k1) (Mget k2)
@@ -61,6 +73,7 @@ Section I2F_MemS.
     - constructor.
     - constructor.
     - constructor.
+    - constructor.
     - constructor; intros σ1 σ2 Hσ; eauto.
     - constructor; auto.
     - constructor; intros a; eauto.
@@ -84,6 +97,13 @@ Section I2F_MemS.
     I2F_memS RS (@Logic.eq Z) (next_key size align) (next_key size align).
   Proof.
     unfold next_key, Mnext_key.
+    constructor; intros a; constructor; auto.
+  Qed.
+
+  Lemma I2F_memS_place (RS : S1 -> S2 -> Prop) k (size align : N) :
+    I2F_memS RS (@Logic.eq placement) (place k size align) (place k size align).
+  Proof.
+    unfold place.
     constructor; intros a; constructor; auto.
   Qed.
 

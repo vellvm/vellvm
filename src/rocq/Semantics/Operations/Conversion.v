@@ -358,13 +358,13 @@ Section Convert.
         then ret dv
         else if bit_sizeof_dtyp t_from =? bit_sizeof_dtyp t_to
              then
-               EOU_to_itree (
+               EOU_to_ctree (
                    bytes <- dvalue_to_memory_bytes t_from dv None ;;
                    memory_bytes_to_dvalue bytes t_to
                  )
              else raise "unequal bitsize in cast"
     | CONV_Pure ct =>
-        EOU_to_itree (convert_pure ct t_from dv t_to)
+        EOU_to_ctree (convert_pure ct t_from dv t_to)
     | CONV_Impure ct => conv ct t_from dv t_to
     end.
 

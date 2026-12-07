@@ -1,17 +1,15 @@
-(** * I2F invariant for the pure annotation checks of [Semantics/Attributes.v]
+(** * Infinite to finite: the checks of attributes and metadata
 
-    Each pure check is an [EOU] computation; related inputs give related
-    results ([I2F_EOU]), which [I2F_denotation.v] lifts into the itree
-    semantics with [I2F_refine_lift'].  The checks that read memory
-    (section [MemoryChecks]) are itrees, and their lemmas are in
-    [I2F_denotation.v]. *)
+    The pure checks of [Semantics/Attributes.v] on related values, in
+    [EOU].  Ported from [Theory/I2F/I2F_attributes.v]. *)
 
-From Stdlib Require Import Lia Program.
+From Equations Require Import Equations.
+
+From Stdlib Require Import Lia Logic.ProofIrrelevance Program.Equality List String ZArith.
 
 From ExtLib Require Import Structures.Monads.
 
-From ITree Require Import
-  HeterogeneousRelations.
+From ITree Require Import Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
   Utils
@@ -21,18 +19,54 @@ From Vellvm Require Import
   Integers
   Interfaces.IPtr
   Interfaces.Params
+  Implementations.DataLayout
   Implementations.Pointer
   Implementations.Provenance
   Implementations.IPtrInfinite
   Implementations.IPtrFinite
-  Implementations.ParamsV.
+  Implementations.Memory
+  Implementations.ParamsV
+  Theory.MemoryBytesFacts
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics
+  Theory.I2F.I2FValues.
 
-From Vellvm Require Import
-  Theory.I2F.Refinement
-  Theory.I2F.I2F_exp.
-
+Import ListNotations.
 Import MonadNotation.
 Open Scope monad_scope.
+
+Section I2FAttributes.
+  Variable dl : data_layout.
+
+  #[local] Abbreviation PInf := (I2FRelations.PInf dl).
+  #[local] Abbreviation PFin := (I2FRelations.PFin dl).
+  #[local] Abbreviation I2F_Iptr := (@I2FRelations.I2F_Iptr dl).
+  #[local] Abbreviation I2F_Addr := (@I2FRelations.I2F_Addr dl).
+  #[local] Abbreviation I2F_memory_bit := (@I2FRelations.I2F_memory_bit dl).
+  #[local] Abbreviation I2F_dvalue_bv := (@I2FRelations.I2F_dvalue_bv dl _).
+  #[local] Abbreviation I2F_dvalue_base := (@I2FRelations.I2F_dvalue_base dl).
+  #[local] Abbreviation I2F_dvalue := (@I2FRelations.I2F_dvalue dl).
+  (* the width of an address of the finite model *)
+  #[local] Abbreviation pbits := (ptr_index_bits dl).
+  #[local] Abbreviation IP64Bit := (IPBit pbits).
+  (* keep the width folded *)
+  #[local] Arguments ptr_index_bits : simpl never.
+  (* [Integers.eq] is the one in scope otherwise *)
+  #[local] Abbreviation eq := Logic.eq.
+
+  Hint Constructors I2FRelations.I2F_memory_bit : core.
+  Hint Constructors I2FRelations.I2F_dvalue_bv : core.
+  Hint Constructors I2FRelations.I2F_dvalue_base : core.
+  Hint Constructors I2FRelations.I2F_dvalue : core.
+  Hint Unfold I2FRelations.I2F_Addr : core.
+  Hint Unfold I2FRelations.I2F_Iptr : core.
+
+  (** Related pointers have the same address, so every alignment check
+      ([ptr_aligned_to]) gives the same answer on both sides. *)
+  Hint Constructors I2F_EOU : core.
+  Hint Constructors I2F_EOUP : core.
+  Hint Constructors MaybePoisonRel : core.
+
 
 (** The explicit-alignment checks: related pointers are aligned alike
     ([I2F_Addr_ptr_aligned_to]), so both sides continue, or the infinite
@@ -47,6 +81,24 @@ Proof.
   break_match_goal; [ | now constructor].
   (* The two conditions differ in hidden instance arguments, so equate
      them by [apply] (up to conversion) rather than rewriting. *)
+  match goal with
+  | |- I2F_EOU _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+      assert (EQ : b1 = b2) by (apply I2F_Addr_ptr_aligned_to; assumption);
+      rewrite EQ; destruct b2
+  end; now constructor.
+Qed.
+
+(** The alignment of a load or a store: the one written, or the one the
+    layout gives the type, which is the same in both models. *)
+Lemma I2F_assert_access_alignment dt a1 a2 anns msg :
+  I2F_dvalue a1 a2 ->
+  I2F_EOU (fun _ _ => True)
+    (@assert_access_alignment PInf dt a1 anns msg)
+    (@assert_access_alignment PFin dt a2 anns msg).
+Proof.
+  intros H; unfold assert_access_alignment.
+  destruct (find_option ann_align anns); [now apply I2F_assert_aligned_to |].
+  inv H; [inv H0 | |]; cbn; try now constructor.
   match goal with
   | |- I2F_EOU _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
       assert (EQ : b1 = b2) by (apply I2F_Addr_ptr_aligned_to; assumption);
@@ -259,3 +311,29 @@ Proof.
   intros R; inversion R; subst; cbn; auto.
   match goal with HB : I2F_dvalue_base _ _ |- _ => inversion HB; subst; cbn; auto end.
 Qed.
+
+
+(** [select_switch] on related selectors and tables: the same block. *)
+Lemma I2F_select_switch :
+  forall v1 v2,
+    I2F_dvalue v1 v2 ->
+    forall sw1 sw2,
+      Forall2 (prod_rel I2F_dvalue Logic.eq) sw1 sw2 ->
+      forall db,
+        @select_switch PInf v1 db sw1 = @select_switch PFin v2 db sw2.
+Proof.
+  intros v1 v2 HV sw1 sw2 F; induction F; intros db; cbn; [reflexivity |].
+  destruct x as [xv xid], y as [yv yid].
+  destruct H as [HXY EQ]; cbn in HXY, EQ; subst.
+  inversion HV; subst; cbn; auto.
+  all: inversion HXY; subst; cbn; auto.
+  all: inv H0; cbn; auto.
+  all: inv H; cbn; auto.
+  destruct (Pos.eq_dec _ _); [| reflexivity].
+  destruct e; cbv [eq_rec_r eq_rec eq_rect Logic.eq_sym].
+  break_match_goal; auto.
+Qed.
+
+
+
+End I2FAttributes.

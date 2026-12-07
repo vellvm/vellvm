@@ -7,7 +7,7 @@ From ExtLib Require Import
   Programming.Eqv
   Data.String.
 
-From ITree Require Import ITree.
+From CTree Require Import CTree.
 
 From Vellvm Require Import
   Utils
@@ -24,7 +24,6 @@ From Flocq.IEEE754 Require Import
   Binary
   Bits.
 
-Import EqvNotation.
 (* end hide *)
 
 (** * Intrinsics VIR provides an easily extensible support for instrinsics.
@@ -274,7 +273,9 @@ Variant intrinsic_family : Set :=
 | Intr_memmove
 | Intr_memset
 | Intr_malloc
-| Intr_free.
+| Intr_free
+| Intr_lifetime_start
+| Intr_lifetime_end.
 
 (** The families named [llvm.<name>], and whether each is overloaded: an
     overloaded name is followed by the mangling of its type parameters
@@ -288,6 +289,11 @@ Definition intrinsic_table : list (string * bool * intrinsic_family) :=
     ("memcpy", true, Intr_memcpy);
     ("memmove", true, Intr_memmove);
     ("memset", true, Intr_memset);
+    (* with and without the mangling of the pointer type *)
+    ("lifetime.start", true, Intr_lifetime_start);
+    ("lifetime.start", false, Intr_lifetime_start);
+    ("lifetime.end", true, Intr_lifetime_end);
+    ("lifetime.end", false, Intr_lifetime_end);
     ("vellvm.internal.throw", false, Intr_throw);
     ("assume", false, Intr_assume);
     ("va_start", false, Intr_va_start);
@@ -417,7 +423,7 @@ Section Intrinsics.
  
   Open Scope string_scope.
 
-  Context {E} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE -< E} `{MemoryE -< E}.
+  Context {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE -< E} `{MemoryE -< E}.
     
   (* Each (pure) intrinsic is defined by a function of the following type.
 
@@ -432,12 +438,12 @@ Section Intrinsics.
    *)
   Definition pure_base_function := list dvalue_base -> EOU (dvalue_base + dvalue_base).
   Definition pure_function      := list dvalue -> EOU (dvalue + dvalue).
-  Definition semantic_function  := list dvalue -> option ptr -> itree E (dvalue + dvalue).
+  Definition semantic_function  := list dvalue -> option ptr -> ctree E B (dvalue + dvalue).
 
 
   (* Intrinsics semantic functions -------------------------------------------- *)
 
-  #[local] Notation retr x := (ret (inr x)).
+  #[local] Abbreviation retr x := (ret (inr x)).
   (* LANGREF: [llvm.fabs] is explicitly *not* a "floating-point math
      operation": it "acts directly on the underlying bit representation and
      never changes anything except possibly for the sign bit".  So its result
@@ -618,7 +624,7 @@ Section Intrinsics.
     | [] => Some []
     | v :: vs =>
         match dvalue_to_ival v, dvalues_to_ivals vs with
-        | Some i, Some is => Some (i :: is)
+        | Some i, Some ivs => Some (i :: ivs)
         | _, _ => None
         end
     end.
@@ -658,7 +664,7 @@ Section Intrinsics.
       end.
   
   Definition pure_to_semantic : pure_function -> semantic_function :=
-    fun f args _ => EOU_to_itree (f args).
+    fun f args _ => EOU_to_ctree (f args).
 
   Definition pure_base_to_semantic : pure_base_function -> semantic_function :=
     fun f => pure_to_semantic (pure_base_to_pure f).
@@ -676,7 +682,8 @@ Section Intrinsics.
     | Intr_va_start => Some llvm_va_start
     | Intr_va_end => Some llvm_va_end
     | Intr_va_copy => Some llvm_va_copy
-    | Intr_memcpy | Intr_memmove | Intr_memset | Intr_malloc | Intr_free => None
+    | Intr_memcpy | Intr_memmove | Intr_memset | Intr_malloc | Intr_free
+    | Intr_lifetime_start | Intr_lifetime_end => None
     end.
 
   (* [t] is the call's return type. *)

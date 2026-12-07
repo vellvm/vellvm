@@ -12,6 +12,8 @@ type exit_condition =
   | OutOfMemory of string
   | UndefinedBehavior of string
   | Failed of string
+  (* no behaviour: the executable semantics is stuck *)
+  | Stuck of string
   | LLVMException of string
 
 let string_of_exit_condition e =
@@ -20,6 +22,7 @@ let string_of_exit_condition e =
   | OutOfMemory s -> "Out Of Memory: " ^ s
   | UndefinedBehavior s -> "Undefined Behavior: " ^ s
   | Failed s -> "Failed: " ^ s
+  | Stuck s -> "Stuck: " ^ s
   | LLVMException s -> "LLVM Level Exception: " ^ s
 
 (* Serve as the key for the mapping *)
