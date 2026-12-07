@@ -46,17 +46,18 @@ From Vellvm Require Import
   Semantics.Libraries
   Semantics.TopLevel
   Theory.CTree.InterpRefinement
-  Theory.CTree.I2FRelations
-  Theory.CTree.I2FBasics
-  Theory.CTree.I2FValues
-  Theory.CTree.I2FMemS
-  Theory.CTree.I2FMemory
-  Theory.CTree.I2FExp
-  Theory.CTree.I2FDenotation
-  Theory.CTree.I2FInstr
-  Theory.CTree.I2FFreeze
-  Theory.CTree.I2FInterp
-  Theory.CTree.I2FIntrinsics.
+  Theory.CTree.ExecRefinement
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FMemS
+  Theory.I2F.I2FMemory
+  Theory.I2F.I2FExp
+  Theory.I2F.I2FDenotation
+  Theory.I2F.I2FInstr
+  Theory.I2F.I2FFreeze
+  Theory.I2F.I2FInterp
+  Theory.I2F.I2FIntrinsics.
 
 Import ListNotations.
 
@@ -526,5 +527,29 @@ Section I2F.
       (model_gen (Pa := PF) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog)
       (model_gen (Pa := PI) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog).
   Proof. apply F2I_model_gen, F2I_build_main_args. Qed.
+
+  (** The interpreter in the finite memory refines the model in the
+      infinite one: it resolves the choices of the finite model
+      ([interpreter_gen_refines]), which refines the infinite one. *)
+  Corollary F2I_interpreter_gen ss ret_typ entry arg_gen arg_gen' prog :
+    F2I_top (dl := dl) (@F2I_targs dl) arg_gen arg_gen' ->
+    wsim (L_bot dl (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
+      (@oom_bot PF) (@ub_bot PI) (@no_ang _) (@no_ang _)
+      (Active (interpreter_gen (Pa := PF) ss ret_typ entry arg_gen prog))
+      (Active (model_gen (Pa := PI) ret_typ entry arg_gen' prog)).
+  Proof.
+    intros HG. eapply ssim_wsim_trans.
+    - apply interpreter_gen_refines.
+    - apply F2I_model_gen, HG.
+  Qed.
+
+  Corollary F2I_interpreter_main ss args prog :
+    wsim (L_bot dl (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
+      (@oom_bot PF) (@ub_bot PI) (@no_ang _) (@no_ang _)
+      (Active (interpreter_gen (Pa := PF) ss (DTYPE_I 32%positive) (Name "main")
+                 (build_main_args args) prog))
+      (Active (model_gen (Pa := PI) (DTYPE_I 32%positive) (Name "main")
+                 (build_main_args args) prog)).
+  Proof. apply F2I_interpreter_gen, F2I_build_main_args. Qed.
 
 End I2F.

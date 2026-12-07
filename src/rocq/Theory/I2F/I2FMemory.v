@@ -40,9 +40,9 @@ From Vellvm Require Import
   Semantics.Operations
   Semantics.IntrinsicsDefinitions
   Handlers.Memory
-  Theory.CTree.I2FRelations
-  Theory.CTree.I2FValues
-  Theory.CTree.I2FMemS.
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FMemS.
 
 Import MonadNotation.
 

@@ -39,13 +39,13 @@ From Vellvm Require Import
   Semantics.Denotation
   Semantics.InterpretationStack
   Theory.CTree.InterpRefinement
-  Theory.CTree.I2FRelations
-  Theory.CTree.I2FBasics
-  Theory.CTree.I2FValues
-  Theory.CTree.I2FAttributes
-  Theory.CTree.I2FExp
-  Theory.CTree.I2FFreeze
-  Theory.CTree.I2FDenotation.
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FAttributes
+  Theory.I2F.I2FExp
+  Theory.I2F.I2FFreeze
+  Theory.I2F.I2FDenotation.
 
 Import ListNotations.
 

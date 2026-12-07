@@ -14,7 +14,7 @@ From Vellvm Require Import
   Utils
   Semantics.EOU
   Semantics.Interfaces.Memory
-  Theory.CTree.I2FValues.
+  Theory.I2F.I2FValues.
 
 Import ListNotations.
 Import MonadNotation.

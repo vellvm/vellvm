@@ -32,8 +32,8 @@ From Vellvm Require Import
   Implementations.Memory
   Implementations.ParamsV
   Theory.MemoryBytesFacts
-  Theory.CTree.I2FRelations
-  Theory.CTree.I2FBasics.
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics.
 
 Import ListNotations.
 Import MonadNotation.

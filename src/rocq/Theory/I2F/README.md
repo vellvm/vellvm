@@ -1,44 +1,54 @@
-# Infinite to Finite Correctness
+# Infinite to finite
 
-## General idea
+By infinite and finite we mean the space of addresses of the memory
+model. The semantics is parameterized by `Params` (the type class
+`IPtr` among others), with two instances over one data layout:
+`ParamsInfinite dl`, where neither an allocation nor `ptrtoint` fails
+for lack of addresses, and `ParamsFinite dl`. One reasons in the
+infinite model as much as possible; this folder proves that lowering to
+the finite one is sound.
 
-By infinite/finite, we refer to the space of addresses available in the memory model. Vellvm takes the perspective of reasoning in an infinite model as much as possible, where neither `alloc` nor `PtoI` fail, and then lower itself to a finite model.
+## The theorems
 
-In the semantics, this is captured by parameterizing the development by an instance of the type class `IPtr`, or more broadly by `Params`. Subsequently, two implementations are provided: `IPZ` and `IP64Bit`.
+For every program, with no hypothesis (`I2FTopLevel.v`):
 
-In this folder, we prove that this lowering is sound in the sense that the resulting computations are bisimilar, _except_ that the finite model may suddenly run out of memory---it is in this sense treated dually to a non-time-travelling UB.
+- `F2I_model_gen`, `F2I_model_main`: the model in the finite memory
+  refines the model in the infinite one.
+- `F2I_interpreter_gen`, `F2I_interpreter_main`: the interpreter in the
+  finite memory refines the model in the infinite one. It is the first
+  theorem after `interpreter_gen_refines` (the interpreter resolves the
+  choices of its model).
 
-At the level of the denotation, where events are uninterpreted, we introduce a variant of `rutt`, named `ruttc`, to do so (see `Utils/rutt_cutoff.v`). The differences can be summed up as follows:
+"Refines" is the weak, divergence-sensitive simulation `wsim` of the
+ctrees library, with the finite side as the target: the finite program
+may run out of memory at any point (the cut of the target), the
+infinite one may have undefined behaviour (the cut of the source), and
+otherwise events, answers and results are related by the injection of
+the finite integers and addresses into the infinite ones, lifted to
+values (`F2I_dvalue`), to events and to states.
 
-- [eutt RR] : weakly bisimilar computations whose leaves are related by [RR]
-- [rutt REv RAns RR] : weakly bisimilar computations whose leaves are related by [RR], events by [REv], and answers by [RAns]
-- [ruttc Rcutl Rcutr REv RAns RR] : weakly bisimilar computations whose leaves are related by [RR], events by [REv], and answers by [RAns], and such that if an event predicated by [Rcutl] occurs in the left tree, then any subtrees are related, and symmetrically for [Rcutr]
+## The files, bottom up
 
-The crux of the refinement then relies on:
-- Lifting the injection of [int64] into [Z] to a relation
-- Lifting this relation in particular to dynamic values
-- Using [Rcutr] to capture that [OOM] can be introduced by lowering
-- Using [REv/RAnv] to lift the relation on dynamic values and addresses to relate events at both levels
-- Propagating everywhere the invariant on computed dynamic values
+- `I2FRelations.v`: the relations on values, events and trees at the
+  three levels of the interpretation stack, and how the refinement goes
+  through the knot of the calls and the interpreters.
+- `I2FBasics.v`: totality (every finite value has an infinite
+  counterpart), first rules.
+- `I2FValues.v`: the pure part, in `EOU`: arithmetic, comparisons,
+  conversions, aggregates, addresses, bytes. Most of the work.
+- `I2FExp.v`, `I2FFreeze.v`, `I2FAttributes.v`, `I2FInstr.v`,
+  `I2FDenotation.v`: expressions, `freeze`, the checks of attributes,
+  instructions and terminators, then blocks, functions and
+  `denote_mcfg`.
+- `I2FMemS.v`, `I2FMemory.v`: computations of the memory monad, and
+  each operation of the memory model.
+- `I2FInterp.v`, `I2FIntrinsics.v`: the handlers of the states and the
+  pass of the intrinsics.
+- `I2FTopLevel.v`: the initial state, the arguments of `main`, the
+  theorems.
 
-## Structure of the folder
+## History
 
-- [refinement.v] : defining the refinement relation and its elementary meta-theory
-- [exp.v] : proving the refinement for expressions---this contains most of the heavy-lifting in the sense that a lot of arithmetic and address manipulation happens there
-- [attributes.v] : the refinement for the annotation checks of [Semantics/Attributes.v], as pure [EOU] computations
-- [denotation.v] : lifting things all the way to [denote_mcfg]---this goes more smoothly once the structural results are in place
-- [memS.v] : defines the same notion of refinement _at the memS level_
-- [memory.v] : defines and prove a refinement for the memory model _at the memM level_
-- [interp.v] : transporting the invariant along [interp_mcfg], proving it for every handler on the way
-- [toplevel.v] : finally lifting things to the top level
-
-## TODO
-
-The current refinement is established for the interpreter. We will naturally want it for the model once it is plugged in.
-
-Most of the code should be reused. The [denotation] and [memory] are completely shared. Most of the [interp] should be shared as well.
-The main lemma that is absolutely interpreter specific is [I2F_memM_interp],
-which talks about the deterministic implementation of [memM]: it should be replaced by a similar lemma for the model implementation of it.
-However there will be more ripples: we will also move into a different monad,
-where the invariant will have to be expressed in its own way, and the structure adapted in consequence.
-
+This development replaces one on interaction trees, which related the
+two interpreters by `ruttc` (`rutt` with cut-offs); it is in the
+history of the repository before the port to ctrees.

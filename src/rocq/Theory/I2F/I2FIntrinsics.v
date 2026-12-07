@@ -44,14 +44,14 @@ From Vellvm Require Import
   Semantics.Denotation
   Semantics.InterpretationStack
   Theory.CTree.InterpRefinement
-  Theory.CTree.I2FRelations
-  Theory.CTree.I2FBasics
-  Theory.CTree.I2FValues
-  Theory.CTree.I2FMemS
-  Theory.CTree.I2FMemory
-  Theory.CTree.I2FExp
-  Theory.CTree.I2FDenotation
-  Theory.CTree.I2FInstr.
+  Theory.I2F.I2FRelations
+  Theory.I2F.I2FBasics
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FMemS
+  Theory.I2F.I2FMemory
+  Theory.I2F.I2FExp
+  Theory.I2F.I2FDenotation
+  Theory.I2F.I2FInstr.
 
 Import ListNotations.
 

@@ -1531,10 +1531,20 @@ angelic.
 Checked 2026-12-07 at this state against the ctrees library at
 `5d8361a`: builds; tests 4040 of 4068 (the 28 known failures).
 
+Also 2026-12-07: the proofs on interaction trees in `Theory/I2F` are
+removed, and the ported ones moved there from `Theory/CTree`
+(`Theory/I2F/I2F*.v`; older sections of these notes still say
+`Theory/CTree/I2F*.v`). The directories of `Theory` are to be named for
+what is proved about VIR, not for the library used. New:
+`F2I_interpreter_gen` and `F2I_interpreter_main` (`I2FTopLevel.v`), the
+finite interpreter refines the infinite model, by `ssim_wsim_trans`.
+The build now has no error. The statement of the old development that
+is not here: the finite interpreter against the infinite *interpreter*;
+it would need "resolving the choices by related schedulers preserves
+`wsim`", and is not planned.
+
 Left before it is a release: push the `WSim.v` commits of the ctrees
-library; remove `Theory/I2F/*.v` (the proofs on interaction trees, in
-`_RocqProject` but not ported; `Refinement.v` is the one build error);
-a list of what differs from `main` beyond the port (`malloc` may return
+library; sort the rest of `Theory/CTree` by subject; a list of what differs from `main` beyond the port (`malloc` may return
 null or a ghost, placement may fail, sizes from the datalayout,
 `freeze`).
 
