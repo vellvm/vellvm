@@ -2,9 +2,9 @@
 
 Notes on the third outcome of `alloca` in the ctrees memory model: what it
 is, why it is `Stuck` and not UB or poison, what it justifies, and what it
-obliges us to prove. Written 2026-12-03, branch `ctrees`. The analysis that
-led here, with the alternatives, is in `ctrees-port.md` ("Allocation failure
-and ghost allocations"); this file is the summary.
+obliges us to prove. Written 2026-12-03, branch `ctrees`. This file is the
+summary of the analysis; `ctrees-port.md` lists the change among the others
+of the port.
 
 ## The outcome
 
@@ -189,8 +189,8 @@ Access and `ptrtoint` through a heap ghost are `Stuck`. A heap ghost is
 not null, so on the ghost branch a null check is false: that is what
 justifies folding the check when the pair is removed. `malloc(0)` may
 return null as well. (Known difference with C, to revisit: a non-null
-`malloc(0)` is not guaranteed distinct from other allocations; see
-`ctrees-port.md`, "Heap allocation".)
+`malloc(0)` is not guaranteed distinct from other allocations, which
+C11 7.22.3p1 asks for; only pointer comparison can tell.)
 
 In a finite heap a loop that allocates and never uses must eventually see
 null, while the optimized target stays on the success path forever; as

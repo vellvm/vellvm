@@ -93,8 +93,8 @@ Section PARAMS.
   (* The structural lemmas about this interpreter (unfolding on [bind],
      [Ret], [Tau], [Vis], and its [eutt] congruence) were statements about
      itrees.  Their ctree counterparts are instances of the library's
-     [interp] lemmas (CTree.Interp.FoldCTree); they are to be restated
-     with the theory (see notes/ctrees-port.md). *)
+     [interp] lemmas (CTree.Interp.FoldCTree), which apply directly; they
+     are not restated. *)
 
 End PARAMS.
 

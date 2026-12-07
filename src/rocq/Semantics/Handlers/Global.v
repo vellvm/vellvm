@@ -87,8 +87,8 @@ Section Globals.
     (* The structural lemmas about this interpreter (unfolding on [bind],
        [Ret], [Tau], [Vis], and its [eutt] congruence) were statements about
        itrees.  Their ctree counterparts are instances of the library's
-       [interp_state] lemmas (CTree.Interp.FoldStateT); they are to be
-       restated with the theory (see notes/ctrees-port.md). *)
+       [interp_state] lemmas (CTree.Interp.FoldStateT), which apply
+       directly; they are not restated. *)
 
   End PARAMS.
 
