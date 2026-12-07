@@ -24,3 +24,11 @@ Abbreviation trigger_cast e := (trigger_cast' (subevent _ e)).
 
 (** [interp_state] and the [stateT] instances it needs. *)
 From CTree Require Export Interp.FoldStateT.
+
+(** An event with no answer has every postcondition. *)
+From CTree Require Import Eq.HasPost.
+Import HasPostNotations.
+
+Lemma has_post_trigger_cast {E B : Type -> Type} {X} (e : E void) (Q : X -> Prop) :
+  (trigger_cast' e : ctree E B X) ⤳ Q.
+Proof. apply has_post_vis_void. Qed.

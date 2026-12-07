@@ -41,8 +41,10 @@ From Vellvm Require Import
   Semantics.InterpretationStack
   Semantics.TopLevel
   Theory.FreezeFacts
-  Theory.MemoryProgress
-  Theory.CTree.NoStuck.
+  Theory.Progress.MemoryProgress.
+
+From CTree Require Import
+  Interp.NoStuck.
 
 Import EquNotations.
 

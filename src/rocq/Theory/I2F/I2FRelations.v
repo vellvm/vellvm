@@ -51,8 +51,10 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.Denotation
   Semantics.InterpretationStack
-  Theory.CTree.CatchRefinement
-  Theory.CTree.InterpRefinement.
+  Theory.Refinement.InterpRefinement.
+
+From CTree Require Import
+  Interp.WSimCatch.
 
 Import ListNotations.
 

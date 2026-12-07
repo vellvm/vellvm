@@ -433,7 +433,7 @@ Section MemoryProgress.
 
       [mem_run ss m σ]: the outcome of [m] from [σ] when its choices are
       answered by the scheduler [mem_answer ss].  The executable handler is
-      this function (see [Theory/CTree/MemoryExec.v]). *)
+      this function (see [Theory/Refinement/MemoryExec.v]). *)
 
   Variant mem_out (X : Type) : Type :=
     | MO_ret (σ : state) (x : X)

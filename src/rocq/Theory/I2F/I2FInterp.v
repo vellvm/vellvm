@@ -45,7 +45,7 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.Denotation
   Semantics.InterpretationStack
-  Theory.CTree.InterpRefinement
+  Theory.Refinement.InterpRefinement
   Theory.I2F.I2FRelations
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues

@@ -124,7 +124,7 @@ let single_step (m : exec_tree)
   | BrF (_, _) ->
      failwith "single_step: unresolved choice in the executable semantics"
   (* A stuck tree: no behaviour.  The executable semantics only gets here
-     under a scheduler that makes ghosts (Theory/CTree/ExecProgress.v) *)
+     under a scheduler that makes ghosts (Theory/Progress/ExecProgress.v) *)
   | StuckF ->
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      print_string (loc_str ^ ": stuck: no behaviour (an access through a ghost pointer)\n");

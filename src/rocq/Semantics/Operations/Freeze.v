@@ -105,7 +105,7 @@ Section Freeze.
      an error, raised before any choice is made.  So the scheduler of the
      executable semantics, which answers with the default, always has an
      answer, and the [Stuck] below is never reached by it
-     (Theory/FreezeFacts.v, Theory/CTree/ExecProgress.v). *)
+     (Theory/FreezeFacts.v, Theory/Progress/ExecProgress.v). *)
   Definition draw_value {E B} `{DrawB -< B} `{FailureE -< E} (dt : dtyp) : ctree E B dvalue :=
     match default_dvalue_of_dtyp dt with
     | raise_ret _ =>

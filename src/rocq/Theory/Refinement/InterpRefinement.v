@@ -37,8 +37,10 @@ From Vellvm Require Import
   Semantics.Attributes
   Semantics.Handlers
   Semantics.Denotation
-  Semantics.InterpretationStack
-  Theory.CTree.CatchRefinement.
+  Semantics.InterpretationStack.
+
+From CTree Require Import
+  Interp.WSimCatch.
 
 (** ** Facts that are not about LLVM IR (to move to the ctrees library) *)
 Section Generic.

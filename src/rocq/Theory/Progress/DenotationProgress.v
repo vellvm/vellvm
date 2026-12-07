@@ -40,9 +40,11 @@ From Vellvm Require Import
   Semantics.Libraries
   Semantics.TopLevel
   Semantics.Interfaces.Memory
-  Theory.MemoryProgress
-  Theory.CTree.NoStuck
-  Theory.CTree.ExecProgress.
+  Theory.Progress.MemoryProgress
+  Theory.Progress.ExecProgress.
+
+From CTree Require Import
+  Interp.NoStuck.
 
 Import ListNotations.
 Import MonadNotation.

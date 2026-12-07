@@ -45,8 +45,8 @@ From Vellvm Require Import
   Semantics.InterpretationStack
   Semantics.Libraries
   Semantics.TopLevel
-  Theory.CTree.InterpRefinement
-  Theory.CTree.ExecRefinement
+  Theory.Refinement.InterpRefinement
+  Theory.Refinement.ExecRefinement
   Theory.I2F.I2FRelations
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues

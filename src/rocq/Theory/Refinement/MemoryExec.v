@@ -27,7 +27,7 @@ From Vellvm Require Import
   Semantics.Implementations.Memory
   Semantics.Handlers.Memory
   Semantics.InterpretationStack
-  Theory.MemoryProgress.
+  Theory.Progress.MemoryProgress.
 
 Import EquNotations.
 Import SBisimNotations.

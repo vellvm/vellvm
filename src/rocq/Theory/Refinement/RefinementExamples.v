@@ -26,8 +26,10 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.Denotation
   Semantics.InterpretationStack
-  Theory.CTree.IterS
-  Theory.CTree.InterpRefinement.
+  Theory.Refinement.InterpRefinement.
+
+From CTree Require Import
+  Eq.IterSFacts.
 
 Import ListNotations.
 Import MonadNotation.

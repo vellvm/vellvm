@@ -14,9 +14,11 @@ From Vellvm Require Import
   Utils
   Syntax
   Semantics
-  ScopeTheory
-  Theory.CTree.HasPost
-  Theory.CTree.IterS.
+  ScopeTheory.
+
+From CTree Require Import
+  Eq.HasPost
+  Eq.IterSFacts.
 
 Open Scope list.
 Import EquNotations.

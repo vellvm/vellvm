@@ -85,17 +85,13 @@
 ./rocq/Semantics.v
 
 ./rocq/Theory/FreezeFacts.v
-./rocq/Theory/CTree/ExecRefinement.v
-./rocq/Theory/CTree/IterS.v
-./rocq/Theory/CTree/HasPost.v
-./rocq/Theory/CTree/NoStuck.v
-./rocq/Theory/MemoryProgress.v
-./rocq/Theory/CTree/MemoryExec.v
-./rocq/Theory/CTree/ExecProgress.v
-rocq/Theory/CTree/DenotationProgress.v
-./rocq/Theory/CTree/CatchRefinement.v
-./rocq/Theory/CTree/InterpRefinement.v
-./rocq/Theory/CTree/RefinementExamples.v
+./rocq/Theory/Refinement/ExecRefinement.v
+./rocq/Theory/Progress/MemoryProgress.v
+./rocq/Theory/Refinement/MemoryExec.v
+./rocq/Theory/Progress/ExecProgress.v
+./rocq/Theory/Progress/DenotationProgress.v
+./rocq/Theory/Refinement/InterpRefinement.v
+./rocq/Theory/Refinement/RefinementExamples.v
 ./rocq/Theory/I2F/I2FRelations.v
 ./rocq/Theory/I2F/I2FBasics.v
 ./rocq/Theory/I2F/I2FDenotation.v

@@ -1543,8 +1543,17 @@ is not here: the finite interpreter against the infinite *interpreter*;
 it would need "resolving the choices by related schedulers preserves
 `wsim`", and is not planned.
 
-Left before it is a release: push the `WSim.v` commits of the ctrees
-library; sort the rest of `Theory/CTree` by subject; a list of what differs from `main` beyond the port (`malloc` may return
+`Theory/CTree` is gone (2026-12-07). To the ctrees library (`6895441`,
+local): `IterS.v` as `Eq/IterSFacts.v`, `HasPost.v` as `Eq/HasPost.v`,
+`NoStuck.v` as `Interp/NoStuck.v`, `CatchRefinement.v` as
+`Interp/WSimCatch.v`; `has_post_trigger_cast` stays here, in
+`Utils/CTreeUtil.v`. `Theory/Refinement`: `InterpRefinement.v`,
+`ExecRefinement.v`, `MemoryExec.v`, `RefinementExamples.v`.
+`Theory/Progress`: `MemoryProgress.v`, `DenotationProgress.v`,
+`ExecProgress.v`. Older sections of these notes use the old paths.
+
+Left before it is a release: push the ten local commits of the ctrees
+library (`WSim` and the four files above); a list of what differs from `main` beyond the port (`malloc` may return
 null or a ghost, placement may fail, sizes from the datalayout,
 `freeze`).
 
