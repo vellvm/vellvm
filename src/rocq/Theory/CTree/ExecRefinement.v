@@ -26,7 +26,8 @@ From Vellvm Require Import
   Semantics.DynamicValues
   Semantics.LLVMEvents
   Semantics.Handlers
-  Semantics.InterpretationStack.
+  Semantics.InterpretationStack
+  Semantics.TopLevel.
 
 Import SSimNotations.
 Import SBisimNotations.
@@ -53,6 +54,13 @@ Section withParams.
   Proof.
     apply refine_ctree_ssim. intros. apply exec_sched_ssim.
   Qed.
+
+  (** For a whole program: every behaviour of the interpreter is a
+      behaviour of the model. *)
+  Corollary interpreter_gen_refines ss ret_typ entry arg_gen prog :
+    interpreter_gen ss ret_typ entry arg_gen prog
+    ≲ model_gen ret_typ entry arg_gen prog.
+  Proof. apply interp_mcfg_exec_refines. Qed.
 
   (** The executable semantics as one fold: scheduling commutes with the
       interpretation of events ([refine_interp_state], in the ctrees library), so

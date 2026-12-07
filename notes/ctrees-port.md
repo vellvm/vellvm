@@ -1508,6 +1508,36 @@ up-to-`sbisim`). Our equational theory is up to `≃`, and ghosts rely on
 `Stuck` and UB being different. While UB is an event (as now), `≃` keeps
 them apart.
 
+### The first port: this branch stops here (2026-12-07)
+
+Decided 2026-12-07: `ctrees` is the port and nothing more. It ends with
+the infinite-to-finite proof; exposed provenance and the angel, derived
+provenance, and the value relation are not on it.
+
+- `provenance` (local): exposed provenance, the scheduler with
+  candidates, UB as the empty angel, derived provenance stages 0 to 4.
+- `value-refinement` (local, on top of `provenance` for now): the value
+  relation V0 and V1. It does not need provenance and is to be rebased
+  onto this branch.
+
+What the port has: the semantics on ctrees; refinement (`wsim`, in the
+ctrees library); progress of every program (`interpreter_progress`);
+the denotation and the model monotone; infinite to finite; and **the
+interpreter refines the model**, `interpreter_gen_refines`
+(`ExecRefinement.v`): a strong simulation, one line from
+`interp_mcfg_exec_refines`, with no angel since no choice here is
+angelic.
+
+Checked 2026-12-07 at this state against the ctrees library at
+`5d8361a`: builds; tests 4040 of 4068 (the 28 known failures).
+
+Left before it is a release: push the `WSim.v` commits of the ctrees
+library; remove `Theory/I2F/*.v` (the proofs on interaction trees, in
+`_RocqProject` but not ported; `Refinement.v` is the one build error);
+a list of what differs from `main` beyond the port (`malloc` may return
+null or a ghost, placement may fail, sizes from the datalayout,
+`freeze`).
+
 ### Where to pick up (2026-12-02)
 
 State when paused. vellvm `ctrees`: committed through
