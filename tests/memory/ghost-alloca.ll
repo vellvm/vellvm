@@ -1,5 +1,5 @@
-; Ghost allocations (notes/ctrees-port.md, "Allocation failure and ghost
-; allocations").  In the model an alloca may take no memory at all: the
+; Ghost allocations (notes/ghost-allocations.md).
+; In the model an alloca may take no memory at all: the
 ; pointer it returns has an address, but accessing memory through it has no
 ; behaviour (the execution is stuck, which is neither an error nor UB).
 ;

@@ -1,5 +1,5 @@
-; Failure of stack allocation (notes/ctrees-port.md, "Allocation failure
-; and ghost allocations").  In the model an alloca may fail: the program
+; Failure of stack allocation (notes/ctrees-port.md, "Changes to
+; the semantics").  In the model an alloca may fail: the program
 ; then stops with an out-of-memory event, which is visible and is not UB.
 ;
 ; The executable semantics does not fail while an address is available.
