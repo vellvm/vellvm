@@ -1,0 +1,725 @@
+Fixes to gebner/sail-x86 for sail's Rocq backend (sail 0.20.3), applied by the Makefile to a copy
+of sail-x86/model. Regenerate with `git diff --no-index --no-prefix a/model b/model`.
+
+- insn_dispatch: bind a size before using it in fetch(_ / 8) (sail internal error otherwise),
+  and an effectful size before pop(_) (Rocq gets an existential width otherwise).
+- insn_evex_forms: is_reg as a guard, not a true/false literal in the tuple pattern
+  (the pattern-completion rewrite blows the output up to 259 MB).
+- simd_fp_exceptions: simd_fp_lane : int (range(-1, 63) yields the Rocq identifier register_range_-1_63).
+- regs: 0x00000000 @ v for the 32-bit write (zero_extend is generated at width 32 + os).
+- termination_measure for every while loop (Rocq has no unbounded whileM); the inner loop of
+  evex_masked_mem_store becomes a foreach.
+- prelude: shift_bits_left/right defined in Sail; Rocq bindings of the division externs (the
+  positive pair as e_div/e_modulo, the functions sail's types use).
+- of -> of_flag (`of` is a keyword in Rocq), and 'sas/'fos bindings of effectful sizes.
+- int('os) before bits('os) in the ALU helpers, and 'src <= 'dst * 2 & 'src >= 'dst * 2 for
+  'src == 'dst * 2 in packed_pack and vex_exec_pack: otherwise the backend emits `_` for the
+  int arguments, which Rocq cannot infer.
+
+diff --git a/model/fetch_execute.sail b/model/fetch_execute.sail
+index 731f286..d8df4fa 100644
+--- a/model/fetch_execute.sail
++++ b/model/fetch_execute.sail
+@@ -421,3 +421,5 @@ function run(max_steps) = {
+ // Dummy main function required by the Sail C++ backend.
+ val main : unit -> unit
+ function main() = ()
++
++termination_measure run while remaining
+diff --git a/model/insn_alu.sail b/model/insn_alu.sail
+index f17e17f..1f60afb 100644
+--- a/model/insn_alu.sail
++++ b/model/insn_alu.sail
+@@ -6,8 +6,8 @@
+ 
+ // Perform an ALU operation on two operand-sized values.
+ // Returns (result, should_write_back). CMP doesn't write back.
+-val alu_compute : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, bits('os), bits('os), int('os)) -> (bits('os), bool)
+-function alu_compute(op, a, b, os) = {
++val alu_compute : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, int('os), bits('os), bits('os)) -> (bits('os), bool)
++function alu_compute(op, os, a, b) = {
+   match op {
+     ALU_ADD => {
+       let result = a + b;
+@@ -57,7 +57,7 @@ val exec_alu_rm_reg : (ALUOp, RM, GPRRef, {8, 16, 32, 64}) -> unit
+ function exec_alu_rm_reg(op, dest, reg, os) = {
+   let a = if op == ALU_CMP then v(os, dest) else read_rmw(os, dest);
+   let b = v(os, reg);
+-  let (result, wb) = alu_compute(op, a, b, os);
++  let (result, wb) = alu_compute(op, os, a, b);
+   if wb then v(os, dest) = result
+ }
+ 
+@@ -66,23 +66,23 @@ val exec_alu_reg_rm : (ALUOp, GPRRef, RM, {8, 16, 32, 64}) -> unit
+ function exec_alu_reg_rm(op, reg, src, os) = {
+   let a = v(os, reg);
+   let b = v(os, src);
+-  let (result, wb) = alu_compute(op, a, b, os);
++  let (result, wb) = alu_compute(op, os, a, b);
+   if wb then v(reg) = result
+ }
+ 
+ // Execute ALU: AL/AX/EAX/RAX OP= imm (accumulator short forms)
+-val exec_alu_acc_imm : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, bits('os), int('os), Prefixes) -> unit
+-function exec_alu_acc_imm(op, imm, os, _) = {
++val exec_alu_acc_imm : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, int('os), bits('os), Prefixes) -> unit
++function exec_alu_acc_imm(op, os, imm, _) = {
+   let a = v(os, RAX);
+-  let (result, wb) = alu_compute(op, a, imm, os);
++  let (result, wb) = alu_compute(op, os, a, imm);
+   if wb then v(RAX) = result
+ }
+ 
+ // Execute ALU: dest OP= imm (Group 1: opcodes 80, 81, 83)
+-val exec_alu_rm_imm : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, RM, bits('os), int('os)) -> unit
+-function exec_alu_rm_imm(op, dest, imm, os) = {
++val exec_alu_rm_imm : forall 'os, 'os in {8, 16, 32, 64}. (ALUOp, RM, int('os), bits('os)) -> unit
++function exec_alu_rm_imm(op, dest, os, imm) = {
+   let a = if op == ALU_CMP then v(os, dest) else read_rmw(os, dest);
+-  let (result, wb) = alu_compute(op, a, imm, os);
++  let (result, wb) = alu_compute(op, os, a, imm);
+   if wb then v(os, dest) = result
+ }
+ 
+diff --git a/model/insn_dispatch.sail b/model/insn_dispatch.sail
+index f61b162..a589351 100644
+--- a/model/insn_dispatch.sail
++++ b/model/insn_dispatch.sail
+@@ -120,13 +120,13 @@ function dispatch_alu_opcode(op, pfx) = {
+     // OP AL, imm8
+     4 => {
+       let imm : byte = fetch(1);
+-      exec_alu_acc_imm(alu_op, imm, 8, pfx)
++      exec_alu_acc_imm(alu_op, 8, imm, pfx)
+     },
+     // OP rAX, imm (Iz: 16 or 32 bit, sign-extended)
+     5 => {
+       let os = opsize(pfx);
+       let imm : qword = sign_extend(fetch(if os == 16 then 2 else 4));
+-      exec_alu_acc_imm(alu_op, imm[(os - 1) .. 0], os, pfx)
++      exec_alu_acc_imm(alu_op, os, imm[(os - 1) .. 0], pfx)
+     },
+     _ => raise_UD(),  // unreachable
+   }
+@@ -1441,7 +1441,7 @@ function decode_execute() = {
+         let imm : byte = fetch(1);
+         let alu_op = group1_op(reg_field);
+         check_lock_rm(pfx, dest, alu_op == ALU_CMP);
+-        exec_alu_rm_imm(alu_op, dest, imm, 8)
++        exec_alu_rm_imm(alu_op, dest, 8, imm)
+       },
+ 
+       // 81: Group 1 — ALU r/m, imm (Iz)
+@@ -1451,7 +1451,7 @@ function decode_execute() = {
+         let imm : qword = sign_extend(fetch(if os == 16 then 2 else 4));
+         let alu_op = group1_op(reg_field);
+         check_lock_rm(pfx, dest, alu_op == ALU_CMP);
+-        exec_alu_rm_imm(alu_op, dest, imm[(os - 1) .. 0], os)
++        exec_alu_rm_imm(alu_op, dest, os, imm[(os - 1) .. 0])
+       },
+ 
+       // 83: Group 1 — ALU r/m, imm8 (sign-extended)
+@@ -1461,7 +1461,7 @@ function decode_execute() = {
+         let imm : qword = sign_extend(fetch(1));
+         let alu_op = group1_op(reg_field);
+         check_lock_rm(pfx, dest, alu_op == ALU_CMP);
+-        exec_alu_rm_imm(alu_op, dest, imm[(os - 1) .. 0], os)
++        exec_alu_rm_imm(alu_op, dest, os, imm[(os - 1) .. 0])
+       },
+ 
+       // 84: TEST r/m8, r8
+@@ -1707,7 +1707,8 @@ function decode_execute() = {
+ 
+       // A0: MOV AL, moffs8
+       160 => {
+-        let moffs : qword = zero_extend(fetch(get_address_size(pfx) / 8));
++        let asz = get_address_size(pfx);
++        let moffs : qword = zero_extend(fetch(asz / 8));
+         let addr : MemRef = struct { seg = resolve_seg(pfx, DS), addr = moffs };
+         v(RAX) = read_mem(8, addr);
+       },
+@@ -1715,14 +1716,16 @@ function decode_execute() = {
+       // A1: MOV rAX, moffs
+       161 => {
+         let os = opsize(pfx);
+-        let moffs : qword = zero_extend(fetch(get_address_size(pfx) / 8));
++        let asz = get_address_size(pfx);
++        let moffs : qword = zero_extend(fetch(asz / 8));
+         let addr : MemRef = struct { seg = resolve_seg(pfx, DS), addr = moffs };
+         v(RAX) = read_mem(os, addr)
+       },
+ 
+       // A2: MOV moffs8, AL
+       162 => {
+-        let moffs : qword = zero_extend(fetch(get_address_size(pfx) / 8));
++        let asz = get_address_size(pfx);
++        let moffs : qword = zero_extend(fetch(asz / 8));
+         let addr : MemRef = struct { seg = resolve_seg(pfx, DS), addr = moffs };
+         write_mem(addr, v(8, RAX))
+       },
+@@ -1730,7 +1733,8 @@ function decode_execute() = {
+       // A3: MOV moffs, rAX
+       163 => {
+         let os = opsize(pfx);
+-        let moffs : qword = zero_extend(fetch(get_address_size(pfx) / 8));
++        let asz = get_address_size(pfx);
++        let moffs : qword = zero_extend(fetch(asz / 8));
+         let addr : MemRef = struct { seg = resolve_seg(pfx, DS), addr = moffs };
+         write_mem(addr, v(os, RAX))
+       },
+@@ -1843,7 +1847,11 @@ function decode_execute() = {
+       op if 184 <= op & op <= 191 => {
+         let reg = unsigned(pfx.rex_b @ to_bits(3, op - 184));
+         let os = opsize(pfx);
+-        v(reg) = fetch(os / 8)
++        match os {
++          16 => v(reg) = fetch(2),
++          32 => v(reg) = fetch(4),
++          64 => v(reg) = fetch(8),
++        }
+       },
+ 
+       // C0: Group 2 — shift r/m8 by imm8
+@@ -1872,7 +1880,10 @@ function decode_execute() = {
+ 
+       // C3: RET near, at the operand size of a near branch
+       // (opsize_forced64).
+-      195 => next_rip = Some(zero_extend(pop(opsize_forced64(pfx)))),
++      195 => {
++        let 'os = opsize_forced64(pfx);
++        next_rip = Some(zero_extend(pop(os)))
++      },
+ 
+       // C4: LES r, m16:16/32 (non-64-bit) or 3-byte VEX prefix
+       // SDM Vol.2A §2.3.5: In non-64-bit mode, if the second byte has
+@@ -2418,3 +2429,5 @@ function decode_execute() = {
+     }
+   }
+ }
++
++termination_measure exec_rep while 18446744073709551616
+diff --git a/model/insn_evex.sail b/model/insn_evex.sail
+index b3ce291..17e9024 100644
+--- a/model/insn_evex.sail
++++ b/model/insn_evex.sail
+@@ -72,12 +72,10 @@ function evex_masked_mem_store(m, data, mask, nbytes, elem_bytes) = {
+     var k : qword = mask;
+     while off < nbytes do {
+       if k[0] == 0b1 then {
+-        var j : int = 0;
+-        while j < elem_bytes do {
++        foreach (j from 0 to (elem_bytes - 1)) {
+           let idx : int = off + j;
+           assert(0 <= idx & idx < 512);
+           write_mem(addr + to_bits(64, idx), get_slice_int(8, unsigned(data), idx * 8));
+-          j = j + 1;
+         }
+       };
+       off = off + elem_bytes;
+@@ -416,3 +414,5 @@ function evex_exec_ternop_bcast(op, eb, pfx) = {
+   let c = evex_bcast_src(vl, src, pfx, eb);
+   evex_write(dst, evex_wmask(pfx, nm), packed_ternop(op, eb, a, b, c))
+ }
++
++termination_measure evex_masked_mem_store while nbytes
+diff --git a/model/insn_evex_forms.sail b/model/insn_evex_forms.sail
+index 694b9ac..b2c620b 100644
+--- a/model/insn_evex_forms.sail
++++ b/model/insn_evex_forms.sail
+@@ -88,33 +88,33 @@ val evex_form_0f : (byte, bits(2), bit, bits(3), bool) -> option(EvexForm)
+ function evex_form_0f(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_reg) {
+   (0x10, 0b00, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVUPS
+   (0x10, 0b01, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVUPD
+-  (0x10, 0b10, 0b0,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSS
+-  (0x10, 0b10, 0b0,     _, false) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSS
+-  (0x10, 0b11, 0b1,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSD
+-  (0x10, 0b11, 0b1,     _, false) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSD
++  (0x10, 0b10, 0b0,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSS
++  (0x10, 0b10, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSS
++  (0x10, 0b11, 0b1,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSD
++  (0x10, 0b11, 0b1,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSD
+   (0x11, 0b00, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO_RM,   0, RC_NONE), // VMOVUPS
+   (0x11, 0b01, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO_RM,   0, RC_NONE), // VMOVUPD
+-  (0x11, 0b10, 0b0,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSS
+-  (0x11, 0b10, 0b0,     _, false) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSS
+-  (0x11, 0b11, 0b1,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSD
+-  (0x11, 0b11, 0b1,     _, false) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSD
+-  (0x12, 0b00, 0b0,     _,  true) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHLPS
+-  (0x12, 0b00, 0b0,     _, false) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLPS
+-  (0x12, 0b01, 0b1,     _, false) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLPD
++  (0x11, 0b10, 0b0,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSS
++  (0x11, 0b10, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSS
++  (0x11, 0b11, 0b1,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSD
++  (0x11, 0b11, 0b1,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSD
++  (0x12, 0b00, 0b0,     _, _) if is_reg => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHLPS
++  (0x12, 0b00, 0b0,     _, _) if ~(is_reg) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLPS
++  (0x12, 0b01, 0b1,     _, _) if ~(is_reg) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLPD
+   (0x12, 0b10, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSLDUP
+   (0x12, 0b11, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVDDUP
+-  (0x13, 0b00, 0b0,     _, false) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVLPS
+-  (0x13, 0b01, 0b1,     _, false) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVLPD
++  (0x13, 0b00, 0b0,     _, _) if ~(is_reg) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVLPS
++  (0x13, 0b01, 0b1,     _, _) if ~(is_reg) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVLPD
+   (0x14, 0b00, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VUNPCKLPS
+   (0x14, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VUNPCKLPD
+   (0x15, 0b00, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VUNPCKHPS
+   (0x15, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VUNPCKHPD
+-  (0x16, 0b00, 0b0,     _,  true) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLHPS
+-  (0x16, 0b00, 0b0,     _, false) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHPS
+-  (0x16, 0b01, 0b1,     _, false) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHPD
++  (0x16, 0b00, 0b0,     _, _) if is_reg => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVLHPS
++  (0x16, 0b00, 0b0,     _, _) if ~(is_reg) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHPS
++  (0x16, 0b01, 0b1,     _, _) if ~(is_reg) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VMOVHPD
+   (0x16, 0b10, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSHDUP
+-  (0x17, 0b00, 0b0,     _, false) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVHPS
+-  (0x17, 0b01, 0b1,     _, false) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVHPD
++  (0x17, 0b00, 0b0,     _, _) if ~(is_reg) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVHPS
++  (0x17, 0b01, 0b1,     _, _) if ~(is_reg) => evex_form(0b001, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVHPD
+   (0x28, 0b00, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVAPS
+   (0x28, 0b01, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VMOVAPD
+   (0x29, 0b00, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO_RM,   0, RC_NONE), // VMOVAPS
+@@ -122,8 +122,8 @@ function evex_form_0f(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_re
+   (0x2A, 0b10,   _,     _,     _) => evex_form(0b000, V_REG,  K_NONE,      0, RC_ER), // VCVTSI2SS
+   (0x2A, 0b11, 0b0,     _,     _) => evex_form(0b000, V_REG,  K_NONE,      0, RC_ER), // VCVTSI2SD (EVEX.b as W1)
+   (0x2A, 0b11, 0b1,     _,     _) => evex_form(0b000, V_REG,  K_NONE,      0, RC_ER), // VCVTSI2SD
+-  (0x2B, 0b00, 0b0,     _, false) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTPS
+-  (0x2B, 0b01, 0b1,     _, false) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTPD
++  (0x2B, 0b00, 0b0,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTPS
++  (0x2B, 0b01, 0b1,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTPD
+   (0x2C, 0b10,   _,     _,     _) => evex_form(0b000, V_NONE, K_NONE,      0, RC_SAE), // VCVTTSS2SI
+   (0x2C, 0b11,   _,     _,     _) => evex_form(0b000, V_NONE, K_NONE,      0, RC_SAE), // VCVTTSD2SI
+   (0x2D, 0b10,   _,     _,     _) => evex_form(0b000, V_NONE, K_NONE,      0, RC_ER), // VCVTSS2SI
+@@ -248,7 +248,7 @@ function evex_form_0f(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_re
+   (0xC2, 0b10, 0b0,     _,     _) => evex_form(0b000, V_REG,  K_MERGE,     0, RC_SAE), // VCMPSS
+   (0xC2, 0b11, 0b1,     _,     _) => evex_form(0b000, V_REG,  K_MERGE,     0, RC_SAE), // VCMPSD
+   (0xC4, 0b01,   _,     _,     _) => evex_form(0b001, V_REG,  K_NONE,      0, RC_NONE), // VPINSRW
+-  (0xC5, 0b01,   _,     _,  true) => evex_form(0b001, V_NONE, K_NONE,      0, RC_NONE), // VPEXTRW
++  (0xC5, 0b01,   _,     _, _) if is_reg => evex_form(0b001, V_NONE, K_NONE,      0, RC_NONE), // VPEXTRW
+   (0xC6, 0b00, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VSHUFPS
+   (0xC6, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VSHUFPD
+   (0xD1, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPSRLW
+@@ -277,7 +277,7 @@ function evex_form_0f(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_re
+   (0xE6, 0b10, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     32, RC_ER), // VCVTDQ2PD (EVEX.b as W1)
+   (0xE6, 0b10, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     64, RC_ER), // VCVTQQ2PD
+   (0xE6, 0b11, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     64, RC_ER), // VCVTPD2DQ
+-  (0xE7, 0b01, 0b0,     _, false) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTDQ
++  (0xE7, 0b01, 0b0,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_NONE_RM,   0, RC_NONE), // VMOVNTDQ
+   (0xE8, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPSUBSB
+   (0xE9, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPSUBSW
+   (0xEA, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPMINSW
+@@ -329,8 +329,8 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x16, 0b01, 0b1,     _,     _) => evex_form(0b110, V_REG,  K_ZERO,     64, RC_NONE), // VPERMPD
+   (0x18, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTSS
+   (0x19, 0b01,   _,     _,     _) => evex_form(0b110, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTF32X2/VBROADCASTSD
+-  (0x1A, 0b01,   _,     _, false) => evex_form(0b110, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTF32X4/VBROADCASTF64X2
+-  (0x1B, 0b01,   _,     _, false) => evex_form(0b100, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTF32X8/VBROADCASTF64X4
++  (0x1A, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b110, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTF32X4/VBROADCASTF64X2
++  (0x1B, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b100, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTF32X8/VBROADCASTF64X4
+   (0x1C, 0b01,   _,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPABSB
+   (0x1D, 0b01,   _,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPABSW
+   (0x1E, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     32, RC_NONE), // VPABSD
+@@ -354,11 +354,11 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x27, 0b10, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_MERGE,    32, RC_NONE), // VPTESTNMD
+   (0x27, 0b10, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_MERGE,    64, RC_NONE), // VPTESTNMQ
+   (0x28, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPMULDQ
+-  (0x28, 0b10,   _,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVM2B/VPMOVM2W
++  (0x28, 0b10,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVM2B/VPMOVM2W
+   (0x29, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_MERGE,    64, RC_NONE), // VPCMPEQQ
+-  (0x29, 0b10,   _,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVB2M/VPMOVW2M
+-  (0x2A, 0b01, 0b0,     _, false) => evex_form(0b111, V_NONE, K_NONE,      0, RC_NONE), // VMOVNTDQA
+-  (0x2A, 0b10, 0b1,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPBROADCASTMB2Q
++  (0x29, 0b10,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVB2M/VPMOVW2M
++  (0x2A, 0b01, 0b0,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_NONE,      0, RC_NONE), // VMOVNTDQA
++  (0x2A, 0b10, 0b1,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPBROADCASTMB2Q
+   (0x2B, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPACKUSDW
+   (0x2C, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VSCALEFPS
+   (0x2C, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VSCALEFPD
+@@ -379,12 +379,12 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x36, 0b01, 0b1,     _,     _) => evex_form(0b110, V_REG,  K_ZERO,     64, RC_NONE), // VPERMQ
+   (0x37, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_MERGE,    64, RC_NONE), // VPCMPGTQ
+   (0x38, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPMINSB
+-  (0x38, 0b10,   _,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVM2D/VPMOVM2Q
++  (0x38, 0b10,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVM2D/VPMOVM2Q
+   (0x39, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPMINSD
+   (0x39, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPMINSQ
+-  (0x39, 0b10,   _,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVD2M/VPMOVQ2M
++  (0x39, 0b10,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPMOVD2M/VPMOVQ2M
+   (0x3A, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPMINUW
+-  (0x3A, 0b10, 0b0,     _,  true) => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPBROADCASTMW2D
++  (0x3A, 0b10, 0b0,     _, _) if is_reg => evex_form(0b111, V_NONE, K_NONE_K,    0, RC_NONE), // VPBROADCASTMW2D
+   (0x3B, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPMINUD
+   (0x3B, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPMINUQ
+   (0x3C, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPMAXSB
+@@ -416,20 +416,20 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x51, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPDPBUSDS
+   (0x52, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPDPWSSD
+   (0x52, 0b10, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VDPBF16PS
+-  (0x52, 0b11, 0b0,     _, false) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // VP4DPWSSD
++  (0x52, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // VP4DPWSSD
+   (0x53, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPDPWSSDS
+-  (0x53, 0b11, 0b0,     _, false) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // VP4DPWSSDS
++  (0x53, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // VP4DPWSSDS
+   (0x54, 0b01,   _,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPOPCNTB/VPOPCNTW
+   (0x55, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     32, RC_NONE), // VPOPCNTD
+   (0x55, 0b01, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     64, RC_NONE), // VPOPCNTQ
+   (0x58, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTD
+   (0x59, 0b01,   _,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTI32X2/VPBROADCASTQ
+-  (0x5A, 0b01,   _,     _, false) => evex_form(0b110, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTI32X4/VBROADCASTI64X2
+-  (0x5B, 0b01,   _,     _, false) => evex_form(0b100, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTI32X8/VBROADCASTI64X4
+-  (0x62, 0b01,   _,     _,  true) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPEXPANDB/VPEXPANDW
+-  (0x62, 0b01,   _,     _, false) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPEXPANDB/VPEXPANDW
+-  (0x63, 0b01,   _,     _,  true) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPCOMPRESSB/VPCOMPRESSW
+-  (0x63, 0b01,   _,     _, false) => evex_form(0b111, V_NONE, K_MERGE,     0, RC_NONE), // VPCOMPRESSB/VPCOMPRESSW
++  (0x5A, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b110, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTI32X4/VBROADCASTI64X2
++  (0x5B, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b100, V_NONE, K_ZERO,      0, RC_NONE), // VBROADCASTI32X8/VBROADCASTI64X4
++  (0x62, 0b01,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPEXPANDB/VPEXPANDW
++  (0x62, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPEXPANDB/VPEXPANDW
++  (0x63, 0b01,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPCOMPRESSB/VPCOMPRESSW
++  (0x63, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_NONE, K_MERGE,     0, RC_NONE), // VPCOMPRESSB/VPCOMPRESSW
+   (0x64, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPBLENDMD
+   (0x64, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPBLENDMQ
+   (0x65, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VBLENDMPS
+@@ -452,9 +452,9 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x77, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPERMI2PD
+   (0x78, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTB
+   (0x79, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTW
+-  (0x7A, 0b01, 0b0,     _,  true) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTB
+-  (0x7B, 0b01, 0b0,     _,  true) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTW
+-  (0x7C, 0b01,   _,     _,  true) => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTD/VPBROADCASTQ
++  (0x7A, 0b01, 0b0,     _, _) if is_reg => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTB
++  (0x7B, 0b01, 0b0,     _, _) if is_reg => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTW
++  (0x7C, 0b01,   _,     _, _) if is_reg => evex_form(0b111, V_NONE, K_ZERO,      0, RC_NONE), // VPBROADCASTD/VPBROADCASTQ
+   (0x7D, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPERMT2B/VPERMT2W
+   (0x7E, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_NONE), // VPERMT2D
+   (0x7E, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_NONE), // VPERMT2Q
+@@ -467,10 +467,10 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x8B, 0b01,   _,     _,     _) => evex_form(0b111, V_NONE, K_ZERO_RM,   0, RC_NONE), // VPCOMPRESSD/VPCOMPRESSQ
+   (0x8D, 0b01,   _,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,      0, RC_NONE), // VPERMB/VPERMW
+   (0x8F, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_MERGE,     0, RC_NONE), // VPSHUFBITQMB
+-  (0x90, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPGATHERDD/VPGATHERDQ
+-  (0x91, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPGATHERQD/VPGATHERQQ
+-  (0x92, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERDPS/VGATHERDPD
+-  (0x93, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERQPS/VGATHERQPD
++  (0x90, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPGATHERDD/VPGATHERDQ
++  (0x91, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPGATHERQD/VPGATHERQQ
++  (0x92, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERDPS/VGATHERDPD
++  (0x93, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERQPS/VGATHERQPD
+   (0x96, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMADDSUB132PS
+   (0x96, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFMADDSUB132PD
+   (0x97, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMSUBADD132PS
+@@ -480,19 +480,19 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0x99, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFMADD132SS/VFMADD132SD
+   (0x9A, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMSUB132PS
+   (0x9A, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFMSUB132PD
+-  (0x9A, 0b11, 0b0,     _, false) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // V4FMADDPS
++  (0x9A, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // V4FMADDPS
+   (0x9B, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFMSUB132SS/VFMSUB132SD
+-  (0x9B, 0b11, 0b0,     _, false) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // V4FMADDSS
++  (0x9B, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // V4FMADDSS
+   (0x9C, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFNMADD132PS
+   (0x9C, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFNMADD132PD
+   (0x9D, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFNMADD132SS/VFNMADD132SD
+   (0x9E, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFNMSUB132PS
+   (0x9E, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFNMSUB132PD
+   (0x9F, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFNMSUB132SS/VFNMSUB132SD
+-  (0xA0, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPSCATTERDD/VPSCATTERDQ
+-  (0xA1, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPSCATTERQD/VPSCATTERQQ
+-  (0xA2, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERDPS/VSCATTERDPD
+-  (0xA3, 0b01,   _,     _, false) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERQPS/VSCATTERQPD
++  (0xA0, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPSCATTERDD/VPSCATTERDQ
++  (0xA1, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VPSCATTERQD/VPSCATTERQQ
++  (0xA2, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERDPS/VSCATTERDPD
++  (0xA3, 0b01,   _,     _, _) if ~(is_reg) => evex_form(0b111, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERQPS/VSCATTERQPD
+   (0xA6, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMADDSUB213PS
+   (0xA6, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFMADDSUB213PD
+   (0xA7, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMSUBADD213PS
+@@ -502,9 +502,9 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0xA9, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFMADD213SS/VFMADD213SD
+   (0xAA, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFMSUB213PS
+   (0xAA, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFMSUB213PD
+-  (0xAA, 0b11, 0b0,     _, false) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // V4FNMADDPS
++  (0xAA, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b100, V_REG,  K_ZERO,      0, RC_NONE), // V4FNMADDPS
+   (0xAB, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFMSUB213SS/VFMSUB213SD
+-  (0xAB, 0b11, 0b0,     _, false) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // V4FNMADDSS
++  (0xAB, 0b11, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // V4FNMADDSS
+   (0xAC, 0b01, 0b0,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     32, RC_ER), // VFNMADD213PS
+   (0xAC, 0b01, 0b1,     _,     _) => evex_form(0b111, V_REG,  K_ZERO,     64, RC_ER), // VFNMADD213PD
+   (0xAD, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFNMADD213SS/VFNMADD213SD
+@@ -531,14 +531,14 @@ function evex_form_0f38(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+   (0xBF, 0b01,   _,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VFNMSUB231SS/VFNMSUB231SD
+   (0xC4, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     32, RC_NONE), // VPCONFLICTD
+   (0xC4, 0b01, 0b1,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     64, RC_NONE), // VPCONFLICTQ
+-  (0xC6, 0b01,   _, 0b001, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF0DPS/VGATHERPF0DPD
+-  (0xC6, 0b01,   _, 0b010, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF1DPS/VGATHERPF1DPD
+-  (0xC6, 0b01,   _, 0b101, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF0DPS/VSCATTERPF0DPD
+-  (0xC6, 0b01,   _, 0b110, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF1DPS/VSCATTERPF1DPD
+-  (0xC7, 0b01,   _, 0b001, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF0QPS/VGATHERPF0QPD
+-  (0xC7, 0b01,   _, 0b010, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF1QPS/VGATHERPF1QPD
+-  (0xC7, 0b01,   _, 0b101, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF0QPS/VSCATTERPF0QPD
+-  (0xC7, 0b01,   _, 0b110, false) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF1QPS/VSCATTERPF1QPD
++  (0xC6, 0b01,   _, 0b001, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF0DPS/VGATHERPF0DPD
++  (0xC6, 0b01,   _, 0b010, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF1DPS/VGATHERPF1DPD
++  (0xC6, 0b01,   _, 0b101, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF0DPS/VSCATTERPF0DPD
++  (0xC6, 0b01,   _, 0b110, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF1DPS/VSCATTERPF1DPD
++  (0xC7, 0b01,   _, 0b001, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF0QPS/VGATHERPF0QPD
++  (0xC7, 0b01,   _, 0b010, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VGATHERPF1QPS/VGATHERPF1QPD
++  (0xC7, 0b01,   _, 0b101, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF0QPS/VSCATTERPF0QPD
++  (0xC7, 0b01,   _, 0b110, _) if ~(is_reg) => evex_form(0b100, V_VSIB, K_MERGE,     0, RC_NONE), // VSCATTERPF1QPS/VSCATTERPF1QPD
+   (0xC8, 0b01, 0b0,     _,     _) => evex_form(0b100, V_NONE, K_ZERO,     32, RC_SAE), // VEXP2PS
+   (0xC8, 0b01, 0b1,     _,     _) => evex_form(0b100, V_NONE, K_ZERO,     64, RC_SAE), // VEXP2PD
+   (0xCA, 0b01, 0b0,     _,     _) => evex_form(0b100, V_NONE, K_ZERO,     32, RC_SAE), // VRCP28PS
+@@ -636,10 +636,10 @@ function evex_form_0f3a(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_
+ 
+ val evex_form_map5 : (byte, bits(2), bit, bits(3), bool) -> option(EvexForm)
+ function evex_form_map5(op, pp, w, digit, is_reg) = match (op, pp, w, digit, is_reg) {
+-  (0x10, 0b10, 0b0,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSH
+-  (0x10, 0b10, 0b0,     _, false) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSH
+-  (0x11, 0b10, 0b0,     _,  true) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSH
+-  (0x11, 0b10, 0b0,     _, false) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSH
++  (0x10, 0b10, 0b0,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSH
++  (0x10, 0b10, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_ZERO,      0, RC_NONE), // VMOVSH
++  (0x11, 0b10, 0b0,     _, _) if is_reg => evex_form(0b000, V_REG,  K_ZERO,      0, RC_NONE), // VMOVSH
++  (0x11, 0b10, 0b0,     _, _) if ~(is_reg) => evex_form(0b000, V_NONE, K_MERGE,     0, RC_NONE), // VMOVSH
+   (0x1D, 0b00, 0b0,     _,     _) => evex_form(0b000, V_REG,  K_ZERO,      0, RC_ER), // VCVTSS2SH
+   (0x1D, 0b01, 0b0,     _,     _) => evex_form(0b111, V_NONE, K_ZERO,     32, RC_ER), // VCVTPS2PHX
+   (0x2A, 0b10,   _,     _,     _) => evex_form(0b000, V_REG,  K_NONE,      0, RC_ER), // VCVTSI2SH
+diff --git a/model/insn_groups.sail b/model/insn_groups.sail
+index 39a61d5..97a5663 100644
+--- a/model/insn_groups.sail
++++ b/model/insn_groups.sail
+@@ -241,7 +241,10 @@ function dispatch_group5(reg_field, dest, pfx) = {
+ 
+     // JMP near indirect, at the operand size of a near branch
+     // (opsize_forced64).
+-    4 => next_rip = Some(zero_extend(v(opsize_forced64(pfx), dest))),
++    4 => {
++      let 'fos = opsize_forced64(pfx);
++      next_rip = Some(zero_extend(v(fos, dest)))
++    },
+ 
+     // JMP far indirect m16:16/m16:32/m16:64
+     // Memory operand contains offset (16/32/64 bits) then selector (16 bits).
+diff --git a/model/insn_prefixes.sail b/model/insn_prefixes.sail
+index 82c65ff..9803696 100644
+--- a/model/insn_prefixes.sail
++++ b/model/insn_prefixes.sail
+@@ -110,3 +110,5 @@ function get_mandatory_prefix(pfx) =
+ val vex_after_legacy_prefix : Prefixes -> bool
+ function vex_after_legacy_prefix(pfx) =
+   pfx.has_lock | pfx.has_opsize | pfx.has_repne | pfx.has_rep | pfx.has_rex
++
++termination_measure scan_prefixes while 16
+diff --git a/model/insn_simd.sail b/model/insn_simd.sail
+index f37bbcd..17e85a4 100644
+--- a/model/insn_simd.sail
++++ b/model/insn_simd.sail
+@@ -370,7 +370,7 @@ function packed_narrow_unop(op, src_eb, dst_eb, a) = {
+ // Covers PACKSSWB (PN_SatS, 16→8), PACKSSDW (PN_SatS, 32→16),
+ // PACKUSWB (PN_SatSU, 16→8), PACKUSDW (PN_SatSU, 32→16).
+ val packed_pack : forall 'vl 'src 'dst,
+-  'vl in {128, 256, 512} & 'src in {16, 32} & 'dst in {8, 16} & 'src == 'dst * 2.
++  'vl in {128, 256, 512} & 'src in {16, 32} & 'dst in {8, 16} & 'src <= 'dst * 2 & 'src >= 'dst * 2.
+   (PackedNarrowOp, int('src), int('dst), bits('vl), bits('vl)) -> bits('vl)
+ function packed_pack(op, src, dst, a, b) = {
+   var r : bits('vl) = zeros();
+diff --git a/model/insn_sse_int.sail b/model/insn_sse_int.sail
+index 4f38fe2..c090cc5 100644
+--- a/model/insn_sse_int.sail
++++ b/model/insn_sse_int.sail
+@@ -328,9 +328,9 @@ function pcmpxstrx_core(a, la, b, lb, imm8) = {
+   let ub1 : bits(5) = to_bits(5, ub + 1);
+   let zf : bit = is_gt_u(ub1, to_bits(5, lb));   // any invalid element in b
+   let sf : bit = is_gt_u(ub1, to_bits(5, la));   // any invalid element in a
+-  let of : bit = int_res2[0];
++  let of_flag : bit = int_res2[0];
+ 
+-  (int_res2, cf, zf, sf, of)
++  (int_res2, cf, zf, sf, of_flag)
+ }
+ 
+ // Clamp explicit string length per SDM: abs(value), saturated to max_len.
+@@ -387,9 +387,9 @@ function pcmpistri(a, b, imm8) = {
+   let ub : range(0, 15) = if imm8[0] == bitone then 7 else 15;
+   let la = pcmp_implicit_len(a, ub);
+   let lb = pcmp_implicit_len(b, ub);
+-  let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm8);
++  let (int_res2, cf, zf, sf, of_flag) = pcmpxstrx_core(a, la, b, lb, imm8);
+   let idx = pcmp_bit_index(int_res2, ub, imm8[6]);
+-  (to_bits(32, idx), cf, zf, sf, of)
++  (to_bits(32, idx), cf, zf, sf, of_flag)
+ }
+ 
+ // PCMPISTRM: implicit-length, return mask in XMM0
+@@ -398,8 +398,8 @@ function pcmpistrm(a, b, imm8) = {
+   let ub : range(0, 15) = if imm8[0] == bitone then 7 else 15;
+   let la = pcmp_implicit_len(a, ub);
+   let lb = pcmp_implicit_len(b, ub);
+-  let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm8);
+-  (pcmp_expand_mask(int_res2, ub, imm8[6]), cf, zf, sf, of)
++  let (int_res2, cf, zf, sf, of_flag) = pcmpxstrx_core(a, la, b, lb, imm8);
++  (pcmp_expand_mask(int_res2, ub, imm8[6]), cf, zf, sf, of_flag)
+ }
+ 
+ // PCMPESTRI: explicit-length, return index in ECX
+@@ -408,9 +408,9 @@ function pcmpestri(a, raw_la, b, raw_lb, imm8) = {
+   let ub : range(0, 15) = if imm8[0] == bitone then 7 else 15;
+   let la = pcmp_clamp_len(raw_la, ub + 1);
+   let lb = pcmp_clamp_len(raw_lb, ub + 1);
+-  let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm8);
++  let (int_res2, cf, zf, sf, of_flag) = pcmpxstrx_core(a, la, b, lb, imm8);
+   let idx = pcmp_bit_index(int_res2, ub, imm8[6]);
+-  (to_bits(32, idx), cf, zf, sf, of)
++  (to_bits(32, idx), cf, zf, sf, of_flag)
+ }
+ 
+ // PCMPESTRM: explicit-length, return mask in XMM0
+@@ -419,8 +419,8 @@ function pcmpestrm(a, raw_la, b, raw_lb, imm8) = {
+   let ub : range(0, 15) = if imm8[0] == bitone then 7 else 15;
+   let la = pcmp_clamp_len(raw_la, ub + 1);
+   let lb = pcmp_clamp_len(raw_lb, ub + 1);
+-  let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm8);
+-  (pcmp_expand_mask(int_res2, ub, imm8[6]), cf, zf, sf, of)
++  let (int_res2, cf, zf, sf, of_flag) = pcmpxstrx_core(a, la, b, lb, imm8);
++  (pcmp_expand_mask(int_res2, ub, imm8[6]), cf, zf, sf, of_flag)
+ }
+ 
+ val dispatch_2byte_sse_int : (range(0, 255), Prefixes) -> unit
+diff --git a/model/insn_vex.sail b/model/insn_vex.sail
+index 1810351..fd229a3 100644
+--- a/model/insn_vex.sail
++++ b/model/insn_vex.sail
+@@ -117,7 +117,7 @@ function vex_exec_unpack(eb, half, pfx) = {
+ }
+ 
+ // 3-operand VEX pack: dst = packed_pack(op, src_eb, dst_eb, vvvv, rm)
+-val vex_exec_pack : forall 'src 'dst, 'src in {16, 32} & 'dst in {8, 16} & 'src == 'dst * 2.
++val vex_exec_pack : forall 'src 'dst, 'src in {16, 32} & 'dst in {8, 16} & 'src <= 'dst * 2 & 'src >= 'dst * 2.
+   (PackedNarrowOp, int('src), int('dst), Prefixes) -> unit
+ function vex_exec_pack(op, src_eb, dst_eb, pfx) = {
+   let modrm = fetch(1);
+diff --git a/model/insn_vex_imm.sail b/model/insn_vex_imm.sail
+index 7cc350e..2765cc0 100644
+--- a/model/insn_vex_imm.sail
++++ b/model/insn_vex_imm.sail
+@@ -400,14 +400,14 @@ function dispatch_vex_0f3a(opcode, pfx) = {
+     let ub : range(0, 15) = if imm[0] == bitone then 7 else 15;
+     let la = if op >= 98 then pcmp_implicit_len(a, ub) else pcmp_clamp_len(v(RAX), ub + 1);
+     let lb = if op >= 98 then pcmp_implicit_len(b, ub) else pcmp_clamp_len(v(RDX), ub + 1);
+-    let (int_res2, cf, zf, sf, of) = pcmpxstrx_core(a, la, b, lb, imm);
++    let (int_res2, cf, zf, sf, of_flag) = pcmpxstrx_core(a, la, b, lb, imm);
+     if op % 2 == 0
+       then write_simd(128, 0, pcmp_expand_mask(int_res2, ub, imm[6]))
+       else v(RCX) = to_bits(32, pcmp_bit_index(int_res2, ub, imm[6]));
+     CF = cf;
+     ZF = zf;
+     SF = sf;
+-    OF = of;
++    OF = of_flag;
+     AF = 0b0;
+     PF = 0b0
+   },
+diff --git a/model/mem.sail b/model/mem.sail
+index b6e7512..b2b9d0e 100644
+--- a/model/mem.sail
++++ b/model/mem.sail
+@@ -880,7 +880,8 @@ function exec_legacy_call_gate(selector, gate_desc) = {
+   if unsigned(offset) > unsigned(target.seg_limit) then raise_GP0();
+   let inward : bool = target.seg_type[2] == 0b0 & target.seg_dpl < cur_cpl;
+   let level : cpl_t = if inward then target.seg_dpl else cur_cpl;
+-  let old_sp : qword = zero_extend(v(stack_addr_size(), RSP));
++  let 'sas = stack_addr_size();
++  let old_sp : qword = zero_extend(v(sas, RSP));
+   var stack_desc = SegCache[SS];
+   var stack_sel = read_segreg(SS);
+   var stack_sp = old_sp;
+@@ -950,3 +951,9 @@ function exec_far_call(selector, offset, os) = match cur_mode {
+     finish_far_transfer(desc, selector, offset, os)
+   },
+ }
++
++termination_measure check_crossing_pages while nbytes
++
++termination_measure read_mem_split while nbytes - off
++
++termination_measure write_mem_split while nbytes - off
+diff --git a/model/prelude.sail b/model/prelude.sail
+index 2ba4b6e..2ab79e6 100644
+--- a/model/prelude.sail
++++ b/model/prelude.sail
+@@ -28,16 +28,16 @@ val sub_vec_int = pure {c: "sub_bits_int", cpp: "sub_bits_int", lean: "BitVec.su
+ overload operator - = {sub_vec, sub_vec_int}
+ overload operator * = {mult_atom, mult_int}
+ 
+-val quot_positive_round_zero = pure {interpreter: "quot_round_zero", lem: "hardware_quot", c: "tdiv_int", cpp: "tdiv_int", lean: "Int.tdiv"}
++val quot_positive_round_zero = pure {coq: "e_div", interpreter: "quot_round_zero", lem: "hardware_quot", c: "tdiv_int", cpp: "tdiv_int", lean: "Int.tdiv"}
+   : forall 'n 'm, 'n >= 0 & 'm > 0. (int('n), int('m)) -> int(div('n, 'm))
+ 
+-val rem_positive_round_zero = pure {interpreter: "rem_round_zero", lem: "hardware_mod", c: "tmod_int", cpp: "tmod_int", lean: "Int.tmod"}
++val rem_positive_round_zero = pure {coq: "e_modulo", interpreter: "rem_round_zero", lem: "hardware_mod", c: "tmod_int", cpp: "tmod_int", lean: "Int.tmod"}
+   : forall 'n 'm, 'n >= 0 & 'm > 0. (int('n), int('m)) -> int(mod('n, 'm))
+ 
+-val quot_round_zero = pure {interpreter: "quot_round_zero", lem: "hardware_quot", c: "tdiv_int", cpp: "tdiv_int", lean: "Int.tdiv"}
++val quot_round_zero = pure {coq: "Z.quot", interpreter: "quot_round_zero", lem: "hardware_quot", c: "tdiv_int", cpp: "tdiv_int", lean: "Int.tdiv"}
+   : forall 'm, 'm != 0. (int, int('m)) -> int
+ 
+-val rem_round_zero = pure {interpreter: "rem_round_zero", lem: "hardware_mod", c: "tmod_int", cpp: "tmod_int", lean: "Int.tmod"}
++val rem_round_zero = pure {coq: "Z.rem", interpreter: "rem_round_zero", lem: "hardware_mod", c: "tmod_int", cpp: "tmod_int", lean: "Int.tmod"}
+   : forall 'm, 'm != 0. (int, int('m)) -> int
+ 
+ overload operator / = {quot_positive_round_zero}
+@@ -88,11 +88,13 @@ infix 7 >>
+ infix 7 >>>
+ infix 7 <<
+ 
+-val "shift_bits_right" : forall 'n 'm. (bits('n), bits('m)) -> bits('n)
+ val "shift_bits_right_arith" : forall 'n 'm. (bits('n), bits('m)) -> bits('n)
+-val "shift_bits_left"  : forall 'n 'm. (bits('n), bits('m)) -> bits('n)
+ val "shiftl" : forall 'm 'n, 'n >= 0. (bits('m), int('n)) -> bits('m)
+ val "shiftr" : forall 'm 'n, 'n >= 0. (bits('m), int('n)) -> bits('m)
++val shift_bits_right : forall 'n 'm. (bits('n), bits('m)) -> bits('n)
++function shift_bits_right(v, s) = shiftr(v, unsigned(s))
++val shift_bits_left : forall 'n 'm. (bits('n), bits('m)) -> bits('n)
++function shift_bits_left(v, s) = shiftl(v, unsigned(s))
+ 
+ overload operator >> = {shift_bits_right, shiftr}
+ overload operator << = {shift_bits_left, shiftl}
+diff --git a/model/regs.sail b/model/regs.sail
+index f3014c9..dbc2b37 100644
+--- a/model/regs.sail
++++ b/model/regs.sail
+@@ -45,7 +45,7 @@ val write_gpr : forall 'os, 'os in {8, 16, 32, 64}. (implicit('os), gpr_idx, bit
+ function write_gpr(os, idx, v) = match os {
+   8  => GPR[idx] = GPR[idx][63..8] @ v,
+   16 => GPR[idx] = GPR[idx][63..16] @ v,
+-  32 => GPR[idx] = if cur_mode == LongMode then zero_extend(v) else (undefined : dword) @ v,
++  32 => GPR[idx] = if cur_mode == LongMode then 0x00000000 @ v else (undefined : dword) @ v,
+   64 => GPR[idx] = v
+ }
+ 
+diff --git a/model/simd_fp_exceptions.sail b/model/simd_fp_exceptions.sail
+index 46f0bbe..f0c92ac 100644
+--- a/model/simd_fp_exceptions.sail
++++ b/model/simd_fp_exceptions.sail
+@@ -21,7 +21,7 @@
+ register simd_fp_flags : bits(6)
+ // The element the externs are currently computing, or -1 when unknown
+ // (then the writemask does not suppress its exceptions).
+-register simd_fp_lane : range(-1, 63)
++register simd_fp_lane : int
+ // Lanes masked off by the current EVEX instruction's writemask.
+ register simd_fp_lane_off : bits(64)
+ // EVEX.b on a register operand: suppress all exceptions.
+diff --git a/model/vmx.sail b/model/vmx.sail
+index 5bf151b..93f79b5 100644
+--- a/model/vmx.sail
++++ b/model/vmx.sail
+@@ -1518,3 +1518,9 @@ function vmx_cr_read_shadow(cr_idx) = {
+ // bits come from the read shadow.
+ val vmx_guest_cr0 : unit -> qword
+ function vmx_guest_cr0() = match vmx_cr_read_shadow(0) { Some(v) => v, None() => CR0 }
++
++termination_measure vm_exit_msr_load while unsigned(msr_rem)
++
++termination_measure vm_entry while unsigned(msr_rem)
++
++termination_measure vm_exit_msr_store while unsigned(msr_rem)
