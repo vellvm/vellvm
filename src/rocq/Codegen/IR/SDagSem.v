@@ -170,4 +170,11 @@ Section Sem.
       run_cfg (sd_block fn f sp) (sf_entry f) (mkSt regs m1).
 
   Definition sd_prog (p : sprog (opc T)) : CallC ~> itree CgE := link (sd_fun p).
+
+  (** One function on its own: [sd_fun] only looks its own name up. *)
+  Definition sd_one (fn : fname) (f : sfun (opc T)) := sd_fun (PositiveMap.add fn f (PositiveMap.empty _)) fn.
+
+  Lemma sd_fun_one p fn f args m s :
+    PositiveMap.find fn p = Some f -> sd_fun p fn args m s = sd_one fn f args m s.
+  Proof. intros H. unfold sd_one, sd_fun. now rewrite H, PositiveMap.gss. Qed.
 End Sem.

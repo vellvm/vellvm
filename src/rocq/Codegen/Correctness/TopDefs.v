@@ -1,9 +1,9 @@
 (** * Values at the top level: the entry arguments, their machine words, and the result relation.
-    Shared by the statements of [Correctness.v] and the open hypotheses it composes (P1, P2). *)
+    Shared by the statements of [Correctness.v], [RISCV/Correct.v] and the passes they compose. *)
 
 From Stdlib Require Import ZArith List.
 From Vellvm Require Import Utils Syntax Params Semantics.DynamicValues Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word.
+From Vellvm.Codegen Require Import Sem.Word Source.Supported.
 
 Section TopDefs.
   Context {Pa : Params}.
@@ -30,4 +30,9 @@ Section TopDefs.
     | DVALUE_Base DVALUE_Poison => True
     | _ => False
     end.
+
+  (** The entry call the theorems cover: [i64] or null arguments, as many and of the types the
+      entry function declares. *)
+  Definition entry_ok (p : CFG.mcfg dtyp) (entry : raw_id) (args : list (dtyp * dvalue)) : Prop :=
+    Forall int_or_null args /\ entry_arity_ok p entry args = true /\ entry_tys_ok p entry args = true.
 End TopDefs.

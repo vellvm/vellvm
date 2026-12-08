@@ -5,7 +5,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers Numeric.Rocqlib.
 From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR IR.MAbi Target.Desc Machine.Frame Machine.CallConvproof.
+  IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Frame Machine.CallConvproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -160,22 +160,12 @@ Section FR.
   Abbreviation AS := (astate T).
   Abbreviation FS := (fstate T).
 
-  (** Obligations of the target (all in [Target/Proofs.v] except [ft_ld_pos], [ft_st_pos],
-      [ft_special] and [ft_cs], which hold for RV64). *)
-  Record fr_target : Prop := {
-    ft_addi : forall c o x, mk_addi T c = Some o -> op_sem T o [x] = Some (add x (repr c));
-    ft_li : forall c, op_sem T (mk_li T c) [] = Some (repr c);
-    ft_ld : forall c o, mk_ld T c = Some o -> ld_spec T o = Some (8%nat, false, c);
-    ft_sd : forall c o, mk_sd T c = Some o -> st_spec T o = Some (8%nat, c);
-    ft_bltu : forall x y, br_sem T (mk_bltu T) [x; y] = Some (ltu x y);
-    ft_ld_pos : forall o n sx off, ld_spec T o = Some (n, sx, off) -> (0 < n)%nat;
-    ft_st_pos : forall o n off, st_spec T o = Some (n, off) -> (0 < n)%nat;
-    ft_special : NoDup [zero T; sp T; ra T; tmp1 T; tmp2 T];
-    ft_cs : forall r, In r (callee_saved T) -> ~ In r [zero T; sp T; ra T; tmp1 T; tmp2 T] }.
+  (** Target facts the frame proof uses, from [TargetProofs]. *)
+  Lemma ft_ld_pos (Ht : TargetProofs T) o n sx off : ld_spec T o = Some (n, sx, off) -> (0 < n)%nat.
+  Proof. intros H. destruct (tp_ld_spec T Ht _ _ _ _ H). lia. Qed.
 
-  (** The stack lies in the unsigned range, above the largest frame. *)
-  Record fr_env : Prop := {
-    fe_lo : 2032 <= stk_limit e; fe_le : stk_limit e <= stk_top e; fe_hi : stk_top e <= @max_unsigned 64 }.
+  Lemma ft_cs (Ht : TargetProofs T) r : In r (callee_saved T) -> ~ In r [zero T; sp T; ra T; tmp1 T; tmp2 T].
+  Proof. intros H Hin. apply (tp_saved_special T Ht r H). unfold special_regs. cbn in *. tauto. Qed.
 
   (** Registers the function body must not mention: the frame owns them. *)
   Definition XR : list (preg T) := [sp T; ra T; tmp1 T; tmp2 T].
@@ -220,11 +210,11 @@ Section FR.
       Forall (fun i => regs_ok (instr_defs i ++ instr_uses i) /\ slot_ok (mf_nslots f) i) (mb_body blk) /\
       regs_ok (term_uses (mb_term blk)) }.
 
-  Lemma special_facts : fr_target ->
+  Lemma special_facts : TargetProofs T ->
     zero T <> sp T /\ zero T <> ra T /\ zero T <> tmp1 T /\ zero T <> tmp2 T /\ sp T <> ra T /\
     sp T <> tmp1 T /\ sp T <> tmp2 T /\ ra T <> tmp1 T /\ ra T <> tmp2 T /\ tmp1 T <> tmp2 T.
   Proof.
-    intros Ht. pose proof (ft_special Ht) as N.
+    intros Ht. pose proof (tp_special_nodup T Ht) as N. unfold special_regs in N.
     repeat match goal with H : NoDup (_ :: _) |- _ => inversion H; subst; clear H end.
     cbn in *. intuition (try congruence).
   Qed.
@@ -243,7 +233,7 @@ Section FR.
 
   (** ** Simulation inside one activation. *)
   Section Body.
-    Context (Ht : fr_target) (He : fr_env) (fn : fname) (f : MF) (Hf : fr_fun_ok fn f)
+    Context (Ht : TargetProofs T) (He : env_ok e) (fn : fname) (f : MF) (Hf : fr_fun_ok fn f)
       (Hpos : Forall (fun o => 0 < fo_size o /\ fo_size o mod 8 = 0) (mf_objs f))
       (F : Z) (HF : F = frame_size T f) (HF2 : F <= 2032)
       (rt0 : RF) (m0 mt0 : cmem) (sp0 : Z) (Hsp0 : unsigned (rt0 (sp T)) = sp0)
@@ -264,7 +254,7 @@ Section FR.
     Proof. subst F. unfold frame_size, frame_need. apply align_up_ge. Qed.
 
     Lemma sp_range : 0 <= sp0 - F /\ sp0 <= @max_unsigned 64 /\ 0 <= F.
-    Proof. pose proof (fe_lo He). pose proof (fe_hi He). pose proof F_ge. pose proof osz0. lia. Qed.
+    Proof. pose proof (eo_lo _ He). pose proof (eo_hi _ He). pose proof F_ge. pose proof osz0. lia. Qed.
 
     Lemma rt0_sp : rt0 (sp T) = repr sp0.
     Proof. rewrite <- Hsp0, repr_unsigned. reflexivity. Qed.
@@ -421,7 +411,7 @@ Section FR.
         apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
       - destruct (mk_addi T (F - fo_off objs k)) as [o|] eqn:Ho; cbn in Hl; [|discriminate].
         inversion Hl; subst i'. cbn [abi_instr frm_instr]. unfold exec_op. cbn [rget_all map].
-        rewrite (rd_nz T _ _ sp_nz), (i_sp _ _ Hi), (ft_addi Ht _ _ _ Ho). cbn [of_opt]. rewrite !bind_ret_l.
+        rewrite (rd_nz T _ _ sp_nz), (i_sp _ _ Hi), (tp_addi T Ht _ _ _ Ho). cbn [of_opt]. rewrite !bind_ret_l.
         pose proof sp_range. pose proof F_ge. pose proof osz0. rewrite add_repr_r, (unsigned_repr (sp0 - F)) by lia.
         replace (sp0 - F + (F - fo_off objs k)) with (sp0 - fo_off objs k) by lia.
         apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
@@ -437,13 +427,13 @@ Section FR.
         rewrite (rd_eqv _ _ b Hi (Hu _ (or_intror (or_introl eq_refl)))),
                 (rd_eqv _ _ s0 Hi (Hu _ (or_introl eq_refl))).
         destruct (st_spec T o) as [[n off]|] eqn:Hst; [|apply frefines_fail_l].
-        pose proof (ft_st_pos Ht _ _ _ Hst) as Hn.
+        pose proof (tp_st_pos T Ht _ _ _ Hst) as Hn.
         unfold store. set (a := unsigned (add (MAbi.rd T (fs_regs T t) b) (repr off))).
         destruct (all_acc (as_mem T s) a n) eqn:Hall; cbn [of_opt_ub]; [|apply frefines_ub_bind_l].
         rewrite (in_stack_acc _ _ _ _ Hi Hn Hall), bind_ret_l.
         apply frefines_ret. apply inv_store; auto.
       - unfold ld_at in Hl. destruct (mk_ld T (F - slot_off objs k)) as [o|] eqn:Ho; cbn in Hl; [|discriminate].
-        inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (ft_ld Ht _ _ Ho).
+        inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (tp_ld T Ht _ _ Ho).
         destruct (as_slots T s k) as [v|] eqn:Hk; cbn [of_opt]; [|apply frefines_fail_bind_l].
         rewrite bind_ret_l. destruct (i_slots _ _ Hi _ _ Hk) as [Hk' Hp].
         pose proof (sa_range k Hk') as Hsa. pose proof osz0.
@@ -452,7 +442,7 @@ Section FR.
         replace (in_stack e (sa k) 8) with true by (symmetry; apply in_stack_iff; pose proof F_ge; cbn; lia).
         rewrite Hp, repr_unsigned. apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
       - unfold sd_at in Hl. destruct (mk_sd T (F - slot_off objs k)) as [o|] eqn:Ho; cbn in Hl; [|discriminate].
-        inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (ft_sd Ht _ _ Ho).
+        inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (tp_sd T Ht _ _ Ho).
         pose proof (sa_range k Hsl) as Hsa. pose proof osz0.
         rewrite (addr_sp _ _ (i_sp _ _ Hi)) by (unfold sa, slot_off in *; lia).
         replace (sp0 - F + (F - slot_off objs k)) with (sa k) by (unfold sa; lia).
@@ -471,7 +461,7 @@ Section FR.
                  try rewrite peqb_refl in *; congruence.
           * apply (i_mem _ _ Hi).
           * rewrite rupd_neq by auto. rewrite rupd_eq, (ff_fsz _ _ Hf), <- HF.
-            pose proof sp_range. rewrite unsigned_repr by lia. pose proof (fe_le He). lia.
+            pose proof sp_range. rewrite unsigned_repr by lia. pose proof (eo_le _ He). lia.
           * intros a Ha. rewrite rupd_neq by auto. rewrite rupd_eq, (ff_fsz _ _ Hf), <- HF.
             pose proof sp_range. rewrite unsigned_repr by lia.
             pose proof (acc_bounds _ _ _ Hi Ha). pose proof F_ge. lia.
@@ -528,8 +518,8 @@ Section FR.
       - destruct t; reflexivity.
       - inversion Hok as [|? ? Ho Hok']; subst. unfold sd_at in Hi.
         destruct (mk_sd T off) as [o|] eqn:Hsd; cbn in Hi; [|discriminate]. inversion Hi; subst i.
-        cbn [frm_instr]. rewrite (ft_sd Ht _ _ Hsd). rewrite (addr_sp _ _ Hsp) by lia.
-        pose proof sp_range. pose proof (fe_lo He). pose proof (fe_hi He).
+        cbn [frm_instr]. rewrite (tp_sd T Ht _ _ Hsd). rewrite (addr_sp _ _ Hsp) by lia.
+        pose proof sp_range. pose proof (eo_lo _ He). pose proof (eo_hi _ He).
         replace (in_stack e (sp0 - F + off) 8) with true by (symmetry; apply in_stack_iff; cbn; lia).
         rewrite bind_ret_l. rewrite IH by auto. reflexivity.
     Qed.
@@ -547,8 +537,8 @@ Section FR.
       - destruct t; reflexivity.
       - inversion Hok as [|? ? Ho Hok']; subst. cbn in Ho. destruct Ho as (Ho1 & Ho2 & Hr). unfold ld_at in Hi.
         destruct (mk_ld T off) as [o|] eqn:Hld; cbn in Hi; [|discriminate]. inversion Hi; subst i.
-        cbn [frm_instr]. rewrite (ft_ld Ht _ _ Hld). rewrite (addr_sp _ _ Hsp) by lia.
-        pose proof sp_range. pose proof (fe_lo He). pose proof (fe_hi He).
+        cbn [frm_instr]. rewrite (tp_ld T Ht _ _ Hld). rewrite (addr_sp _ _ Hsp) by lia.
+        pose proof sp_range. pose proof (eo_lo _ He). pose proof (eo_hi _ He).
         replace (in_stack e (sp0 - F + off) 8) with true by (symmetry; apply in_stack_iff; cbn; lia).
         rewrite bind_ret_l. rewrite IH.
         + reflexivity.
@@ -661,7 +651,7 @@ Section FR.
         rewrite (rd_nz T _ _ sp_nz). fold (R1 t). rewrite (R1_spec _ _ _ Hi).
         replace (existsb (preg_eqb T (sp T)) svd) with false
           by (symmetry; apply not_true_iff_false; rewrite existsb_svd; intros H; exact (svd_not_sp _ H eq_refl)).
-        rewrite (i_sp _ _ Hi), (ft_addi Ht _ _ _ Hup). cbn [of_opt]. rewrite !bind_ret_l.
+        rewrite (i_sp _ _ Hi), (tp_addi T Ht _ _ _ Hup). cbn [of_opt]. rewrite !bind_ret_l.
         pose proof sp_range. rewrite add_repr_r, unsigned_repr by lia.
         replace (sp0 - F + F) with sp0 by lia. reflexivity.
       - rewrite Forall_forall. intros [r off] Hin. pose proof (in_rl _ _ Hin) as (j & Hj & ->).
@@ -912,15 +902,15 @@ Qed.
 Section Main.
   Context (T : TargetData) (e : env).
 
-  Theorem frame_correct limit fn f f' F rs m rt mt :
-    fr_target T -> fr_env e -> limit = stk_limit e ->
+  Theorem frame_correct fn f f' F rs m rt mt :
+    TargetProofs T -> env_ok e ->
     (forall b blk, PositiveMap.find b (mf_blocks f) = Some blk ->
       Forall (fun i => regs_ok T (instr_defs i ++ instr_uses i) /\ slot_ok T (mf_nslots f) i) (mb_body blk) /\
       regs_ok T (term_uses (mb_term blk))) ->
-    frame T limit f = OK (f', F) -> fsz e fn = F -> fr_st T e fn rs m rt mt ->
+    frame T (stk_limit e) f = OK (f', F) -> fsz e fn = F -> fr_st T e fn rs m rt mt ->
     frefines (fr_pre T e) (fr_post T) (fr_ar T fn rs m rt mt) (abi_fun T e fn f rs m) (frm_fun T e fn f' rt mt).
   Proof.
-    intros Ht He Hlim Hblk Hfr Hfsz Hst.
+    intros Ht He Hblk Hfr Hfsz Hst. remember (stk_limit e) as limit eqn:Hlim in Hfr.
     destruct Hst as (Hregs & Hmem & Hspr & Hacc).
     unfold frame in Hfr.
     destruct (2032 <? frame_size T f) eqn:E1; [discriminate|]. apply Z.ltb_ge in E1.
@@ -977,7 +967,7 @@ Section Main.
       { unfold objs_ok in E2. rewrite forallb_forall in E2. apply Forall_forall. intros o Ho.
         specialize (E2 o Ho). apply andb_true_iff in E2 as [E2 _]. apply Z.ltb_lt in E2. lia. }
       pose proof (objs_size_nonneg _ H). lia. }
-    pose proof (fe_lo e He). pose proof (fe_le e He). pose proof (fe_hi e He).
+    pose proof (eo_lo _ He). pose proof (eo_le _ He). pose proof (eo_hi _ He).
     unfold abi_fun, frm_fun, run_cfg. cbv zeta. fold sp0.
     replace (mf_entry f2) with e' by reflexivity.
     rewrite (iter_step _ (e', e', mkFS T rt mt)). cbv beta iota. rewrite bind_bind.
@@ -986,10 +976,10 @@ Section Main.
                   Ret (inl (if sp0 - F' <? limit then o' else k', st1))).
     { unfold frm_block. rewrite (Hfind e' _ (or_introl eq_refl)). cbv beta iota delta [of_opt mb_phis mb_body mb_term].
       rewrite !bind_ret_l. cbn [frm_body frm_instr fs_regs fs_mem]. unfold exec_op. cbn [rget_all map].
-      rewrite (rd_nz T _ (sp T)) by congruence. rewrite (ft_addi T Ht _ _ _ Ed). cbn [of_opt]. rewrite !bind_ret_l.
-      rewrite (ft_li T Ht). cbn [of_opt]. rewrite !bind_ret_l. cbn [fs_regs fs_mem branch rget_all map].
+      rewrite (rd_nz T _ (sp T)) by congruence. rewrite (tp_addi T Ht _ _ _ Ed). cbn [of_opt]. rewrite !bind_ret_l.
+      rewrite (tp_li T Ht). cbn [of_opt]. rewrite !bind_ret_l. cbn [fs_regs fs_mem branch rget_all map].
       rewrite (rd_nz T _ (tmp1 T)), (rd_nz T _ (tmp2 T)) by congruence.
-      rewrite rupd_eq, rupd_neq, rupd_eq by auto. rewrite (ft_bltu T Ht). cbn [of_opt]. rewrite !bind_ret_l.
+      rewrite rupd_eq, rupd_neq, rupd_eq by auto. rewrite (tp_bltu T Ht). cbn [of_opt]. rewrite !bind_ret_l.
       rewrite add_repr_r, Hsp0. replace (sp0 + - F') with (sp0 - F') by lia.
       rewrite ltu_repr by (subst limit; lia). reflexivity. }
     rewrite Hfe, !bind_ret_l. cbv beta iota.
@@ -1008,7 +998,7 @@ Section Main.
       unfold frm_block at 1. rewrite (Hfind k' _ (or_intror (or_introl eq_refl))).
       cbv beta iota delta [of_opt mb_phis mb_body mb_term]. rewrite !bind_ret_l.
       cbn [frm_body frm_instr fs_regs fs_mem]. unfold exec_op. cbn [rget_all map].
-      rewrite (rd_nz T _ (tmp1 T)) by congruence. rewrite (ft_addi T Ht _ _ _ Ek). cbn [of_opt].
+      rewrite (rd_nz T _ (tmp1 T)) by congruence. rewrite (tp_addi T Ht _ _ _ Ek). cbn [of_opt].
       unfold st1; cbn [fs_regs fs_mem]. rewrite rupd_neq, rupd_eq by auto. rewrite !bind_ret_l, !bind_bind.
       set (Rk := rupd T (rupd T (rupd T rt (tmp1 T) (repr (sp0 - F'))) (tmp2 T) (repr limit)) (sp T)
                    (add (repr (sp0 - F')) (repr 0))).

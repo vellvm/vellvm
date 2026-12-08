@@ -1,13 +1,14 @@
-(** * P3 per function: Combine before LegalizeTypes, and [isel_dag] after it. *)
+(** * P3 per function: [isel] (Combine, LegalizeTypes, then per block Combine, LegalizeOps,
+    Combine, Select) refines-equals its input. *)
 
 From Stdlib Require Import ZArith List String Bool PArith Program Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Props.Leaf.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.SDag IR.SDagSem ISel.Rewrite ISel.Combine ISel.LegalizeTypes ISel.LegalizeOps ISel.Selection
   ISel.Build Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof.
-From Vellvm.Codegen Require ISel.LegalizeTypesproof Correctness.Middle RISCV.Lowering RISCV.Targetproof.
+From Vellvm.Codegen Require ISel.LegalizeTypesproof.
 Import ListNotations ITreeNotations LeafNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -269,9 +270,9 @@ Section Lift.
   Lemma sd_one_lift Pb PTb fn (g h : sfun (opc T)) args m s :
     sf_params h = sf_params g -> sf_objs h = sf_objs g -> sf_entry h = sf_entry g ->
     blk_rel Pb PTb g h ->
-    frefines_id (Middle.sd_one T e fn g args m s) (Middle.sd_one T e fn h args m s).
+    frefines_id (sd_one T e fn g args m s) (sd_one T e fn h args m s).
   Proof.
-    intros Hp Ho He Hrel. unfold Middle.sd_one, sd_fun. rewrite !PositiveMap.gss. cbn [of_opt].
+    intros Hp Ho He Hrel. unfold sd_one, sd_fun. rewrite !PositiveMap.gss. cbn [of_opt].
     unfold frefines_id, frefines. rewrite !bind_ret_l, Hp, Ho, He.
     eapply ruttc_bind; [apply frefines_id_refl|]. intros m1 _ <-.
     destruct (bind_params (sf_params g) args (PositiveMap.empty _)) as [regs|] eqn:Hb;
@@ -293,18 +294,6 @@ Section Rw.
   Abbreviation node := (snode (opc T)).
   Abbreviation dag := (sdag (opc T)).
 
-  Lemma rw_sweep P PT rs tr (d : dag) :
-    Forall (rule_sound T P) rs -> trule_sound T P PT tr -> dag_wf T P PT d ->
-    rw_ok T P PT (sweep (pure_mach T) (rewrite_dag 8 rs tr d)) d.
-  Proof.
-    intros Hrs Htr Hwf. pose proof (rewrite_dag_ok T P PT 8 rs tr d Hrs Htr Hwf) as H.
-    eapply rw_ok_trans; [apply sweep_ok, (proj1 H)|exact H].
-  Qed.
-
-  Lemma rw_combine P PT (d : dag) : (forall n m, n_ty m = n_ty n -> P n -> P m) ->
-    dag_wf T P PT d -> rw_ok T P PT (combine (pure_mach T) d) d.
-  Proof. intros HP Hwf. apply rw_sweep; auto using combine_rules_sound, no_trule_sound. Qed.
-
   Context (TP : TargetProofs T).
 
   Lemma P_legal_ty (n m : node) : n_ty m = n_ty n -> P_legal T n -> P_legal T m.
@@ -316,10 +305,10 @@ Section Rw.
     intros Hwf H. unfold isel_dag in H. apply res_bind_ok in H as (d2 & H2 & H).
     unfold legalize_ops in H2. destruct (ops_legal T _); inversion H2; subst d2; clear H2.
     unfold select in H. destruct (all_machine _); inversion H; subst d'; clear H.
-    pose proof (rw_combine _ _ d (P_legal_ty) Hwf) as H1.
-    pose proof (rw_sweep _ _ _ _ _ (tp_lops_rules T TP) (tp_lops_term T TP) (proj1 H1)) as H2.
-    pose proof (rw_combine _ _ _ (P_legal_ty) (proj1 H2)) as H3.
-    pose proof (rw_sweep _ _ _ _ _ (tp_select_rules T TP) (tp_select_term T TP) (proj1 H3)) as H4.
+    pose proof (combine_correct T _ _ d P_legal_ty Hwf) as H1.
+    pose proof (rewrite_correct T _ _ 8 _ _ _ (tp_lops_rules T TP) (tp_lops_term T TP) (proj1 H1)) as H2.
+    pose proof (combine_correct T _ _ _ P_legal_ty (proj1 H2)) as H3.
+    pose proof (rewrite_correct T _ _ 8 _ _ _ (tp_select_rules T TP) (tp_select_term T TP) (proj1 H3)) as H4.
     eapply rw_ok_trans; [exact H4|]. eapply rw_ok_trans; [exact H3|].
     eapply rw_ok_trans; [exact H2|exact H1].
   Qed.
@@ -371,29 +360,30 @@ Qed.
 Section Isel.
   Context (T : TargetData) (TP : TargetProofs T) (e : env).
 
-  Theorem isel_combine_correct : forall lp sdp nm fn f f' args m s,
-    @build (opc T) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f -> isel T f = OK f' ->
-    frefines_id (Middle.sd_one T e fn f args m s)
-                (Middle.sd_one T e fn (LegalizeTypesproof.isel_pre T f) args m s).
+  Theorem isel_correct fn f f' args m s : isel T f = OK f' ->
+    frefines_id (sd_one T e fn f args m s) (sd_one T e fn f' args m s).
   Proof.
-    intros lp sdp nm fn f f' args m s _ _ Hi.
-    destruct (isel_inv T f f' Hi) as [Hok _].
-    apply (sd_one_lift T e (fun _ => true) (fun _ => true)); auto.
-    intros cur b Hb. pose proof (sel_ok_block T _ _ f cur b Hok Hb) as Hd. split; [exact Hd|].
-    eexists. unfold LegalizeTypesproof.isel_pre. cbn [sf_blocks]. rewrite find_map, Hb.
-    split; [reflexivity|split; [reflexivity|]]. cbn [sb_dag].
-    intros fc objs sp st Hregs.
-    eapply (combine_correct T (fun _ => True) (fun _ => True)); auto.
-    eapply sel_dag_ok_wf; eauto.
-  Qed.
-
-  Theorem isel_dag_correct : forall lp sdp nm fn f f' args m s,
-    @build (opc T) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f -> isel T f = OK f' ->
-    frefines_id (Middle.sd_one T e fn (legalize_types T (LegalizeTypesproof.isel_pre T f)) args m s)
-                (Middle.sd_one T e fn f' args m s).
-  Proof.
-    intros lp sdp nm fn f f' args m s _ _ Hi.
-    destruct (isel_inv T f f' Hi) as (_ & Hok & bs & Hbs & ->).
+    intros Hi. set (pf := LegalizeTypesproof.isel_pre T f).
+    apply (frefines_id_trans _ (sd_one T e fn pf args m s)).
+    { (* Combine *)
+      destruct (isel_inv T f f' Hi) as [Hok _].
+      apply (sd_one_lift T e (fun _ => true) (fun _ => true)); auto.
+      intros cur b Hb. pose proof (sel_ok_block T _ _ f cur b Hok Hb) as Hd. split; [exact Hd|].
+      eexists. unfold pf, LegalizeTypesproof.isel_pre. cbn [sf_blocks]. rewrite find_map, Hb.
+      split; [reflexivity|split; [reflexivity|]]. cbn [sb_dag].
+      intros fc objs sp st Hregs.
+      assert (Hwf : dag_wf T (fun _ => True) (fun _ => True) (sb_dag b)) by (eapply sel_dag_ok_wf; eauto).
+      exact (proj2 (proj2 (combine_correct T _ _ _ (fun _ _ _ _ => I) Hwf)) e fc objs sp st Hregs). }
+    apply (frefines_id_trans _ (sd_one T e fn (legalize_types T pf) args m s)).
+    { (* LegalizeTypes *)
+      set (p1 := PositiveMap.add fn pf (PositiveMap.empty _)).
+      pose proof (LegalizeTypesproof.legalize_types_correct T e p1 fn args m s) as H.
+      rewrite (sd_fun_one T e (PositiveMap.map (legalize_types T) p1) fn (legalize_types T pf)) in H.
+      - apply H. intros g Hg. unfold p1 in Hg. rewrite PositiveMap.gss in Hg. inversion Hg; subst g.
+        exact (LegalizeTypesproof.isel_lt_ok _ _ _ Hi).
+      - unfold p1. now rewrite find_map, PositiveMap.gss. }
+    (* Combine, LegalizeOps, Combine, Select per block *)
+    unfold pf in *. destruct (isel_inv T f f' Hi) as (_ & Hok & bs & Hbs & ->).
     set (lf := legalize_types T (LegalizeTypesproof.isel_pre T f)) in *. clearbody lf.
     apply (sd_one_lift T e (legal_node T) (legal_term T)); auto.
     intros cur b Hb. pose proof (sel_ok_block T _ _ lf cur b Hok Hb) as Hd. split; [exact Hd|].
@@ -414,19 +404,3 @@ Section Isel.
     - intros t Ht c a b0 bt bf ->. exact Ht.
   Qed.
 End Isel.
-
-(** The RISC-V instances, for every environment. *)
-Theorem rv_isel_combine_correct : forall e lp sdp nm fn f f' args m s,
-  @build (opc Lowering.T_rv) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f ->
-  isel Lowering.T_rv f = OK f' ->
-  frefines_id (Middle.sd_one Lowering.T_rv e fn f args m s)
-              (Middle.sd_one Lowering.T_rv e fn (LegalizeTypesproof.isel_pre Lowering.T_rv f) args m s).
-Proof. intros e. exact (isel_combine_correct Lowering.T_rv e). Qed.
-
-Theorem rv_isel_dag_correct : forall e lp sdp nm fn f f' args m s,
-  @build (opc Lowering.T_rv) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f ->
-  isel Lowering.T_rv f = OK f' ->
-  frefines_id (Middle.sd_one Lowering.T_rv e fn
-                 (legalize_types Lowering.T_rv (LegalizeTypesproof.isel_pre Lowering.T_rv f)) args m s)
-              (Middle.sd_one Lowering.T_rv e fn f' args m s).
-Proof. intros e. exact (isel_dag_correct Lowering.T_rv Targetproof.rv_target_proofs e). Qed.

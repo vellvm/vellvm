@@ -88,7 +88,7 @@ rocq/Codegen/Machine/Frameproof.v
 rocq/Codegen/ISel/Iselproof.v
 rocq/Codegen/Source/AdequacyInit.v
 rocq/Codegen/Source/Adequacy.v
-rocq/Codegen/Correctness/FrameGlue.v
+rocq/Codegen/RISCV/Correct.v
 rocq/Codegen/Correctness/TopDefs.v
 rocq/Codegen/Correctness.v
 rocq/Codegen/ISel/Buildproof2.v

@@ -1,17 +1,175 @@
-(** * Glue between passes: the register discipline [callconv_correct] needs, established by
-    colouring and phi elimination; frame sizes in a laid-out image. *)
+(** * Glue between passes, for any target: what a successful [compile_asm] says about each
+    function (its stages, its frame objects); the register discipline [callconv_correct] needs,
+    established by colouring and phi elimination; the register and slot discipline
+    [frame_correct] needs, established by [callconv]. *)
 
-From Stdlib Require Import ZArith List String Bool PArith Lia.
+From Stdlib Require Import ZArith List String Bool PArith Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
 From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs
   Analysis.Dom Analysis.Domproof Analysis.Live Analysis.SSA Analysis.SSAproof
-  RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos Machine.Parmove Machine.Parmoveproof
+  RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos RegAlloc.Spill Machine.Parmove Machine.Parmoveproof
   Machine.PhiElim Machine.PhiElimproof Machine.CallConv Machine.CallConvproof Machine.Frame
-  Sem.Word Sem.CMem IR.SDag IR.SDagSem IR.Asm ISel.Selection ISel.LegalizeTypes
-  RISCV.Target RISCV.Lowering Emit.Image Emit.Layout.
-From Vellvm.Codegen Require RegAlloc.HackGoosproof RegAlloc.SpillWF Machine.DCEproof Correctness.Middle Compiler ISel.Build
-  ISel.LegalizeTypesproof ISel.Scheduleproof Machine.Expandproof Emit.Flatten.
+  Machine.Expand Machine.Linearize Machine.DCE Sem.Word Sem.CMem IR.SDag IR.SDagSem IR.Asm
+  ISel.Selection ISel.Schedule ISel.Build Compiler Correctness.Lift.
+From Vellvm.Codegen Require RegAlloc.HackGoosproof RegAlloc.SpillWF Machine.DCEproof Machine.Frameproof
+  ISel.Scheduleproof.
 Import ListNotations.
+
+(** ** Frame sizes are non-negative *)
+
+Lemma fo_offs_ge objs : Forall (fun o => 0 <= fo_size o)%Z objs ->
+  forall acc, Forall (fun z => acc <= z)%Z (fo_offs acc objs).
+Proof.
+  induction 1 as [|o os Ho _ IH]; intros acc; cbn; constructor.
+  - pose proof (align_up_ge (acc + fo_size o) (fo_align o)); lia.
+  - eapply Forall_impl; [|apply IH]. cbn. intros z Hz.
+    pose proof (align_up_ge (acc + fo_size o) (fo_align o)); lia.
+Qed.
+
+Lemma Forall_last {X} (P : X -> Prop) l d : Forall P l -> P d -> P (last l d).
+Proof.
+  induction 1 as [|x l Hx _ IH]; cbn; auto. destruct l; auto.
+Qed.
+
+(** ** The per-function pipeline of [compile_fun], cut at the IR boundaries *)
+
+Section Pipeline.
+  Context (T : TargetData) (lim : Z).
+  Abbreviation mf := (mfun (opc T) (preg T)).
+
+  Lemma stage_pe_inv f pe : stage_pe T f = OK pe -> exists f1 m a,
+    isel T f = OK f1 /\ schedule T f1 = OK m /\ check_mssa m = OK tt /\
+    regalloc_with (hg_spill T) (hg_color T) (dce m) = OK a /\ phi_elim T a = OK pe.
+  Proof.
+    unfold stage_pe. intros H.
+    apply res_bind_ok in H as (f1 & H1 & H). apply res_bind_ok in H as (m & H2 & H).
+    apply res_bind_ok in H as ([] & H3 & H). apply res_bind_ok in H as (a & H4 & H5).
+    exists f1, m, a. auto.
+  Qed.
+
+  Lemma compile_fun_stages f a : compile_fun T lim f = OK a -> exists pe c fr F x,
+    stage_pe T f = OK pe /\ stage_cc T f = OK c /\ stage_fr T lim f = OK (fr, F) /\
+    expand T fr = OK x /\ linearize x F = OK a.
+  Proof.
+    unfold compile_fun. intros H.
+    apply res_bind_ok in H as ([fr F] & Hfr & H). apply res_bind_ok in H as (x & Hx & Hl).
+    pose proof Hfr as Hc. unfold stage_fr in Hc. apply res_bind_ok in Hc as (c & Hc & _).
+    pose proof Hc as Hpe. unfold stage_cc in Hpe. apply res_bind_ok in Hpe as (pe & Hpe & _).
+    exists pe, c, fr, F, x. auto.
+  Qed.
+
+  Lemma linearize_frame (x : mf) F a : linearize x F = OK a -> af_frame a = F.
+  Proof. unfold linearize. destruct (lin_blocks x _); cbn; intros H; inversion H; reflexivity. Qed.
+
+  (** Every function of the [build] output went through the whole pipeline. *)
+  Lemma fun_ok lp ap sdp nm fn f :
+    compile_asm T lim lp = OK ap -> @build (opc T) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f ->
+    exists a pe c fr F x,
+      stage_pe T f = OK pe /\ stage_cc T f = OK c /\ stage_fr T lim f = OK (fr, F) /\
+      expand T fr = OK x /\ linearize x F = OK a /\
+      find (fun '(g, _) => Pos.eqb fn g) (ap_funs ap) = Some (fn, a).
+  Proof.
+    unfold compile_asm. intros H Hb Hf. rewrite Hb in H. cbn in H.
+    apply res_bind_ok in H as (fs & Hfs & H). inversion H; subst ap; clear H. cbn [ap_funs].
+    pose proof (res_map_find (compile_fun T lim) sdp fs fn Hfs) as Hm. rewrite Hf in Hm.
+    destruct Hm as (a & Ha & Hfind).
+    destruct (compile_fun_stages _ _ Ha) as (pe & c & fr & F & x & H1 & H2 & H3 & H4 & H5).
+    exists a, pe, c, fr, F, x. auto 7.
+  Qed.
+
+  Lemma build_of_asm p ap : compile_asm T lim p = OK ap -> exists sdp nm, @build (opc T) p = OK (sdp, nm).
+  Proof. unfold compile_asm. intros H. apply res_bind_ok in H as ([sdp nm] & Hb & _). eauto. Qed.
+
+  (** *** Frame objects survive the pipeline *)
+
+  Lemma isel_objs f f' : isel T f = OK f' -> sf_objs f' = sf_objs f.
+  Proof.
+    unfold isel. cbv zeta. intros H.
+    repeat match type of H with context [if ?b then _ else _] => destruct b end; try discriminate.
+    apply res_bind_ok in H as (bs & _ & H). injection H as <-. reflexivity.
+  Qed.
+
+  Lemma dce_objs (m : mfun (opc T) vreg) : mf_objs (dce m) = mf_objs m.
+  Proof.
+    unfold dce. generalize (S (DCE.ninstrs m)). intros n. revert m.
+    induction n as [|n IH]; intros m; cbn [DCE.dce_iter]; [reflexivity|]. now rewrite IH.
+  Qed.
+
+  Lemma regalloc_objs (m : mfun (opc T) vreg) a :
+    regalloc_with (hg_spill T) (hg_color T) m = OK a -> mf_objs a = mf_objs m.
+  Proof.
+    unfold regalloc_with. intros H.
+    apply res_bind_ok in H as (f1 & Hsp & H). apply res_bind_ok in H as (s & _ & H). injection H as <-.
+    destruct (hg_spill_spec T _ _ Hsp) as (S & ->). reflexivity.
+  Qed.
+
+  Lemma phi_elim_objs (a pe : mf) : phi_elim T a = OK pe -> mf_objs pe = mf_objs a.
+  Proof.
+    unfold phi_elim. destruct (phi_elim_ok T a); [|discriminate]. intros [= <-].
+    unfold phi_elim_core. now destruct (fold_left _ _ _).
+  Qed.
+
+  Lemma callconv_objs (pe c : mf) : callconv T pe = OK c -> mf_objs c = mf_objs pe.
+  Proof.
+    unfold callconv. intros H. apply res_bind_ok in H as (pm & _ & H).
+    apply res_bind_ok in H as ([bs site] & _ & H). now injection H as <-.
+  Qed.
+
+  Lemma stage_cc_objs f c : stage_cc T f = OK c -> mf_objs c = sf_objs f.
+  Proof.
+    unfold stage_cc. intros H. apply res_bind_ok in H as (pe & Hpe & Hc).
+    destruct (stage_pe_inv f pe Hpe) as (f1 & m & a & Hi & Hs & _ & Hra & Hp).
+    rewrite (callconv_objs _ _ Hc), (phi_elim_objs _ _ Hp), (regalloc_objs _ _ Hra).
+    rewrite dce_objs. transitivity (sf_objs f1); [exact (proj1 (Scheduleproof.schedule_blocks _ _ _ Hs))|].
+    exact (isel_objs _ _ Hi).
+  Qed.
+
+  Lemma frame_objs (c fr : mf) F : frame T lim c = OK (fr, F) -> (0 <= objs_size (mf_objs c) <= F)%Z.
+  Proof.
+    unfold frame. destruct (2032 <? frame_size T c)%Z; [discriminate|].
+    destruct (objs_ok T c) eqn:Ho; cbn [negb]; [|discriminate]. intros H.
+    do 7 (apply res_bind_ok in H as (? & _ & H)). inversion H; subst F; clear H.
+    unfold frame_size, frame_need.
+    assert (Hpos : Forall (fun o => 0 <= fo_size o)%Z (mf_objs c)).
+    { apply Forall_forall. intros o Hin. unfold objs_ok in Ho. rewrite forallb_forall in Ho.
+      specialize (Ho o Hin). apply andb_true_iff in Ho as [Ho _]. apply Z.ltb_lt in Ho. lia. }
+    assert (0 <= objs_size (mf_objs c))%Z.
+    { unfold objs_size. apply (Forall_last (fun z => 0 <= z)%Z); [|lia]. exact (fo_offs_ge _ Hpos 0). }
+    pose proof (align_up_ge (objs_size (mf_objs c) + 8 * Z.of_nat (mf_nslots c + List.length (saved_regs T c))) 16).
+    lia.
+  Qed.
+
+  Lemma compile_asm_frame lp ap g a : compile_asm T lim lp = OK ap -> In (g, a) (ap_funs ap) ->
+    (0 <= af_frame a)%Z.
+  Proof.
+    unfold compile_asm. intros H Hin.
+    apply res_bind_ok in H as ([sdp nm] & _ & H). apply res_bind_ok in H as (fs & Hfs & H).
+    inversion H; subst ap; clear H. cbn [ap_funs] in Hin.
+    apply res_map_ok in Hfs. destruct (Forall2_in_r _ _ _ _ Hfs Hin) as ([k f] & _ & Hf).
+    apply res_bind_ok in Hf as (a' & Ha & E). inversion E; subst a'; clear E.
+    destruct (compile_fun_stages f a Ha) as (pe & c & fr & F & x & _ & _ & Hfr & _ & Hl).
+    rewrite (linearize_frame _ _ _ Hl).
+    unfold stage_fr in Hfr. apply res_bind_ok in Hfr as (c' & _ & Hfr).
+    pose proof (frame_objs _ _ _ Hfr). lia.
+  Qed.
+
+  (** Every SDag function's objects fit in its frame, when [fsz] gives the assembly's frames. *)
+  Lemma asm_objs e p ap sdp nm fn f :
+    compile_asm T lim p = OK ap -> @build (opc T) p = OK (sdp, nm) ->
+    (forall g a, In (g, a) (ap_funs ap) -> fsz e g = af_frame a) ->
+    PositiveMap.find fn sdp = Some f -> (0 <= objs_size (sf_objs f) <= fsz e fn)%Z.
+  Proof.
+    intros Ha Hb Hfsz Hf.
+    destruct (fun_ok _ _ _ _ _ _ Ha Hb Hf) as (a & pe & c & fr & F & x & _ & Hcc & Hfr & _ & Hl & Hfind).
+    apply find_some in Hfind as [Hin _].
+    rewrite (Hfsz _ _ Hin), (linearize_frame _ _ _ Hl).
+    unfold stage_fr in Hfr. rewrite Hcc in Hfr. cbn [res_bind] in Hfr.
+    pose proof (frame_objs _ _ _ Hfr) as E. rewrite (stage_cc_objs _ _ Hcc) in E. exact E.
+  Qed.
+End Pipeline.
+
+Lemma supported_of_build {opc} p x : @build opc p = OK x -> Supported.supported p = true.
+Proof. unfold build. destruct (Supported.supported p); [reflexivity|discriminate]. Qed.
 
 Section CCOk.
   Context (T : TargetData) (TP : TargetProofs T).
@@ -329,9 +487,9 @@ Section CCOk.
   End Col.
 
   (** The pipeline of [compile_fun] up to phi elimination. *)
-  Theorem cc_fun_ok_stage f pe : Middle.stage_pe T f = OK pe -> cc_fun_ok T (alloc_regs T) pe.
+  Theorem cc_fun_ok_stage f pe : stage_pe T f = OK pe -> cc_fun_ok T (alloc_regs T) pe.
   Proof.
-    intros H. destruct (Middle.stage_pe_inv T f pe H) as (f1 & m & a & _ & _ & Hw & Hra & Hpe).
+    intros H. destruct (stage_pe_inv T f pe H) as (f1 & m & a & _ & _ & Hw & Hra & Hpe).
     unfold regalloc_with in Hra. apply res_bind_ok in Hra as (f2 & Hsp & Hra).
     apply res_bind_ok in Hra as (s & Hcol & Hra). injection Hra as <-.
     assert (W0 : wf_mssa T (DCE.dce m)) by (apply DCEproof.dce_wf; exact Hw).
@@ -340,167 +498,333 @@ Section CCOk.
   Qed.
 End CCOk.
 
-(** ** P13 from [callconv_correct] *)
+(** ** Slots below [mf_nslots] *)
 
-Lemma P13_of_callconv T (TP : TargetProofs T) e (Ht : cc_target T) (He : cc_env e) :
-  forall lp sdp nm fn f pe c args m s rs,
-    @Build.build (opc T) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f ->
-    Middle.stage_pe T f = OK pe -> callconv T pe = OK c ->
-    Middle.cc_call T _ _ (CCall fn args m s) (AbiCall T fn rs m) ->
-    frefines (Middle.cc_call T) (Middle.cc_ans T)
-      (fun x y => Middle.cc_ans T _ _ (CCall fn args m s) x (AbiCall T fn rs m) y)
-      (mir_fun T e (preg_eqb T) fn pe args m s) (abi_fun T e fn c rs m).
+Definition sl_ok {opc R} (n : nat) (i : minstr opc R) : Prop :=
+  match i with MSlotLoad _ k | MSlotStore _ k => (k < n)%nat | _ => True end.
+Definition slots_ok {opc R} (f : mfun opc R) : Prop :=
+  forall b blk, PositiveMap.find b (mf_blocks f) = Some blk -> Forall (sl_ok (mf_nslots f)) (mb_body blk).
+
+Lemma Forall_mapi {A B} (P : B -> Prop) (g : nat -> A -> B) l :
+  (forall k x, In x l -> P (g k x)) -> forall k0, Forall P (mapi g k0 l).
 Proof.
-  intros lp sdp nm fn f pe c args m s rs _ _ Hpe Hc Hcc.
-  exact (callconv_correct T e (alloc_regs T) fn pe c args m s rs Ht He (cc_fun_ok_stage T TP f pe Hpe) Hc Hcc).
+  induction l as [|x l IH]; intros H k0; cbn; constructor; [apply H; now left|].
+  apply IH. intros; apply H; now right.
 Qed.
 
-(** ** Frame sizes are non-negative *)
+Lemma Forall_concat' {A} (P : A -> Prop) (ls : list (list A)) : Forall (Forall P) ls -> Forall P (List.concat ls).
+Proof. induction 1; cbn; [constructor|]. apply Forall_app; auto. Qed.
 
-Lemma fo_offs_ge objs : Forall (fun o => 0 <= fo_size o)%Z objs ->
-  forall acc, Forall (fun z => acc <= z)%Z (fo_offs acc objs).
+Lemma index_of_lt v l : In v l -> (index_of v l < List.length l)%nat.
 Proof.
-  induction 1 as [|o os Ho _ IH]; intros acc; cbn; constructor.
-  - pose proof (align_up_ge (acc + fo_size o) (fo_align o)); lia.
-  - eapply Forall_impl; [|apply IH]. cbn. intros z Hz.
-    pose proof (align_up_ge (acc + fo_size o) (fo_align o)); lia.
+  induction l as [|x l IH]; cbn; [tauto|]. intros H.
+  destruct (Pos.eqb x v) eqn:E; [lia|]. destruct H as [->|H]; [now rewrite Pos.eqb_refl in E|].
+  specialize (IH H); lia.
 Qed.
 
-Lemma Forall_last {X} (P : X -> Prop) l d : Forall P l -> P d -> P (last l d).
-Proof.
-  induction 1 as [|x l Hx _ IH]; cbn; auto. destruct l; auto.
-Qed.
+Section SpillSlots.
+  Context {opc : Type} (S : PositiveSet.t) (f : mfun opc vreg).
+  Abbreviation n := (sbase f + PositiveSet.cardinal S)%nat.
+  Abbreviation mi := (minstr opc vreg).
+  Abbreviation slk := (@sl_ok opc vreg n).
+  Definition PK (rk : vreg * nat) : Prop := (snd rk < n)%nat.
 
-Lemma frame_size_nonneg T lim (c fr : mfun (opc T) (preg T)) F : frame T lim c = OK (fr, F) -> (0 <= F)%Z.
-Proof.
-  unfold frame. destruct (2032 <? frame_size T c)%Z; [discriminate|].
-  destruct (objs_ok T c) eqn:Ho; cbn [negb]; [|discriminate]. intros H.
-  do 7 (apply res_bind_ok in H as (? & _ & H)). inversion H; subst F; clear H.
-  unfold frame_size, frame_need.
-  assert (Hpos : Forall (fun o => 0 <= fo_size o)%Z (mf_objs c)).
-  { apply Forall_forall. intros o Hin. unfold objs_ok in Ho. rewrite forallb_forall in Ho.
-    specialize (Ho o Hin). apply andb_true_iff in Ho as [Ho _]. apply Z.ltb_lt in Ho. lia. }
-  assert (0 <= objs_size (mf_objs c))%Z.
-  { unfold objs_size. apply (Forall_last (fun z => 0 <= z)%Z); [|lia]. exact (fo_offs_ge _ Hpos 0). }
-  pose proof (align_up_ge (objs_size (mf_objs c) + 8 * Z.of_nat (mf_nslots c + List.length (saved_regs T c))) 16).
-  lia.
-Qed.
-
-Lemma compile_asm_frame T lim lp ap g a : Compiler.compile_asm T lim lp = OK ap -> In (g, a) (ap_funs ap) ->
-  (0 <= af_frame a)%Z.
-Proof.
-  unfold Compiler.compile_asm. intros H Hin.
-  apply res_bind_ok in H as ([sdp nm] & _ & H). apply res_bind_ok in H as (fs & Hfs & H).
-  inversion H; subst ap; clear H. cbn [ap_funs] in Hin.
-  apply res_map_ok in Hfs. destruct (Forall2_in_r _ _ _ _ Hfs Hin) as ([k f] & _ & Hf).
-  apply res_bind_ok in Hf as (a' & Ha & E). inversion E; subst a'; clear E.
-  destruct (Middle.compile_fun_stages T lim f a Ha) as (pe & c & fr & F & x & _ & _ & Hfr & _ & Hl).
-  rewrite (Middle.linearize_frame T _ _ _ Hl).
-  unfold Middle.stage_fr in Hfr. apply res_bind_ok in Hfr as (c' & _ & Hfr).
-  exact (frame_size_nonneg _ _ _ _ _ Hfr).
-Qed.
-
-(** ** Frame sizes in a laid-out image *)
-
-Lemma layout_inv ap main base limit top img : layout ap main base limit top = OK img ->
-  img_fsz_l img = map (fun '(f, a) => (f, af_frame a)) (ap_funs ap) /\ img_stk_limit img = limit.
-Proof.
-  unfold layout. intros H. apply res_bind_ok in H as (tm & _ & H). apply res_bind_ok in H as (stub & _ & H).
-  apply res_bind_ok in H as ([[code ras] pc] & _ & H). inversion H; subst img. auto.
-Qed.
-
-Lemma find_fsz (l : list (fname * afun ropc rreg)) g a : nodup_pos (map fst l) = true -> In (g, a) l ->
-  find (fun '(h, _) => Pos.eqb g h) (map (fun '(f, a) => (f, af_frame a)) l) = Some (g, af_frame a).
-Proof.
-  induction l as [|[h b] l IH]; cbn; [tauto|]. intros Hnd Hin.
-  apply andb_true_iff in Hnd as [Hn Hnd]. destruct Hin as [E|Hin].
-  - inversion E; subst. now rewrite Pos.eqb_refl.
-  - destruct (Pos.eqb g h) eqn:E; [|auto].
-    apply Pos.eqb_eq in E; subst h. exfalso. apply negb_true_iff in Hn.
-    apply (in_map fst) in Hin. cbn in Hin.
-    assert (existsb (Pos.eqb g) (map fst l) = true) by (apply existsb_exists; exists g; auto using Pos.eqb_refl).
-    congruence.
-Qed.
-
-Lemma img_fsz_frame ap main base limit top img g a :
-  layout ap main base limit top = OK img -> wf_aprog_b ap = true -> In (g, a) (ap_funs ap) ->
-  img_fsz img g = af_frame a.
-Proof.
-  intros L W Hin. unfold img_fsz. rewrite (proj1 (layout_inv _ _ _ _ _ _ L)).
-  apply andb_true_iff in W as [W _]. now rewrite (find_fsz _ _ _ W Hin).
-Qed.
-
-Lemma img_cc_env lp ap main img :
-  Compiler.compile_asm T_rv Compiler.rv_stk_limit lp = OK ap ->
-  layout ap main Compiler.rv_base Compiler.rv_stk_limit Compiler.rv_stk_top = OK img ->
-  cc_env (Flatten.env_of img).
-Proof.
-  intros Hc L. destruct (layout_inv _ _ _ _ _ _ L) as [Hf Hl]. constructor; cbn.
-  - rewrite Hl. unfold Compiler.rv_stk_limit. lia.
-  - intros g. unfold img_fsz. rewrite Hf.
-    destruct (find _ _) as [[h z]|] eqn:E; [|lia].
-    apply find_some in E as [Hin _]. apply in_map_iff in Hin as ([k a] & Heq & Hin).
-    inversion Heq; subst. exact (compile_asm_frame _ _ _ _ _ _ Hc Hin).
-Qed.
-
-(** ** The RV64 calling-convention target facts *)
-
-Lemma rv_notin (r : rreg) (l : list rreg) : ~ In (rnum r) (map rnum l) -> ~ In r l.
-Proof. intros H Hin. apply H, in_map, Hin. Qed.
-
-Lemma rv_neq (r q : rreg) : rnum r <> rnum q -> r <> q.
-Proof. intros H ->. auto. Qed.
-
-Lemma rv_cc_target : cc_target T_rv.
-Proof.
-  constructor.
-  1: intros ms rs r H1 H2 H3; exact (parmove_correct (preg_eqb T_rv) (preg_eqb_spec T_rv) (tmp0 T_rv) ms rs H1 H2 r H3).
-  1: exact (parmove_regs (preg_eqb T_rv) (preg_eqb_spec T_rv) (tmp0 T_rv)).
-  1: apply (NoDup_map_inv rnum); vm_compute; repeat constructor; cbn; intuition discriminate.
-  all: try (apply rv_notin; vm_compute; intuition discriminate).
-  all: try (apply rv_neq; vm_compute; discriminate).
-  all: reflexivity.
-Qed.
-
-(** ** The middle theorem at the image's environment *)
-
-Section Img.
-  Context (TP : TargetProofs T_rv).
-  Abbreviation regfile := (preg T_rv -> i64).
-
-  (** P3, for every environment. *)
-  Hypothesis P3_combine : forall e lp sdp nm fn f f' args m s,
-    @Build.build (opc T_rv) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f -> isel T_rv f = OK f' ->
-    frefines_id (Middle.sd_one T_rv e fn f args m s) (Middle.sd_one T_rv e fn (LegalizeTypesproof.isel_pre T_rv f) args m s).
-  Hypothesis P3_isel_dag : forall e lp sdp nm fn f f' args m s,
-    @Build.build (opc T_rv) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f -> isel T_rv f = OK f' ->
-    frefines_id (Middle.sd_one T_rv e fn (legalize_types T_rv (LegalizeTypesproof.isel_pre T_rv f)) args m s)
-      (Middle.sd_one T_rv e fn f' args m s).
-
-  (** P14, for every environment whose stack limit is the one [frame] tests against. *)
-  Context (FS : env -> fname -> regfile -> cmem -> regfile -> cmem -> Prop)
-    (FA : env -> fname -> regfile -> cmem -> regfile -> cmem -> regfile * cmem -> regfile * cmem -> Prop).
-  Hypothesis P14_frame : forall e lim, stk_limit e = lim -> forall lp sdp nm fn f c fr F rs m rs' m',
-    @Build.build (opc T_rv) lp = OK (sdp, nm) -> PositiveMap.find fn sdp = Some f ->
-    Middle.stage_cc T_rv f = OK c -> frame T_rv lim c = OK (fr, F) -> fsz e fn = F -> FS e fn rs m rs' m' ->
-    frefines (Middle.fr_call T_rv (FS e)) (Middle.fr_ans T_rv (FA e)) (FA e fn rs m rs' m')
-      (abi_fun T_rv e fn c rs m) (frm_fun T_rv e fn fr rs' m').
-
-  Theorem middle_correct_img lp ap main img sdp nm fn args m s rs rs' m' :
-    Compiler.compile_asm T_rv Compiler.rv_stk_limit lp = OK ap -> wf_aprog_b ap = true ->
-    layout ap main Compiler.rv_base Compiler.rv_stk_limit Compiler.rv_stk_top = OK img ->
-    @Build.build (opc T_rv) lp = OK (sdp, nm) ->
-    Middle.cc_call T_rv _ _ (CCall fn args m s) (AbiCall T_rv fn rs m) -> FS (Flatten.env_of img) fn rs m rs' m' ->
-    refines (fun x y => exists w, Middle.cc_ans T_rv _ _ (CCall fn args m s) x (AbiCall T_rv fn rs m) w /\
-                                  FA (Flatten.env_of img) fn rs m rs' m' w y)
-      (sd_prog T_rv (Flatten.env_of img) sdp _ (CCall fn args m s)) (asm_prog T_rv (Flatten.env_of img) ap _ (AbiCall T_rv fn rs' m')).
+  Lemma slot_lt v : spilled S v = true -> (slot S f v < n)%nat.
   Proof.
-    intros Hc W L Hb Hcc HFS.
-    pose proof (proj2 (layout_inv _ _ _ _ _ _ L)) as Hlim.
-    exact (Middle.middle_correct T_rv TP Scheduleproof.rv_Hld Expandproof.rv_li_imm (Flatten.env_of img) Compiler.rv_stk_limit
-      (P3_combine (Flatten.env_of img)) (P3_isel_dag (Flatten.env_of img))
-      (P13_of_callconv T_rv TP (Flatten.env_of img) rv_cc_target (img_cc_env _ _ _ _ Hc L))
-      (FS (Flatten.env_of img)) (FA (Flatten.env_of img)) (P14_frame (Flatten.env_of img) Compiler.rv_stk_limit Hlim)
-      lp ap sdp nm fn args m s rs rs' m' Hc Hb (fun g a Hin => img_fsz_frame _ _ _ _ _ _ g a L W Hin) Hcc HFS).
+    unfold spilled, slot. intros H. apply PositiveSet.mem_spec, PositiveSet.elements_spec1 in H.
+    apply InA_alt in H as (y & <- & H). apply index_of_lt in H.
+    rewrite PositiveSet.cardinal_spec. lia.
   Qed.
-End Img.
+
+  Lemma ld_ok rks : Forall PK rks -> Forall (slk) (map (@ld opc) rks).
+  Proof. intros H. apply Forall_map. eapply Forall_impl; [|exact H]. intros [x k]; auto. Qed.
+  Lemma st_ok rks : Forall PK rks -> Forall (slk) (map (@st opc) rks).
+  Proof. intros H. apply Forall_map. eapply Forall_impl; [|exact H]. intros [x k]; auto. Qed.
+
+  Lemma pk_filter (g : vreg -> vreg) l : Forall PK (map (fun v => (g v, slot S f v)) (filter (spilled S) l)).
+  Proof.
+    apply Forall_map, Forall_forall. intros v Hv. apply filter_In in Hv as [_ Hv]. apply slot_lt, Hv.
+  Qed.
+
+  Lemma stores_ok ds : Forall (slk) (stores S f ds).
+  Proof. apply st_ok, (pk_filter (fun d => d)). Qed.
+
+  Lemma reloads_ok b site us : Forall (slk) (reloads S f b site us).
+  Proof.
+    apply ld_ok. unfold rl. apply Forall_concat', Forall_mapi. intros j u _.
+    destruct (spilled S u) eqn:E; constructor; auto. apply slot_lt, E.
+  Qed.
+
+  Lemma orig_ok b blk i : PositiveMap.find b (mf_blocks f) = Some blk -> In i (mb_body blk) ->
+    @sl_ok opc vreg (sbase f) i.
+  Proof.
+    intros Hb Hi.
+    assert (H : forall k, In k (instr_slots i) -> (k < sbase f)%nat).
+    { intros k Hk. unfold sbase. apply fold_nmax_in, in_map_iff. exists k. split; [reflexivity|].
+      apply in_flat_map. exists (b, blk). split; [apply PositiveMap.elements_correct, Hb|].
+      apply in_flat_map. exists i. auto. }
+    destruct i; cbn in *; auto.
+  Qed.
+
+  Lemma spill_instr_ok b blk site i : PositiveMap.find b (mf_blocks f) = Some blk -> In i (mb_body blk) ->
+    Forall (slk) (spill_instr S f b site i).
+  Proof.
+    intros Hb Hi. unfold spill_instr. apply Forall_app. split; [apply reloads_ok|].
+    constructor; [|apply stores_ok]. pose proof (orig_ok _ _ _ Hb Hi) as H.
+    destruct i; cbn in *; auto; lia.
+  Qed.
+
+  Lemma edge_loads_ok p s : Forall (slk) (edge_loads S f p s).
+  Proof.
+    unfold edge_loads. destruct (is_entry f s); [constructor|].
+    destruct (PositiveMap.find s (mf_blocks f)) as [blk|]; [|constructor].
+    apply ld_ok, Forall_concat', Forall_mapi. intros i [d args] _.
+    apply Forall_concat', Forall_mapi. intros j [q v] _.
+    destruct (Pos.eqb q p && spilled S v) eqn:E; constructor; auto.
+    apply andb_true_iff in E as [_ E]. apply slot_lt, E.
+  Qed.
+
+  Lemma entry_prefix_ok : Forall (slk) (entry_prefix S f).
+  Proof.
+    unfold entry_prefix. apply Forall_app. split; [|apply stores_ok].
+    assert (Hj : Forall (fun v => spilled S v = true) (junk_set S f)).
+    { apply Forall_forall. intros v Hv. unfold junk_set in Hv. now apply filter_In in Hv as [_ Hv]. }
+    destruct (junk_set S f) as [|v J]; [constructor|].
+    constructor; [exact I|]. apply st_ok, Forall_map. eapply Forall_impl; [|exact Hj].
+    intros x Hx. unfold PK; cbn. apply slot_lt, Hx.
+  Qed.
+
+  Theorem spill_set_slots : slots_ok (spill_set S f).
+  Proof.
+    intros b blk Hb. cbn [spill_set mf_blocks mf_nslots] in *. rewrite PositiveMap.gmapi in Hb.
+    destruct (PositiveMap.find b (mf_blocks f)) as [blk0|] eqn:Hb0; cbn in Hb; [|discriminate].
+    injection Hb as <-. unfold spill_block. cbn [mb_body].
+    apply Forall_app; split; [destruct (is_entry f b); [apply entry_prefix_ok|constructor]|].
+    apply Forall_app; split; [apply stores_ok|].
+    apply Forall_app; split.
+    { apply Forall_concat', Forall_mapi. intros k i Hi. eapply spill_instr_ok; eauto. }
+    apply Forall_app; split; [|apply reloads_ok].
+    apply Forall_concat', Forall_map, Forall_forall. intros s _. apply edge_loads_ok.
+  Qed.
+End SpillSlots.
+
+Lemma map_fun_slots {opc R R'} (s : R -> R') (f : mfun opc R) : slots_ok f -> slots_ok (map_fun s f).
+Proof.
+  intros H b blk Hb. cbn in Hb |- *. rewrite find_map in Hb.
+  destruct (PositiveMap.find b (mf_blocks f)) as [b0|] eqn:E; cbn in Hb; [|discriminate].
+  injection Hb as <-. cbn. apply Forall_map. eapply Forall_impl; [|exact (H _ _ E)].
+  intros i Hi. destruct i; exact Hi.
+Qed.
+
+Section PESlots.
+  Context (T : TargetData) (f : mfun (opc T) (preg T)).
+  Abbreviation n := (mf_nslots f).
+  Definition Inv2 (bl : PositiveMap.tree (mblock (opc T) (preg T))) : Prop :=
+    forall k b, PositiveMap.find k bl = Some b -> Forall (@sl_ok (opc T) (preg T) n) (mb_body b).
+
+  Lemma moves_slots (sb : mblock (opc T) (preg T)) p : Forall (@sl_ok (opc T) (preg T) n) (edge_moves T sb p).
+  Proof. unfold edge_moves. apply Forall_map, Forall_forall. intros [d s] _. exact I. Qed.
+
+  Lemma Inv2_add bl k b : Inv2 bl -> Forall (@sl_ok (opc T) (preg T) n) (mb_body b) -> Inv2 (PositiveMap.add k b bl).
+  Proof.
+    intros H Hb k' b' E. destruct (Pos.eq_dec k' k) as [->|Hne].
+    - rewrite PositiveMap.gss in E. now injection E as <-.
+    - rewrite PositiveMap.gso in E by auto. eauto.
+  Qed.
+
+  Lemma lower_slots bl nx p s j : Inv2 bl -> Inv2 (fst (fst (lower_edge T f bl nx p s j))).
+  Proof.
+    intros H. unfold lower_edge.
+    destruct (PositiveMap.find s (mf_blocks f)) as [sb|]; [|exact H].
+    destruct (mb_phis sb); [exact H|]. destruct j.
+    - destruct (PositiveMap.find p bl) as [pb|] eqn:Hp; [|exact H]. cbn.
+      apply Inv2_add; auto. cbn. apply Forall_app. split; [exact (H _ _ Hp)|apply moves_slots].
+    - cbn. apply Inv2_add; auto. apply moves_slots.
+  Qed.
+
+  Lemma stp_slots l : forall st, Inv2 (fst st) -> Inv2 (fst (fold_left (PhiElimproof.stp T f) l st)).
+  Proof.
+    induction l as [|[p pb] l IH]; intros [bl nx] H; cbn [fold_left]; auto.
+    apply IH. cbn [PhiElimproof.stp]. destruct (mb_term pb) as [r|s|o ss bt bf| |]; try exact H.
+    - destruct (lower_edge T f bl nx p s true) as [[bl2 nx2] s2] eqn:E.
+      pose proof (lower_slots bl nx p s true H) as H2. rewrite E in H2. exact H2.
+    - destruct (lower_edge T f bl nx p bt false) as [[bl2 nx2] bt'] eqn:E1.
+      pose proof (lower_slots bl nx p bt false H) as H2. rewrite E1 in H2. cbn in H2.
+      destruct (lower_edge T f bl2 nx2 p bf false) as [[bl3 nx3] bf'] eqn:E2.
+      pose proof (lower_slots bl2 nx2 p bf false H2) as H3. rewrite E2 in H3. cbn in H3.
+      destruct (PositiveMap.find p bl3) as [b|] eqn:Hb; [|exact H3].
+      apply Inv2_add; auto. exact (H3 _ _ Hb).
+  Qed.
+
+  Theorem phi_elim_slots pe : slots_ok f -> phi_elim T f = OK pe -> slots_ok pe.
+  Proof.
+    intros Hs. unfold phi_elim. destruct (phi_elim_ok T f); [|discriminate]. intros [= <-].
+    intros b blk Hb. rewrite PhiElimproof.phi_elim_blocks_eq in Hb.
+    assert (Hn : mf_nslots (phi_elim_core T f) = n) by (unfold phi_elim_core; now destruct (fold_left _ _ _)).
+    rewrite Hn. refine (stp_slots (fun_blocks f) _ _ _ _ Hb).
+    intros k b' E. cbn in E. rewrite find_map in E.
+    destruct (PositiveMap.find k (mf_blocks f)) as [b0|] eqn:E0; cbn in E; [|discriminate].
+    injection E as <-. exact (Hs _ _ E0).
+  Qed.
+End PESlots.
+
+Lemma stage_pe_slots T f pe : stage_pe T f = OK pe -> slots_ok pe.
+Proof.
+  intros H. destruct (stage_pe_inv T f pe H) as (f1 & m & a & _ & _ & _ & Hra & Hpe).
+  unfold regalloc_with in Hra. apply res_bind_ok in Hra as (f2 & Hsp & Hra).
+  apply res_bind_ok in Hra as (s & _ & Hra). injection Hra as <-.
+  apply hg_spill_spec in Hsp as (S & ->).
+  eapply phi_elim_slots; [|exact Hpe]. apply map_fun_slots, spill_set_slots.
+Qed.
+
+(** ** [callconv]'s output avoids the frame registers *)
+
+Lemma fold_res_inv {X St} (g : res St -> X -> res St) (P : St -> Prop) l : forall acc y,
+  (forall a x s, In x l -> g a x = OK s -> exists s0, a = OK s0 /\ (P s0 -> P s)) ->
+  fold_left g l acc = OK y -> (forall s0, acc = OK s0 -> P s0) -> P y.
+Proof.
+  induction l as [|x l IH]; cbn; intros acc y Hg Hf Hacc; [eauto|].
+  eapply IH; [intros; eapply Hg; eauto| exact Hf|].
+  intros s0 E. destruct (Hg _ _ _ (or_introl eq_refl) E) as (s1 & E1 & H). eauto.
+Qed.
+
+Section CCFrame.
+  Context (T : TargetData).
+  Abbreviation MI := (minstr (opc T) (preg T)).
+  Definition G (r : preg T) : Prop := ~ In r (Frameproof.XR T).
+  Definition Pi (n : nat) (i : MI) : Prop :=
+    Frameproof.regs_ok T (instr_defs i ++ instr_uses i) /\ Frameproof.slot_ok T n i.
+
+  Context (TP : TargetProofs T).
+  Abbreviation A := (alloc_regs T).
+
+  Lemma G_special r : ~ In r (special_regs T) -> G r.
+  Proof. intros H Hin. apply H. unfold Frameproof.XR in Hin. unfold special_regs. cbn in *. tauto. Qed.
+  Lemma cc_G_alloc r : In r A -> G r.
+  Proof. intros H. apply G_special, (tp_alloc_special T TP), H. Qed.
+  Lemma cc_G_args r : In r (arg_regs T) -> G r.
+  Proof. intros H. apply G_special, (tp_args_special T TP), H. Qed.
+  Lemma cc_G_ret : G (ret_reg T).
+  Proof. apply G_special, (tp_ret_special T TP). Qed.
+  Lemma cc_G_tmp0 : G (tmp0 T).
+  Proof.
+    pose proof (tp_special_nodup T TP) as N. unfold special_regs in N. unfold G, Frameproof.XR.
+    repeat match goal with H : NoDup (_ :: _) |- _ => inversion H; subst; clear H end.
+    cbn in *. intuition congruence.
+  Qed.
+  Local Hint Resolve cc_G_alloc cc_G_args cc_G_ret cc_G_tmp0 : core.
+
+  Lemma bok_regs v l : CallConvproof.bok T A v l ->
+    forall i, In i l -> forall r, In r (instr_defs i ++ instr_uses i) -> G r.
+  Proof.
+    revert v; induction l as [|i l IH]; intros v Hb j Hj r Hr; [destruct Hj|]. destruct Hb as [Hi Hl].
+    destruct Hj as [<-|Hj]; [|eauto].
+    assert (Rk : forall v x, CallConvproof.rok T A v x -> G x).
+    { intros w x [Hx|[_ ->]]; auto. }
+    assert (Dk : forall x, CallConvproof.dok T A x -> G x).
+    { intros x [Hx| ->]; auto. }
+    destruct i; cbn in Hi, Hr; try contradiction;
+      repeat match goal with H : _ /\ _ |- _ => destruct H end;
+      repeat (destruct Hr as [<-|Hr]; [solve [eauto]|]); try contradiction;
+      rewrite Forall_forall in *; eauto.
+  Qed.
+
+  Lemma tok_regs v t : CallConvproof.tok T A v t -> forall r, In r (term_uses t) -> G r.
+  Proof.
+    assert (Rk : forall v x, CallConvproof.rok T A v x -> G x) by (intros w x [Hx|[_ ->]]; auto).
+    destruct t as [x|b|o ss bt bf| |]; cbn; intros H r Hr; try contradiction.
+    - destruct Hr as [<-|[]]; eauto.
+    - rewrite Forall_forall in H. eauto.
+  Qed.
+
+  Lemma pm_loop_regs (Pr : preg T -> Prop) fuel : Pr (tmp0 T) -> forall ms out,
+    (forall d s, In (d, s) ms -> Pr d /\ Pr s) -> (forall d s, In (d, s) out -> Pr d /\ Pr s) ->
+    forall d s, In (d, s) (pm_loop (preg_eqb T) fuel (tmp0 T) ms out) -> Pr d /\ Pr s.
+  Proof.
+    intros Ht. induction fuel as [|fuel IH]; intros ms out Hms Hout d s Hin; cbn in Hin.
+    - apply in_rev in Hin. eauto.
+    - set (ms' := filter _ ms) in Hin.
+      assert (Hms' : forall d s, In (d, s) ms' -> Pr d /\ Pr s).
+      { intros d' s' H. apply filter_In in H as [H _]. eauto. }
+      destruct ms' as [|[d0 s0] rest] eqn:Em; [apply in_rev in Hin; eauto|].
+      destruct (find _ _) as [[d1 s1]|] eqn:Ef.
+      + apply find_some in Ef as [Ef _]. eapply IH; [| |exact Hin].
+        * intros d' s' H. apply Hms'.
+          assert (Hrm : forall l, In (d', s') (remove_dst (preg_eqb T) d1 l) -> In (d', s') l).
+          { induction l as [|[x y] l IHl]; cbn; [tauto|].
+            destruct (preg_eqb T d1 x); [tauto|]. intros [E|E]; [now left|right; auto]. }
+          exact (Hrm _ H).
+        * intros d' s' [E|E]; [inversion E; subst; eauto|eauto].
+      + eapply IH; [| |exact Hin].
+        * intros d' s' H. apply in_map_iff in H as ([x y] & E & H). inversion E; subst.
+          destruct (Hms' _ _ H). split; auto. destruct (preg_eqb T y d0); auto.
+        * intros d' s' [E|E]; [inversion E; subst|eauto]. split; auto.
+          exact (proj1 (Hms' _ _ (or_introl eq_refl))).
+  Qed.
+
+  Lemma arg_moves_ok n dsts srcs l : arg_moves T dsts srcs = OK l ->
+    (forall r, In r dsts -> G r) -> (forall r, In r srcs -> G r) -> Forall (Pi n) l.
+  Proof.
+    unfold arg_moves. destruct (_ <=? _)%nat; [|discriminate]. intros [= <-] Hd Hs.
+    apply Forall_map, Forall_forall. intros [d s] Hin.
+    destruct (pm_loop_regs G _ cc_G_tmp0 (combine dsts srcs) [] ltac:(intros d' s' H; split;
+      [apply Hd; eapply in_combine_l, H | apply Hs; eapply in_combine_r, H]) ltac:(intros ? ? []) d s Hin) as [G1 G2].
+    split; [|exact I]. intros r [<-|[<-|[]]]; auto.
+  Qed.
+
+  Lemma cc_body_ok n l : forall site l' s', cc_body T site l = OK (l', s') ->
+    Forall (Pi n) l -> Forall (Pi n) l'.
+  Proof.
+    induction l as [|i l IH]; intros site l' s' H Hl; cbn in H.
+    - injection H as <- _. constructor.
+    - inversion Hl as [|? ? Hi Hl']; subst.
+      destruct i; try (apply res_bind_ok in H as ([l2 s2] & H1 & H); injection H as <- _;
+                       constructor; [exact Hi | eapply IH; eauto]).
+      apply res_bind_ok in H as (mv & Hmv & H). apply res_bind_ok in H as ([l2 s2] & H1 & H).
+      injection H as <- _. destruct Hi as [Hr _].
+      apply Forall_app. split; [eapply arg_moves_ok; [exact Hmv|auto|]|].
+      { intros r Hin. apply Hr. right. exact Hin. }
+      constructor; [split; [intros r []|exact I]|]. constructor; [|eapply IH; eauto].
+      split; [|exact I]. intros r [<-|[<-|[]]]; [apply Hr; now left|exact cc_G_ret].
+  Qed.
+
+  Theorem callconv_blocks pe c : CallConvproof.cc_fun_ok T A pe -> slots_ok pe -> callconv T pe = OK c ->
+    forall b blk, PositiveMap.find b (mf_blocks c) = Some blk ->
+      Forall (fun i => Frameproof.regs_ok T (instr_defs i ++ instr_uses i) /\ Frameproof.slot_ok T (mf_nslots c) i)
+        (mb_body blk) /\ Frameproof.regs_ok T (term_uses (mb_term blk)).
+  Proof.
+    intros Hok Hsl H. unfold callconv in H.
+    apply res_bind_ok in H as (pm & Hpm & H). apply res_bind_ok in H as ([bs x] & Hf & H).
+    injection H as <-. cbn [mf_blocks mf_nslots].
+    assert (Hpm' : Forall (Pi (mf_nslots pe)) pm).
+    { eapply arg_moves_ok; [exact Hpm| |].
+      - intros r Hr. apply cc_G_alloc, (CallConvproof.cf_params_A T A pe Hok), Hr.
+      - intros r Hr. apply cc_G_args. rewrite <- (firstn_skipn (List.length (mf_params pe)) (arg_regs T)).
+        apply in_or_app; now left. }
+    set (InvC := fun (bs : PositiveMap.tree (mblock (opc T) (preg T))) => forall k blk, PositiveMap.find k bs = Some blk ->
+      Forall (Pi (mf_nslots pe)) (mb_body blk) /\ Frameproof.regs_ok T (term_uses (mb_term blk))).
+    enough (Hinv : InvC bs) by exact Hinv.
+    refine (fold_res_inv _ (fun '(bs, _) => InvC bs) _ _ (bs, x) _ Hf _); cycle 1.
+    { intros [bs0 s0] [= <-] k blk E. rewrite PositiveMap.gempty in E. discriminate. }
+    intros a [b pb] st Hin E. destruct a as [err|[bs1 s1]]; cbn in E; [discriminate|].
+    exists (bs1, s1). split; [reflexivity|]. intros Hinv.
+    apply PositiveMap.elements_complete in Hin.
+    destruct (CallConvproof.cf_blocks T A pe Hok _ _ Hin) as (_ & Hbok & Htok & _).
+    assert (Hbody : Forall (Pi (mf_nslots pe)) (mb_body pb)).
+    { apply Forall_forall. intros i Hi. split; [intros r Hr; exact (bok_regs _ _ Hbok _ Hi _ Hr)|].
+      pose proof (proj1 (Forall_forall _ _) (Hsl _ _ Hin) _ Hi) as Hs. destruct i; exact Hs. }
+    destruct (cc_body T s1 (mb_body pb)) as [err|[body s2]] eqn:Ecb; cbn in E; [discriminate|].
+    pose proof (cc_body_ok _ _ _ _ _ Ecb Hbody) as Hb'.
+    assert (Hb2 : Forall (Pi (mf_nslots pe)) (if Pos.eqb b (mf_entry pe) then pm ++ body else body)).
+    { destruct (Pos.eqb b (mf_entry pe)); auto. apply Forall_app; auto. }
+    pose proof (tok_regs _ _ Htok) as Ht.
+    assert (Hadd : forall blk, Forall (Pi (mf_nslots pe)) (mb_body blk) -> Frameproof.regs_ok T (term_uses (mb_term blk)) ->
+              InvC (PositiveMap.add b blk bs1)).
+    { intros blk H1 H2 k blk' E'. destruct (Pos.eq_dec k b) as [->|Hne].
+      - rewrite PositiveMap.gss in E'. injection E' as <-. auto.
+      - rewrite PositiveMap.gso in E' by auto. exact (Hinv _ _ E'). }
+    destruct (mb_term pb) as [r|bj|o ss bt bf| |] eqn:Et; cbn in E; injection E as <-; apply Hadd; cbn; auto; try (intros ? []).
+    apply Forall_app. split; [exact Hb2|]. constructor; [|constructor].
+    split; [|exact I]. intros q [<-|[<-|[]]]; [exact cc_G_ret | apply Ht; now left].
+  Qed.
+End CCFrame.

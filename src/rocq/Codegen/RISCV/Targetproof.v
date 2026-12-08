@@ -6,7 +6,7 @@ From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag IR.SDagSem
   ISel.Rewrite Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof
-  RISCV.Target RISCV.Lowering.
+  RISCV.Target RISCV.Lowering Lib.Res IR.MIR Machine.Expand.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -582,16 +582,57 @@ Proof.
   - intros r Hr. exact Hr.
   - change (alloc_regs T_rv) with (map xr [8; 9; 18; 19; 20; 21; 22; 23; 24; 25; 26; 27]%N).
     change (arg_regs T_rv) with (map xr [10; 11; 12; 13; 14; 15; 16; 17]%N). xr_disj.
-  - change (alloc_regs T_rv) with (map xr [8; 9; 18; 19; 20; 21; 22; 23; 24; 25; 26; 27]%N).
+  - change (callee_saved T_rv) with (map xr [8; 9; 18; 19; 20; 21; 22; 23; 24; 25; 26; 27]%N).
     change (special_regs T_rv) with (map xr [2; 1; 0; 5; 6; 7]%N). xr_disj.
   - change (arg_regs T_rv) with (map xr [10; 11; 12; 13; 14; 15; 16; 17]%N).
     change (special_regs T_rv) with (map xr [2; 1; 0; 5; 6; 7]%N). xr_disj.
   - apply (NoDup_map_inv rnum). cbn. repeat constructor; cbn; intuition discriminate.
-  - reflexivity.
+  - intros o c H. destruct o; cbn in H; inversion H; reflexivity.
   - reflexivity.
   - intros c o x H. cbn in H. unfold rv_mk_addi, opt_imm in H. destruct (simm12 c); inversion H. reflexivity.
   - reflexivity.
   - intros c o H. cbn in H. unfold rv_mk_ld, opt_imm in H. destruct (simm12 c); inversion H. reflexivity.
   - intros c o H. cbn in H. unfold rv_mk_sd, opt_imm in H. destruct (simm12 c); inversion H. reflexivity.
   - reflexivity.
+  - apply (NoDup_map_inv rnum). cbn. repeat constructor; cbn; intuition discriminate.
+  - intros H. apply (in_map rnum) in H. vm_compute in H. intuition discriminate.
+  - intros H. apply (in_map rnum) in H. vm_compute in H. intuition discriminate.
+  - intros o n sx off H. destruct o; cbn in H; try discriminate. injection H as <- <- _. split; [reflexivity|lia].
+  - intros o n off H. destruct o; cbn in H; try discriminate. injection H as <- _. lia.
 Qed.
+
+(** ** [li_seq] succeeds on every signed 64-bit constant *)
+
+Lemma li_seq_eq T fuel c d : li_seq T fuel c d =
+  if (-2048 <=? c) && (c <? 2048) then (do i <- addi T c d (zero T); OK [i]) else
+  match fuel with
+  | O => Error "li: constant too large"
+  | S fuel =>
+      do hi <- li_seq T fuel (c / 2048) d;
+      do lo <- addi T (c mod 2048) d d;
+      OK (hi ++ [MOp (mk_slli T 11) d [d]; lo])
+  end.
+Proof. destruct fuel; reflexivity. Qed.
+
+(** Fuel 7 suffices for every signed 64-bit constant (each step consumes 11 bits). *)
+Lemma rv_li_seq_ok fuel : forall c d, -2048 * 2048 ^ Z.of_nat fuel <= c < 2048 * 2048 ^ Z.of_nat fuel ->
+  exists l, li_seq T_rv fuel c d = OK l.
+Proof.
+  assert (Hadd : forall c d s, -2048 <= c < 2048 -> exists i, addi T_rv c d s = OK i).
+  { intros c d s Hc. unfold addi. cbn. unfold rv_mk_addi, opt_imm, simm12.
+    replace ((-2048 <=? c) && (c <=? 2047))%bool with true by (symmetry; apply andb_true_intro; split; apply Z.leb_le; lia).
+    eauto. }
+  induction fuel as [|fuel IH]; intros c d Hc; rewrite li_seq_eq;
+    destruct ((-2048 <=? c) && (c <? 2048)) eqn:Ec.
+  1, 3: rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in Ec; destruct (Hadd c d (zero T_rv) Ec) as (i & ->); eauto.
+  - exfalso. rewrite andb_false_iff, Z.leb_gt, Z.ltb_ge in Ec. cbn in Hc. lia.
+  - destruct (IH (c / 2048) d) as (hi & ->).
+    { rewrite Nat2Z.inj_succ, Z.pow_succ_r in Hc by lia. split.
+      - apply Z.div_le_lower_bound; lia.
+      - apply Z.div_lt_upper_bound; lia. }
+    destruct (Hadd (c mod 2048) d d) as (lo & ->); [pose proof (Z.mod_pos_bound c 2048); lia|].
+    cbn. eauto.
+Qed.
+
+Corollary rv_li_seq_7 c d : -2 ^ 63 <= c < 2 ^ 63 -> exists l, li_seq T_rv 7 c d = OK l.
+Proof. intros H. apply rv_li_seq_ok. cbn. lia. Qed.

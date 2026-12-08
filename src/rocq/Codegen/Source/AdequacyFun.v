@@ -1,19 +1,8 @@
-(** * [Source/Adequacy.v], layer 3: functions, and the closed adequacy theorem.
+(** * [Source/Adequacy.v], layer 3: functions.
 
-    The function-level step that [ruttc_mrec] needs, as stated for
-    [Source/Adequacy.v] (with [vbody] = [denote_mcfg]'s [mrec] body):
-
-    Lemma fun_sim g0 tbl fundefs :
-      (forall fv, lookup_defn fv fundefs = option_map denote_function (lm_lookup fv tbl)) ->
-      (forall fv df, lm_lookup fv tbl = Some df -> fun_ok (ok_callee g0 tbl) df) ->
-      forall A B (d1 : DSE A) (d2 : CallL B), RCall g0 tbl A B d1 d2 ->
-      ruttc CLb CRb (REb g0 tbl) RAb (fun a b => RCall' A B d1 a d2 b)
-        (match d1 in DS A0 return itree (DSE +' MCFGEbot) A0 with
-         | DSCall c s => ITree.map (fun '(s1, a) => (a, to_sf s1)) (LBT (vbody fundefs c) s) end)
-        (lm_call g0 tbl d2).
-
-    [fun_sim_mod_holds] discharges [Source/Adequacy.v]'s hypothesis and
-    [lmach_adequate'] is [lmach_adequate] without it. *)
+    [fun_sim] is the function-level step that [ruttc_mrec] needs, with [vbody] the body of
+    [denote_mcfg]'s [mrec]; [fun_sim_mod] discharges its side conditions for the definitions
+    of a supported module. *)
 
 From Stdlib Require Import ZArith List String Program.
 From Coinduction Require Import all.
@@ -26,9 +15,25 @@ From Vellvm Require Import Utils Syntax Params EOU Semantics.LLVMEvents Semantic
   Utils.rutt_cutoff Theory.I2F.Refinement Syntax.ScopeTheory.
 From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
   Source.Supported Source.AdequacyDefs Source.AdequacyExp Source.AdequacyInstr
-  Source.AdequacyBlock Source.AdequacyInit Source.Adequacy.
+  Source.AdequacyBlock Source.AdequacyInit.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
+
+(** The body of [denote_mcfg]'s [mrec]. *)
+Definition vbody {Pa : Params} (fundefs : IntMap function_denotation) : CallE ~> CFGtop :=
+  fun T call =>
+    match call with
+    | Call dt cc fv args =>
+        EOU_to_itree (check_callee fv);;
+        match lookup_defn fv fundefs with
+        | Some f_den => f_den cc dt args
+        | None => inr <$> external_call dt fv args
+        end
+    end.
+
+Lemma denote_mcfg_vbody {Pa : Params} fundefs dt f args :
+  denote_mcfg fundefs dt f args = mrec (vbody fundefs) (Call dt CC_Ccc f args).
+Proof. reflexivity. Qed.
 
 Section Fun.
   Context {Pa : Params}.
@@ -140,15 +145,19 @@ Section Fun.
   Qed.
 End Fun.
 
-Lemma fun_sim_mod_holds {Pa : Params} : @fun_sim_mod Pa.
+(** [fun_sim] for the definitions of a supported module. *)
+Lemma fun_sim_mod {Pa : Params} p g0 tbl fundefs : supported p = true ->
+  (forall fv, lookup_defn fv fundefs = option_map denote_function (lm_lookup fv tbl)) ->
+  (forall fv df, lm_lookup fv tbl = Some df -> In df (m_definitions p)) ->
+  (forall fn, In fn (dnames p) -> forall v, RM.find fn g0 = Some v -> callee_ok tbl v) ->
+  forall A B (d1 : DSE A) (d2 : CallL B), RCall g0 tbl d1 d2 ->
+  ruttc CLb CRb (REb g0 tbl) RAb (fun a b => @RCall' _ A B d1 a d2 b)
+    (match d1 in DS A0 return itree (DSE +' MCFGEbot) A0 with
+     | DSCall c s => ITree.map (fun '(s1, a) => (a, to_sf s1)) (LBT (vbody fundefs c) s)
+     end)
+    (lm_call g0 tbl d2).
 Proof.
-  intros p g0 tbl fundefs Hs Hlk Hin Hcok. apply fun_sim; [exact Hlk |].
+  intros Hs Hlk Hin Hcok. apply fun_sim; [exact Hlk |].
   intros fv df Hl. eapply fun_ok_mono; [| apply (supported_fun_ok p); [exact Hs | eapply Hin; eauto]].
   intros fn Hfn v Hv. exact (Hcok fn Hfn v Hv).
 Qed.
-
-Theorem lmach_adequate' prog entry args p :
-  p = convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)) -> supported p = true ->
-  ruttc cutV FF1 FF4 FF6 (fun (x : Res dvalue) (y : dvalue * state) => snd x = fst y /\ fst (fst x) = snd y)
-    (@interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog) (@lm_prog PFin (DTYPE_I 64) p entry args).
-Proof. apply lmach_adequate, fun_sim_mod_holds. Qed.

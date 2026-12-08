@@ -12,14 +12,17 @@ Import ListNotations.
 Section Compiler.
   Context (T : TargetData) (stack_limit : Z).
 
-  Definition compile_fun (f : sfun (opc T)) : res (afun (opc T) (preg T)) :=
+  Definition stage_pe (f : sfun (opc T)) : res (mfun (opc T) (preg T)) :=
     do f <- isel T f;
     do m <- schedule T f;
     do _ <- check_mssa m;
     do a <- regalloc_with (hg_spill T) (hg_color T) (dce m);
-    do pe <- phi_elim T a;
-    do c <- callconv T pe;
-    do '(fr, F) <- frame T stack_limit c;
+    phi_elim T a.
+  Definition stage_cc f := do pe <- stage_pe f; callconv T pe.
+  Definition stage_fr f := do c <- stage_cc f; frame T stack_limit c.
+
+  Definition compile_fun (f : sfun (opc T)) : res (afun (opc T) (preg T)) :=
+    do '(fr, F) <- stage_fr f;
     do x <- expand T fr;
     linearize x F.
 

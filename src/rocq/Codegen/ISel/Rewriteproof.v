@@ -1240,19 +1240,9 @@ Section Proof.
 
   Theorem rewrite_correct P PT fuel rs tr (d : dag) :
     Forall (rule_sound T P) rs -> trule_sound T P PT tr -> dag_wf T P PT d ->
-    dag_wf T P PT (sweep (pure_mach T) (rewrite_dag fuel rs tr d)) /\
-    (forall e fcur objs sp st, regs_ok T d (s_regs st) ->
-       dag_tree T e fcur objs sp (sweep (pure_mach T) (rewrite_dag fuel rs tr d)) st
-       ≈ dag_tree T e fcur objs sp d st).
+    rw_ok P PT (sweep (pure_mach T) (rewrite_dag fuel rs tr d)) d.
   Proof.
-    intros Hrs Htr Hwf.
-    pose proof (rewrite_dag_ok P PT fuel rs tr d Hrs Htr Hwf) as H.
-    destruct (rw_ok_trans P PT _ _ _ (sweep_ok P PT _ (proj1 H)) H) as (Hw & _ & Heq).
-    split; [exact Hw|exact Heq].
+    intros Hrs Htr Hwf. pose proof (rewrite_dag_ok P PT fuel rs tr d Hrs Htr Hwf) as H.
+    exact (rw_ok_trans P PT _ _ _ (sweep_ok P PT _ (proj1 H)) H).
   Qed.
-
-  Corollary rewrite_wf_dag P PT fuel rs tr (d : dag) :
-    Forall (rule_sound T P) rs -> trule_sound T P PT tr -> dag_wf T P PT d ->
-    wf_dag (sweep (pure_mach T) (rewrite_dag fuel rs tr d)) = true.
-  Proof. intros Hrs Htr Hwf. apply (rewrite_correct P PT fuel rs tr d Hrs Htr Hwf). Qed.
 End Proof.

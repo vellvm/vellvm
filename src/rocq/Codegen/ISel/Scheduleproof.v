@@ -5,7 +5,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
 From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.SDag IR.SDagSem IR.MIR Target.Desc ISel.Schedule RISCV.Lowering RISCV.Target.
+  IR.SDag IR.SDagSem IR.MIR Target.Desc Target.Proofs ISel.Schedule.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -22,9 +22,7 @@ Proof. unfold vr_of. destruct PositiveMap.find; intros H; inversion H; auto. Qed
 
 Section Proof.
   Context (T : TargetData) (e : env).
-  (** shortcut: only zero-extending loads of at most 8 bytes (RV64 has only [ld]); lift when
-      sign-extending or narrow loads are selected. *)
-  Hypothesis Hld : forall o n sx off, ld_spec T o = Some (n, sx, off) -> sx = false /\ (n <= 8)%nat.
+  Context (TP : TargetProofs T).
   (** Every vreg of the source function is below [B]; scheduling allocates from [B] up. *)
   Context (B : vreg).
 
@@ -185,7 +183,7 @@ Section Proof.
       destruct (ld_spec T o) as [[[ln sx] off]|] eqn:Hl; destruct (st_spec T o) as [[sn soff]|] eqn:Hst.
       + destruct xs as [|x1 [|]]; try discriminate. inversion Hs; subst.
         inversion Hf2 as [|? w1 ? ? Hw1 Hf3]; subst. inversion Hf3; subst.
-        destruct (Hld _ _ _ _ Hl) as [-> Hn8].
+        destruct (tp_ld_spec T TP _ _ _ _ Hl) as [-> [_ Hn8]].
         cbn [map]; cbv beta iota fix delta [exec_body exec_instr]. rewrite (rd_some _ _ _ Hw1). rewrite bind_ret_l, Hl.
         rewrite u64_unsigned, HM.
         destruct (load (ms_mem m) (unsigned (add w1 (repr off))) ln) as [v|] eqn:Hld'.
@@ -195,7 +193,7 @@ Section Proof.
         apply load_range in Hld'. assert (2 ^ (8 * Z.of_nat ln) <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia). lia.
       + destruct xs as [|x1 [|]]; try discriminate. inversion Hs; subst.
         inversion Hf2 as [|? w1 ? ? Hw1 Hf3]; subst. inversion Hf3; subst.
-        destruct (Hld _ _ _ _ Hl) as [-> Hn8].
+        destruct (tp_ld_spec T TP _ _ _ _ Hl) as [-> [_ Hn8]].
         cbn [map]; cbv beta iota fix delta [exec_body exec_instr]. rewrite (rd_some _ _ _ Hw1). rewrite bind_ret_l, Hl.
         rewrite u64_unsigned, HM.
         destruct (load (ms_mem m) (unsigned (add w1 (repr off))) ln) as [v|] eqn:Hld'.
@@ -536,11 +534,7 @@ Proof.
   destruct (wf_sched_b T f); [reflexivity | discriminate].
 Qed.
 
-Lemma rv_Hld : forall o n sx off, ld_spec T_rv o = Some (n, sx, off) -> sx = false /\ (n <= 8)%nat.
-Proof. intros o n sx off H. cbn in H. destruct o; inversion H; subst; auto. Qed.
-
-Theorem schedule_correct T e
-  (Hld : forall o n sx off, ld_spec T o = Some (n, sx, off) -> sx = false /\ (n <= 8)%nat)
+Theorem schedule_correct T (TP : TargetProofs T) e
   (p : sprog (opc T)) fn f (mf : mfun (opc T) positive) args mem sp :
   PositiveMap.find fn p = Some f -> schedule T f = OK mf ->
   frefines_id (sd_fun T e p fn args mem sp) (mir_fun T e Pos.eqb fn mf args mem sp).

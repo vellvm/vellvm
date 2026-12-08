@@ -440,9 +440,9 @@ Section Sim.
   Qed.
 
   (** P7. *)
-  Theorem dce_correct f name args m sp : wf_mssa T f ->
+  Theorem dce_correct f name args m sp :
     frefines_id (mir_v T e name f args m sp) (mir_v T e name (dce f) args m sp).
-  Proof. intros _. apply rel_sim, dce_rel. Qed.
+  Proof. apply rel_sim, dce_rel. Qed.
 End Sim.
 
 (** ** Preservation of machine SSA form *)

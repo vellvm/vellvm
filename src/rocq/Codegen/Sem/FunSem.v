@@ -18,6 +18,11 @@ Record env := {
   stk_top : Z;
   ra_of : fname -> positive -> i64 (* return address of a call site, used from pass 15 *) }.
 
+(** The stack lies in the unsigned range, above the largest frame; frame sizes are non-negative. *)
+Record env_ok (e : env) : Prop := {
+  eo_lo : 2032 <= stk_limit e; eo_le : stk_limit e <= stk_top e; eo_hi : stk_top e <= @max_unsigned 64;
+  eo_fsz : forall g, 0 <= fsz e g }.
+
 Variant CallC : Type -> Type :=
 | CCall (f : fname) (args : list i64) (m : cmem) (sp : Z) : CallC (i64 * cmem).
 

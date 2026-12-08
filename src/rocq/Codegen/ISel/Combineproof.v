@@ -332,9 +332,7 @@ Proof. intros look next t aux t' A Hf. discriminate. Qed.
 (** Combine is correct under any type-determined node invariant. *)
 Theorem combine_correct T P PT (d : sdag (opc T)) :
   (forall n m, n_ty m = n_ty n -> P n -> P m) -> dag_wf T P PT d ->
-  dag_wf T P PT (combine (pure_mach T) d) /\
-  (forall e fcur objs sp st, regs_ok T d (s_regs st) ->
-     dag_tree T e fcur objs sp (combine (pure_mach T) d) st ≈ dag_tree T e fcur objs sp d st).
+  rw_ok T P PT (combine (pure_mach T) d) d.
 Proof.
   intros HP Hwf. apply rewrite_correct; auto using combine_rules_sound, no_trule_sound.
 Qed.

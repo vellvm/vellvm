@@ -366,3 +366,28 @@ Section Inter.
     - intros i. specialize (H i). rcstep in H. exact H.
   Qed.
 End Inter.
+
+(** ** A returning source *)
+
+Lemma ruttc_ret_l {E1 E2 R1 R2} cl cr RE RA (RR : R1 -> R2 -> Prop) r1 (t2 : itree E2 R2) :
+  @ruttc E1 E2 R1 R2 cl cr RE RA RR (Ret r1) t2 ->
+  (exists r2, t2 ≈ Ret r2 /\ RR r1 r2) \/ (exists B (e : E2 B) k, cr B e /\ t2 ≈ Vis e k).
+Proof.
+  intros H. rcstep in H. cbn in H.
+  remember (RetF r1) as o1 eqn:Heqo1. remember (observe t2) as o2 eqn:Heqo2. revert t2 Heqo2.
+  induction H; intros t2' Heq; try discriminate.
+  - inversion Heqo1; subst. left. exists r2. split; [|assumption].
+    rewrite (itree_eta t2'), <- Heq. reflexivity.
+  - destruct (IHruttcF Heqo1 t2 eq_refl) as [(r2 & Ht & HR)|(B & e & k & Hc & Ht)].
+    + left. exists r2. split; auto. rewrite (itree_eta t2'), <- Heq, tau_eutt. exact Ht.
+    + right. exists B, e, k. split; auto. rewrite (itree_eta t2'), <- Heq, tau_eutt. exact Ht.
+  - right. exists B, e, k. split; auto. rewrite (itree_eta t2'), <- Heq. reflexivity.
+Qed.
+
+Lemma ruttc_eutt_ret_l {E1 E2 R1 R2} cl cr RE RA (RR : R1 -> R2 -> Prop) (t1 : itree E1 R1) r1 (t2 : itree E2 R2) :
+  ruttc cl cr RE RA RR t1 t2 -> t1 ≈ Ret r1 ->
+  (exists r2, t2 ≈ Ret r2 /\ RR r1 r2) \/ (exists B (e : E2 B) k, cr B e /\ t2 ≈ Vis e k).
+Proof.
+  intros H E. apply ruttc_ret_l with (cl := cl) (RE := RE) (RA := RA).
+  eapply ruttc_eutt_l; [symmetry; exact E | exact H].
+Qed.

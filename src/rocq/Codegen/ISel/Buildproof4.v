@@ -711,5 +711,6 @@ End Sim4.
 Lemma PFin_sizes :
   @alloc_size_dtyp (@SIZE Refinement.PFin) (DTYPE_B 8) = 1%N /\
   @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Base (DTYPE_I 64)) = 8%N /\
-  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Base DTYPE_Pointer) = 8%N.
+  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Base DTYPE_Pointer) = 8%N /\
+  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Struct true []) = 0%N.
 Proof. repeat split; reflexivity. Qed.

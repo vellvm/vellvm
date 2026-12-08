@@ -923,7 +923,7 @@ Section Sim.
   Qed.
 End Sim.
 
-Lemma spill_set_correct_sem T e name S f args m sp :
+Theorem spill_set_correct T e name S f args m sp :
   wf_mssa T f -> frefines_id (mir_v T e name f args m sp) (mir_v T e name (spill_set S f) args m sp).
 Proof.
   intros Hwf. pose proof (wf_entry f Hwf) as Hent.
@@ -944,7 +944,3 @@ Proof.
     + intros v Hv. apply (bind_regs_spec _ _ _ _ Hbr v) in Hv as [?|[]]; auto.
     + intros v Hv. apply (bind_regs_spec _ _ _ _ Hbr v). auto.
 Qed.
-
-Theorem spill_set_correct T e name S f args m sp :
-  wf_mssa T f -> frefines_id (mir_v T e name f args m sp) (mir_v T e name (spill_set S f) args m sp).
-Proof. apply spill_set_correct_sem. Qed.

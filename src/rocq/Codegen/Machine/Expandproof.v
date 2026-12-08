@@ -5,8 +5,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Core.KTreeFacts.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem Sem.CMem IR.MIR IR.MAbi
-  Target.Desc Target.Proofs Lib.Refine Lib.Res Lib.Lists Machine.Expand ISel.LegalizeTypesproof
-  RISCV.Target RISCV.Lowering.
+  Target.Desc Target.Proofs Lib.Refine Lib.Res Lib.Lists Machine.Expand ISel.LegalizeTypesproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -91,8 +90,6 @@ Section Expand.
   Definition dst_nz (i : mi) : Prop :=
     match i with MOp _ d _ | MCopy d _ => d <> zero T | _ => True end.
 
-  Context (Hli : forall o c, li_imm T o = Some c -> op_sem T o [] = Some (repr c)).
-
   Lemma expand_instr_nz i l : expand_instr T i = OK l -> dst_nz i.
   Proof.
     unfold expand_instr. intros H. apply res_bind_ok in H as ([] & Hz & _).
@@ -110,7 +107,7 @@ Section Expand.
     - destruct ss as [|s ss]; [|inversion H; subst; now rewrite frm_body_one].
       destruct (li_imm T o) as [c|] eqn:Hc; [|inversion H; subst; now rewrite frm_body_one].
       rewrite (li_seq_correct _ _ _ _ _ H Hd).
-      cbn [frm_instr]. unfold exec_op, rget_all. cbn [map]. rewrite (Hli _ _ Hc). cbn [of_opt].
+      cbn [frm_instr]. unfold exec_op, rget_all. cbn [map]. rewrite (tp_li_sem T TP _ _ Hc). cbn [of_opt].
       now rewrite !bind_ret_l.
     - destruct (preg_eqb T d s) eqn:E.
       + unfold preg_eqb in E. destruct (preg_eq T d s); [subst|discriminate].
@@ -244,42 +241,3 @@ Section Expand.
       destruct Hi as [Hi|[]]. now inversion Hi; subst.
   Qed.
 End Expand.
-
-(** ** The RV64 instance. *)
-
-Lemma li_seq_eq T fuel c d : li_seq T fuel c d =
-  if (-2048 <=? c) && (c <? 2048) then (do i <- addi T c d (zero T); OK [i]) else
-  match fuel with
-  | O => Error "li: constant too large"
-  | S fuel =>
-      do hi <- li_seq T fuel (c / 2048) d;
-      do lo <- addi T (c mod 2048) d d;
-      OK (hi ++ [MOp (mk_slli T 11) d [d]; lo])
-  end.
-Proof. destruct fuel; reflexivity. Qed.
-
-Lemma rv_li_imm o c : li_imm T_rv o = Some c -> op_sem T_rv o [] = Some (repr c).
-Proof. destruct o; cbn; intros H; inversion H; reflexivity. Qed.
-
-(** Fuel 7 suffices for every signed 64-bit constant (each step consumes 11 bits). *)
-Lemma rv_li_seq_ok fuel : forall c d, -2048 * 2048 ^ Z.of_nat fuel <= c < 2048 * 2048 ^ Z.of_nat fuel ->
-  exists l, li_seq T_rv fuel c d = OK l.
-Proof.
-  assert (Hadd : forall c d s, -2048 <= c < 2048 -> exists i, addi T_rv c d s = OK i).
-  { intros c d s Hc. unfold addi. cbn. unfold rv_mk_addi, opt_imm, simm12.
-    replace ((-2048 <=? c) && (c <=? 2047))%bool with true by (symmetry; apply andb_true_intro; split; apply Z.leb_le; lia).
-    eauto. }
-  induction fuel as [|fuel IH]; intros c d Hc; rewrite li_seq_eq;
-    destruct ((-2048 <=? c) && (c <? 2048)) eqn:Ec.
-  1, 3: rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in Ec; destruct (Hadd c d (zero T_rv) Ec) as (i & ->); eauto.
-  - exfalso. rewrite andb_false_iff, Z.leb_gt, Z.ltb_ge in Ec. cbn in Hc. lia.
-  - destruct (IH (c / 2048) d) as (hi & ->).
-    { rewrite Nat2Z.inj_succ, Z.pow_succ_r in Hc by lia. split.
-      - apply Z.div_le_lower_bound; lia.
-      - apply Z.div_lt_upper_bound; lia. }
-    destruct (Hadd (c mod 2048) d d) as (lo & ->); [pose proof (Z.mod_pos_bound c 2048); lia|].
-    cbn. eauto.
-Qed.
-
-Corollary rv_li_seq_7 c d : -2 ^ 63 <= c < 2 ^ 63 -> exists l, li_seq T_rv 7 c d = OK l.
-Proof. intros H. apply rv_li_seq_ok. cbn. lia. Qed.

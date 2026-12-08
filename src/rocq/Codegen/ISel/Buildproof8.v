@@ -23,7 +23,6 @@ From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CM
   Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach
   Source.AdequacyDefs Source.AdequacyExp Source.AdequacyInit Correctness.TopDefs ISel.Build
   ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3 ISel.Buildproof4 ISel.Buildproof5 ISel.Buildproof6 ISel.Buildproof7 ISel.BuildSide.
-From Vellvm.Codegen Require RISCV.Lowering.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -416,26 +415,12 @@ Section Prog.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   Hypothesis sz_b8 : alloc_size_dtyp (DTYPE_B 8) = 1%N.
+  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
   Hypothesis sz_ptr : store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N.
+  Hypothesis sz_empty : store_size_dtyp (DTYPE_Struct true []) = 0%N.
   Context (T : TargetData).
 
-  (** The function layer: [fun_sim2] of [Buildproof7.v], with its section hypotheses. *)
-  Definition fun_sim2_stmt : Prop :=
-    forall (e : env) (p : CFG.mcfg dtyp) (sdp : sprog (opc T)) (nm : names),
-    @build (opc T) p = OK (sdp, nm) -> (0 <= stk_limit e)%Z -> (stk_top e <= @max_unsigned 64)%Z ->
-    (forall fn f, PositiveMap.find fn sdp = Some f -> (0 <= objs_size (sf_objs f) <= fsz e fn)%Z) ->
-    forall (g : global_env) (tbl : IntMap (definition dtyp (cfg dtyp))),
-    (forall fv df, lm_lookup fv tbl = Some df -> In df (m_definitions p)) ->
-    (forall f fn n, lookup_raw f (funs_of p) = Some fn -> arity_of (defs_of p) f = Some n ->
-       exists fv, Maps.lookup f g = Some fv /\
-         forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n) ->
-    forall t cc fv args m f ws cm sp,
-      RCp e tbl (funs_of p) (call_sites p) (LCall t cc fv args m) (CCall f ws cm sp) ->
-      brefines (RCp e tbl (funs_of p) (call_sites p)) (RCq e tbl (funs_of p) (call_sites p))
-        (fun a b => RCq e tbl (funs_of p) (call_sites p) (LCall t cc fv args m) a (CCall f ws cm sp) b)
-        (lm_call g tbl (LCall t cc fv args m)) (sd_fun T e sdp f ws cm sp).
-
-  Theorem build_correct_gen (Hfun : fun_sim2_stmt) (e : env) p entry args sdp nm main :
+  Theorem build_correct (e : env) p entry args sdp nm main :
     @build (opc T) p = OK (sdp, nm) -> fname_of p entry = Some main ->
     Forall int_or_null args ->
     entry_arity_ok p entry args = true -> entry_tys_ok p entry args = true ->
@@ -481,42 +466,13 @@ Section Prog.
     - unfold sd_prog, link.
       apply (ruttc_mrec (@TT1 CgE) cut_oom FF4 FF6 (RCp e tbl (funs_of p) (call_sites p)) (RCq e tbl (funs_of p) (call_sites p))).
       + intros A B [t cc fv vs mm] [f ws cm sp] Hc.
-        apply (Hfun e p sdp nm Hb Hlim Htop Hfsz g tbl); auto.
-        * intros fv' df. eapply lm_lookup_in; eauto.
-        * exact (table_g HQ HG Hs).
+        assert (Htbl : forall fv' df, lm_lookup fv' tbl = Some df -> In df (m_definitions p))
+          by (intros fv' df; eapply lm_lookup_in; eauto).
+        pose proof (table_g HQ HG Hs) as Hg.
+        eapply fun_sim2; eauto.
       + exists j0. exact Hpre.
     - intros [v sm] [w cm'] Hq. apply ruttc_ret. cbn.
       destruct (Hq j0 Hpre) as (Hv & Hi & _).
       destruct v as [[]| |]; cbn in Hv, Hi |- *; tauto.
   Qed.
 End Prog.
-
-(** ** [P2_build] of [Correctness.v], given the function layer *)
-Section Final.
-  Existing Instance MemoryModelPrimitivesV.
-  Abbreviation PFin := Theory.I2F.Refinement.PFin.
-  Abbreviation T_rv := RISCV.Lowering.T_rv.
-
-  Theorem build_correct_prog (Hfun : @fun_sim2_stmt PFin T_rv) : forall (e : env) p entry args sdp nm main,
-    @Build.build (opc T_rv) p = OK (sdp, nm) -> Build.fname_of p entry = Some main ->
-    Forall int_or_null args ->
-    Supported.entry_arity_ok p entry args = true -> Supported.entry_tys_ok p entry args = true ->
-    (0 <= stk_limit e <= stk_top e)%Z -> (stk_top e <= @max_unsigned 64)%Z ->
-    (forall fn f, PositiveMap.find fn sdp = Some f -> (0 <= objs_size (sf_objs f) <= fsz e fn)%Z) ->
-    ruttc (@TT1 CgE) cut_oom FF4 FF6
-      (fun (x : dvalue * state) (y : i64 * cmem) => vrel_ret (fst x) (unsigned (fst y)))
-      (@LMach.lm_prog PFin (DTYPE_I 64) p entry args)
-      (sd_prog T_rv e sdp _ (CCall main (map arg_word args) cmem_empty (stk_top e))).
-  Proof.
-    intros e p entry args sdp nm main Hb Hm Hargs Har Hty Hst Htop Hfsz.
-    destruct PFin_sizes as (Hb8 & _ & Hptr).
-    eapply build_correct_gen; eauto.
-  Qed.
-End Final.
-
-(** The function layer at the instance used by [Correctness.v]. *)
-Lemma fun_sim2_rv : @fun_sim2_stmt Theory.I2F.Refinement.PFin RISCV.Lowering.T_rv.
-Proof.
-  unfold fun_sim2_stmt. intros. destruct PFin_sizes as (Z1 & Z2 & Z3).
-  eapply fun_sim2; eauto.
-Qed.

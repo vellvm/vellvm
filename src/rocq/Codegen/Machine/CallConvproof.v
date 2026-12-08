@@ -5,7 +5,8 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR IR.MAbi Target.Desc Machine.Parmove Machine.CallConv.
+  IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Parmove Machine.CallConv.
+From Vellvm.Codegen Require Machine.Parmoveproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -159,25 +160,49 @@ Section CC.
       rewrite IH by (intros; eapply Hz; right; eauto). reflexivity.
   Qed.
 
-  (** Hypotheses on the target, as in [Target/Proofs.v]; [cc_pm] is [parmove_correct]. *)
-  Record cc_target : Prop := {
-    cc_pm : forall ms rs r, NoDup (map fst ms) -> ~ In (tmp0 T) (map fst ms) -> r <> tmp0 T ->
-      seq_exec (parmove (preg_eqb T) (tmp0 T) ms) rs r = par ms rs r;
-    cc_pm_regs : forall ms, NoDup (map fst ms) -> ~ In (tmp0 T) (map fst ms) ->
-      forall d s, In (d, s) (parmove (preg_eqb T) (tmp0 T) ms) ->
-        (In d (map fst ms) \/ d = tmp0 T) /\ (In s (map snd ms) \/ s = tmp0 T);
-    cc_args_nodup : NoDup (arg_regs T);
-    cc_tmp0_args : ~ In (tmp0 T) (arg_regs T);
-    cc_zero_args : ~ In (zero T) (arg_regs T);
-    cc_tmp0_zero : tmp0 T <> zero T;
-    cc_sp_args : ~ In (sp T) (arg_regs T);
-    cc_ra_args : ~ In (ra T) (arg_regs T);
-    cc_sp_ra : sp T <> ra T;
-    cc_ret_cs : is_callee_saved T (ret_reg T) = false;
-    cc_ret_zero : ret_reg T <> zero T }.
+  (** [parmove] is a parallel move (Hack--Goos, Theorem 16). *)
+  Lemma cc_pm ms rs r : NoDup (map fst ms) -> ~ In (tmp0 T) (map fst ms) -> r <> tmp0 T ->
+    seq_exec (parmove (preg_eqb T) (tmp0 T) ms) rs r = par ms rs r.
+  Proof. intros H1 H2 H3. exact (Parmoveproof.parmove_correct (preg_eqb T) (preg_eqb_spec T) (tmp0 T) ms rs H1 H2 r H3). Qed.
 
-  (** The stack lies in the unsigned range. *)
-  Record cc_env : Prop := { ce_limit : 0 <= stk_limit e; ce_fsz : forall g, 0 <= fsz e g }.
+  Lemma cc_pm_regs ms : NoDup (map fst ms) -> ~ In (tmp0 T) (map fst ms) ->
+    forall d s, In (d, s) (parmove (preg_eqb T) (tmp0 T) ms) ->
+      (In d (map fst ms) \/ d = tmp0 T) /\ (In s (map snd ms) \/ s = tmp0 T).
+  Proof. exact (Parmoveproof.parmove_regs (preg_eqb T) (preg_eqb_spec T) (tmp0 T) ms). Qed.
+
+  (** The register facts the simulation uses, from [TargetProofs]. *)
+  Section Facts.
+    Context (Ht : TargetProofs T).
+    Ltac spec_neq := pose proof (tp_special_nodup T Ht) as N; unfold special_regs in N;
+      repeat match goal with H : NoDup (_ :: _) |- _ => inversion H; subst; clear H end;
+      cbn in *; intuition congruence.
+
+    Lemma cc_tmp0_zero : tmp0 T <> zero T. Proof. spec_neq. Qed.
+    Lemma cc_sp_ra : sp T <> ra T. Proof. spec_neq. Qed.
+
+    Lemma special_not_arg r : In r (special_regs T) -> ~ In r (arg_regs T).
+    Proof. intros Hs Ha. exact (tp_args_special T Ht r Ha Hs). Qed.
+    Lemma cc_tmp0_args : ~ In (tmp0 T) (arg_regs T).
+    Proof. apply special_not_arg. unfold special_regs; cbn; tauto. Qed.
+    Lemma cc_zero_args : ~ In (zero T) (arg_regs T).
+    Proof. apply special_not_arg. unfold special_regs; cbn; tauto. Qed.
+    Lemma cc_sp_args : ~ In (sp T) (arg_regs T).
+    Proof. apply special_not_arg. unfold special_regs; cbn; tauto. Qed.
+    Lemma cc_ra_args : ~ In (ra T) (arg_regs T).
+    Proof. apply special_not_arg. unfold special_regs; cbn; tauto. Qed.
+
+    Lemma cc_ret_zero : ret_reg T <> zero T.
+    Proof. intros E. apply (tp_ret_special T Ht). rewrite E. unfold special_regs; cbn; tauto. Qed.
+
+    Lemma cc_ret_cs : is_callee_saved T (ret_reg T) = false.
+    Proof.
+      unfold is_callee_saved. apply orb_false_intro.
+      - destruct (preg_eqb T _ _) eqn:E; auto. apply (preg_eqb_spec T) in E. exfalso.
+        apply (tp_ret_special T Ht). rewrite E. unfold special_regs; cbn; tauto.
+      - destruct (existsb _ _) eqn:E; auto. apply existsb_exists in E as (x & Hx & Ex).
+        apply (preg_eqb_spec T) in Ex. subst x. exfalso. exact (tp_ret_saved T Ht Hx).
+    Qed.
+  End Facts.
 
   (** Calls: arguments in the first argument registers, [sp] in the [sp] register. *)
   Definition cc_pre : prerel CallC (CallA T) :=
@@ -314,7 +339,7 @@ Section CC.
 
   (** ** Simulation of instructions and bodies. *)
   Section Sim.
-    Context (Ht : cc_target) (He : cc_env) (A : list (preg T))
+    Context (Ht : TargetProofs T) (He : env_ok e) (A : list (preg T))
       (HA : forall r, In r A -> is_callee_saved T r = true /\ r <> tmp0 T /\ ~ In r (arg_regs T) /\ r <> zero T)
       (fn : fname) (f f' : MF) (Hobjs : mf_objs f' = mf_objs f) (sp0 : Z)
       (Hsp : stk_limit e <= sp0 - fsz e fn) (Hsp0 : sp0 <= @max_unsigned 64).
@@ -375,7 +400,7 @@ Section CC.
       forall d s, In (d, s) (parmove (preg_eqb T) (tmp0 T) (combine (arg_regs T) args)) -> s <> zero T.
     Proof.
       intros Hargs d s Hin.
-      destruct (cc_pm_regs Ht _ (nodup_fst_combine _ _ (cc_args_nodup Ht))
+      destruct (cc_pm_regs _ (nodup_fst_combine _ _ (tp_args_nodup T Ht))
                  (fun H => cc_tmp0_args Ht (in_fst_combine _ _ _ H)) _ _ Hin) as [_ [Hs | ->]].
       - apply in_snd_combine in Hs. rewrite Forall_forall in Hargs. apply HA; auto.
       - apply (cc_tmp0_zero Ht).
@@ -385,8 +410,8 @@ Section CC.
       seq_exec (parmove (preg_eqb T) (tmp0 T) (combine (arg_regs T) args)) rs r =
       par (combine (arg_regs T) args) rs r.
     Proof.
-      intros Hargs Hr. apply (cc_pm Ht); auto.
-      - apply nodup_fst_combine, (cc_args_nodup Ht).
+      intros Hargs Hr. apply cc_pm; auto.
+      - apply nodup_fst_combine, (tp_args_nodup T Ht).
       - intros H. apply (cc_tmp0_args Ht), (in_fst_combine _ _ _ H).
     Qed.
 
@@ -421,10 +446,10 @@ Section CC.
         apply frefines_call.
         + cbn [cc_pre as_regs as_mem as_slots]. split; [auto|]. split; [auto|]. split; [|split].
           * rewrite rupd_neq by (apply (cc_sp_ra Ht)). rewrite rupd_eq.
-            apply unsigned_repr. pose proof (ce_limit He). pose proof (ce_fsz He fn). lia.
+            apply unsigned_repr. pose proof (eo_lo _ He). pose proof (eo_fsz _ He fn). lia.
           * apply Forall2_length in Hvs. lia.
           * apply Forall2_length in Hvs. rewrite <- Hvs. rewrite Hvs'.
-            rewrite <- (par_firstn (arg_regs T) args (as_regs T t)) by (auto; apply (cc_args_nodup Ht)).
+            rewrite <- (par_firstn (arg_regs T) args (as_regs T t)) by (auto; apply (tp_args_nodup T Ht)).
             apply map_ext_in. intros r Hin. apply in_firstn_l in Hin.
             rewrite (rupd_neq _ (ra T)) by (intros ->; apply (cc_ra_args Ht); auto).
             rewrite (rupd_neq _ (sp T)) by (intros ->; apply (cc_sp_args Ht); auto).
@@ -503,7 +528,7 @@ Section CC.
   (** ** P13: the calling convention, per function. [A] is the set of registers [f] uses
       (besides [tmp0]); a coloured function satisfies [cc_fun_ok] with [A] = [alloc_regs T]. *)
   Theorem callconv_correct A fn f f' args m sp0 rs :
-    cc_target -> cc_env -> cc_fun_ok A f -> callconv T f = OK f' ->
+    TargetProofs T -> env_ok e -> cc_fun_ok A f -> callconv T f = OK f' ->
     cc_pre _ _ (CCall fn args m sp0) (AbiCall T fn rs m) ->
     frefines cc_pre cc_post (fun a b => cc_post _ _ (CCall fn args m sp0) a (AbiCall T fn rs m) b)
       (mir_fun T e (preg_eqb T) fn f args m sp0) (abi_fun T e fn f' rs m).
@@ -534,7 +559,7 @@ Section CC.
         try (exfalso; eapply H; reflexivity). }
     assert (Hpz : forall d s, In (d, s) pml -> s <> zero T).
     { intros d s Hin.
-      destruct (cc_pm_regs Ht _ (nodup_fst_combine _ _ (cf_params_nodup _ _ Hf))
+      destruct (cc_pm_regs _ (nodup_fst_combine _ _ (cf_params_nodup _ _ Hf))
                  (fun H => proj1 (proj2 (HA _ (cf_params_A _ _ Hf _ (in_fst_combine _ _ _ H)))) eq_refl)
                  _ _ Hin) as [_ [Hs | ->]].
       - apply in_snd_combine, in_firstn_l in Hs. intros ->. apply (cc_zero_args Ht); auto.
@@ -565,7 +590,7 @@ Section CC.
       destruct (bind_regs_spec rs _ _ _ _ _ Hregs (cf_params_nodup _ _ Hf)
                   ltac:(rewrite Hargs, Hl; reflexivity) Hal r x Hx) as [H1 H2].
       destruct (in_dec (preg_eq T) r (mf_params f)) as [Hin' | Hin']; [|specialize (H2 Hin'); discriminate].
-      cbn [as_regs]. unfold pml. rewrite (cc_pm Ht); auto.
+      cbn [as_regs]. unfold pml. rewrite cc_pm; auto.
       + apply nodup_fst_combine, (cf_params_nodup _ _ Hf).
       + intros H. apply in_fst_combine in H. apply (proj1 (proj2 (HA _ (cf_params_A _ _ Hf _ H)))). reflexivity.
   Qed.

@@ -181,13 +181,26 @@ Record TargetProofs (T : TargetData) := {
   tp_alloc_nodup : NoDup (alloc_regs T);
   tp_alloc_saved : incl (alloc_regs T) (callee_saved T);
   tp_alloc_args : forall r, In r (alloc_regs T) -> ~ In r (arg_regs T);
-  tp_alloc_special : forall r, In r (alloc_regs T) -> ~ In r (special_regs T);
+  tp_saved_special : forall r, In r (callee_saved T) -> ~ In r (special_regs T);
   tp_args_special : forall r, In r (arg_regs T) -> ~ In r (special_regs T);
   tp_special_nodup : NoDup (special_regs T);
-  tp_li : forall c, op_sem T (mk_li T c) [] = Some (repr c);
+  tp_li_sem : forall o c, li_imm T o = Some c -> op_sem T o [] = Some (repr c);
   tp_li_imm : forall c, li_imm T (mk_li T c) = Some c;
   tp_addi : forall c o x, mk_addi T c = Some o -> op_sem T o [x] = Some (add x (repr c));
   tp_slli : forall n x, op_sem T (mk_slli T n) [x] = Some (shl x (repr n));
   tp_ld : forall c o, mk_ld T c = Some o -> ld_spec T o = Some (8%nat, false, c);
   tp_sd : forall c o, mk_sd T c = Some o -> st_spec T o = Some (8%nat, c);
-  tp_bltu : forall x y, br_sem T (mk_bltu T) [x; y] = Some (ltu x y) }.
+  tp_bltu : forall x y, br_sem T (mk_bltu T) [x; y] = Some (ltu x y);
+  tp_args_nodup : NoDup (arg_regs T);
+  tp_ret_special : ~ In (ret_reg T) (special_regs T);
+  tp_ret_saved : ~ In (ret_reg T) (callee_saved T);
+  (* shortcut: only zero-extending loads of at most 8 bytes (RV64 has only [ld]); lift when
+     sign-extending or narrow loads are selected. *)
+  tp_ld_spec : forall o n sx off, ld_spec T o = Some (n, sx, off) -> sx = false /\ (0 < n <= 8)%nat;
+  tp_st_pos : forall o n off, st_spec T o = Some (n, off) -> (0 < n)%nat }.
+
+Lemma tp_alloc_special T (TP : TargetProofs T) r : In r (alloc_regs T) -> ~ In r (special_regs T).
+Proof. intros H. apply (tp_saved_special T TP), (tp_alloc_saved T TP), H. Qed.
+
+Lemma tp_li T (TP : TargetProofs T) c : op_sem T (mk_li T c) [] = Some (repr c).
+Proof. apply (tp_li_sem T TP), (tp_li_imm T TP). Qed.

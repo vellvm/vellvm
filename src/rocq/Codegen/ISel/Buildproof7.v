@@ -316,7 +316,7 @@ Section FunSim.
     change (@lookup_raw fname (dc_name (df_prototype df)) (funs_of p) = Some fn) in Hfn.
     rewrite Hcf in Hfn. injection Hfn as <-.
     destruct (sup_def p df Hs Hin) as (Hda & Hra & Haa & Hnoinit).
-    pose proof (build_objs p df sf nms Hs Hin Hbf) as Hobjs. fold o8 in Hobjs.
+    pose proof (build_objs p df sf nms Hbf) as Hobjs. fold o8 in Hobjs.
     set (n := count_allocas (df_instrs df)) in Hobjs.
     assert (Hfz : 0 <= objs_size (sf_objs sf) <= fsz e f) by (eapply Hfsz; exact Hsf). rewrite Hobjs, objs_size_rep in Hfz.
     destruct (build_params p df sf nms Hs Hin Hbf) as (Hnd & Hlp & Hprm).
@@ -377,8 +377,10 @@ Section FunSim.
       - intros k (_ & _ & Hk) a b Ha. left. rewrite Hobjs, repeat_length in Hk. unfold objaddr.
         rewrite Hobjs, fo_off_rep by exact Hk. specialize (Hb_sp a b Ha). lia.
       - exists []. split; [rewrite F2, F1; reflexivity|intros p0 []]. }
+    assert (Hvr : forall x y r, lookup_raw x (vr_of df) = Some r -> lookup_raw y (vr_of df) = Some r -> x = y)
+      by apply number_lookup_inj.
     assert (Hpnd : NoDup (sf_params sf))
-      by (eapply nodup_params; [exact Hnd|exact Hlp|exact Hprm|eapply build_vr_inj; eauto]).
+      by (eapply nodup_params; [exact Hnd|exact Hlp|exact Hprm|exact Hvr]).
     assert (IR0 : regs_ok (vr_of df) j l0 regs).
     { intros x v r Hl Hr. destruct (env_args _ _ _ Hl) as (k & a & Hk & Ha & <-).
       destruct (Hprm k x Hk) as (r' & Hr' & Hx). pose proof (Logic.eq_trans (Logic.eq_sym Hx) Hr) as Er. injection Er as <-.
@@ -387,9 +389,9 @@ Section FunSim.
     { intros x v ty Hl Hty'. destruct (env_args _ _ _ Hl) as (k & a & Hk & Ha & <-).
       eapply Hty; [eapply build_param_tys; eauto|exact Ha]. }
     destruct (build_blocks p df sf nms Hs Hin Hbf) as (consts & Hcnd & Hcfr & Hblk).
-    pose proof (build_vr_inj p df sf nms Hs Hin Hbf) as Hvr.
-    pose proof (build_bid_inj p df sf nms Hs Hin Hbf) as Hbid.
-    pose proof (build_entry p df sf nms Hs Hin Hbf) as Hent.
+    assert (Hbid : forall a b x, bid_of (blks_of df) a = OK x -> bid_of (blks_of df) b = OK x -> a = b)
+      by apply bid_of_inj.
+    pose proof (build_entry p df sf nms Hbf) as Hent.
     eapply br_bind_l with (RT := fun (x : lstate * dvalue) o =>
       FIN (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (fst x) (snd x) o).
     { unfold lm_cfg.
@@ -408,7 +410,7 @@ Section FunSim.
       { assert (H : In src (map fst (blks_of df))) by (eapply bid_of_in; exact Hsrc).
         unfold blks_of in H. now rewrite number_fst in H. }
       destruct (find_block_some _ _ Hsin) as (bk & Hfb).
-      destruct (ocfg_map_in p df sf nms Hs Hin Hbf src bk) as [Hbk Hid]; [rewrite ScopeTheory.ocfg_map_find_block; exact Hfb|].
+      destruct (ocfg_map_in df src bk) as [Hbk Hid]; [rewrite ScopeTheory.ocfg_map_find_block; exact Hfb|].
       rewrite ScopeTheory.ocfg_map_find_block, Hfb.
       destruct (Hblk bk Hbk) as (cur' & sb & phis & nobj & nobj' & Hcur & Hsb & Hbb & Hph & Hen & Hnen).
       rewrite Hid, Hsrc in Hcur. injection Hcur as <-.

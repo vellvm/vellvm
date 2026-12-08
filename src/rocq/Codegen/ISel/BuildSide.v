@@ -494,29 +494,15 @@ Ltac bf H :=
 Section Fun.
   Context {opc : Type}.
 
-  (** (E1) *)
-  Lemma build_vr_inj p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
-    forall x y r, lookup_raw x (vr_of df) = Some r -> lookup_raw y (vr_of df) = Some r -> x = y.
-  Proof. intros _ _ _. apply number_lookup_inj. Qed.
-
-  (** (E2) *)
-  Lemma build_bid_inj p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
-    forall a b x, bid_of (blks_of df) a = OK x -> bid_of (blks_of df) b = OK x -> a = b.
-  Proof. intros _ _ _. apply bid_of_inj. Qed.
-
   (** (E3) *)
-  Lemma build_entry p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
+  Lemma build_entry p df (sf : sfun opc) nms : build_fun (funs_of p) df = OK (sf, nms) ->
     bid_of (blks_of df) (init (df_instrs df)) = OK (sf_entry sf).
-  Proof. intros _ _ H. bf H. exact Hent. Qed.
+  Proof. intros H. bf H. exact Hent. Qed.
 
   (** (E4) *)
-  Lemma build_objs p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
+  Lemma build_objs p df (sf : sfun opc) nms : build_fun (funs_of p) df = OK (sf, nms) ->
     sf_objs sf = repeat {| fo_size := 8; fo_align := 8 |} (count_allocas (df_instrs df)).
-  Proof. intros _ _ H. bf H. reflexivity. Qed.
+  Proof. intros H. bf H. reflexivity. Qed.
 
   (** (E5) *)
   Lemma build_params p df (sf : sfun opc) nms :
@@ -534,12 +520,11 @@ Section Fun.
   Qed.
 
   (** (E6) *)
-  Lemma build_param_tys p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
+  Lemma build_param_tys p df : supported p = true -> In df (m_definitions p) ->
     forall k x t, nth_error (df_args df) k = Some x -> find_ty (lty_of p df) x = Some t ->
       nth_error (param_tys (call_sites p) (dc_name (df_prototype df))) k = Some t.
   Proof.
-    intros Hs Hdf _. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
+    intros Hs Hdf. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
     intros k x t. now apply (param_ty _ _ _ _ Hsup).
   Qed.
 
@@ -669,12 +654,11 @@ Section Fun.
   Qed.
 
   (** (E9) *)
-  Lemma ocfg_map_in p df (sf : sfun opc) nms :
-    supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
+  Lemma ocfg_map_in (df : definition dtyp (cfg dtyp)) :
     forall src b, RM.find src (ocfg_map (CFG.blks (df_instrs df))) = Some b ->
       In b (CFG.blks (df_instrs df)) /\ blk_id b = src.
   Proof.
-    intros _ _ _ src b H. rewrite ocfg_map_find_block in H.
+    intros src b H. rewrite ocfg_map_find_block in H.
     (* not [find_block_In']: it depends on [Eqdep.eq_rect_eq] *)
     apply find_some in H as [Hin Hid]. split; [exact Hin |].
     match type of Hid with context [if ?c then _ else _] => destruct c as [E | E] end;
