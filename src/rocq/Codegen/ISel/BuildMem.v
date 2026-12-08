@@ -1,4 +1,4 @@
-(** * P2, continued: VeLLVM's memory operations, executed.
+(** * Correctness of [build]: VeLLVM's memory operations, executed.
 
     [mexec] runs a [memM] computation as a partial function, mirroring [memM_interp];
     [br_memM] reduces a refinement goal about [memM_interp] to its successful runs. *)
@@ -11,7 +11,8 @@ From Vellvm Require Import
   Semantics.LLVMEvents Semantics.DynamicValues Semantics.MemoryBytes
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Refine Lib.Lists Sem.Events Source.LMach ISel.Buildproof ISel.Buildproof2.
+From Vellvm.Codegen Require Import Lib.Lists Sem.Events Source.LMach ISel.BuildOperand
+  ISel.BuildBlock.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

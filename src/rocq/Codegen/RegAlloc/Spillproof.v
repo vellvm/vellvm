@@ -4,8 +4,8 @@ From Stdlib Require Import ZArith NArith List String Bool PArith Arith Lia Canto
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive SetoidList.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR Target.Desc Analysis.Dom Analysis.Live Analysis.SSA RegAlloc.Interface RegAlloc.Spill.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem
+  Sem.FunSem IR.MIR Target.Desc Analysis.SSA RegAlloc.Interface RegAlloc.Spill.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -34,9 +34,6 @@ Proof.
   intros (ev & k & H & Ht). eapply ruttc_eutt_l; [exact Ht|].
   rcstep. cbn. apply EqCutL. now constructor.
 Qed.
-
-Lemma fr_refl {A} (t : itree E A) : FR Logic.eq t t.
-Proof. exact (frefines_id_refl t). Qed.
 
 Lemma Fails_eutt {A} (t u : itree E A) : t ≈ u -> Fails u -> Fails t.
 Proof. intros H (ev & k & Hc & Hu). exists ev, k; split; auto. now rewrite H. Qed.

@@ -1,7 +1,7 @@
 (** * Target-independent DAG combines. *)
 
 From Stdlib Require Import ZArith List String Bool PArith.
-From Vellvm.Codegen Require Import Sem.FunSem IR.SDag IR.SDagSem ISel.Rewrite.
+From Vellvm.Codegen Require Import IR.SDag IR.SDagSem ISel.Rewrite.
 Import ListNotations.
 Open Scope bool_scope.
 Open Scope Z_scope.

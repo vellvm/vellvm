@@ -81,18 +81,6 @@ Ltac inv_sums := repeat match goal with
 Section Wrappers.
   Context {R1 R2 : Type}.
 
-  Lemma refines_ret (RR : R1 -> R2 -> Prop) x y : RR x y -> refines RR (Ret x) (Ret y).
-  Proof. apply ruttc_ret. Qed.
-
-  Lemma refines_bind {T1 T2} (RT : T1 -> T2 -> Prop) (RR : R1 -> R2 -> Prop) t1 t2 k1 k2 :
-    refines RT t1 t2 -> (forall a b, RT a b -> refines RR (k1 a) (k2 b)) ->
-    refines RR (ITree.bind t1 k1) (ITree.bind t2 k2).
-  Proof. apply ruttc_bind. Qed.
-
-  Lemma refines_eutt_l (RR : R1 -> R2 -> Prop) t1 t1' t2 :
-    t1 ≈ t1' -> refines RR t1' t2 -> refines RR t1 t2.
-  Proof. apply ruttc_eutt_l. Qed.
-
   Lemma frefines_ret {D1 D2} RCall RCall' (RR : R1 -> R2 -> Prop) x y :
     RR x y -> @frefines D1 D2 _ _ RCall RCall' RR (Ret x) (Ret y).
   Proof. apply ruttc_ret. Qed.

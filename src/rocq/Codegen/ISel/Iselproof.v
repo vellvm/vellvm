@@ -1,13 +1,13 @@
-(** * P3 per function: [isel] (Combine, LegalizeTypes, then per block Combine, LegalizeOps,
-    Combine, Select) refines-equals its input. *)
+(** * Correctness of [isel] per function (Combine, LegalizeTypes, then per block Combine,
+    LegalizeOps, Combine, Select): it refines-equals its input. *)
 
 From Stdlib Require Import ZArith List String Bool PArith Program Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Props.Leaf.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.SDag IR.SDagSem ISel.Rewrite ISel.Combine ISel.LegalizeTypes ISel.LegalizeOps ISel.Selection
-  ISel.Build Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Lib.Lists Sem.Events Sem.Word
+  Sem.CMem Sem.FunSem IR.SDag IR.SDagSem ISel.LegalizeTypes ISel.LegalizeOps ISel.Selection
+  Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof.
 From Vellvm.Codegen Require ISel.LegalizeTypesproof.
 Import ListNotations ITreeNotations LeafNotations.
 Local Open Scope itree_scope.
@@ -355,7 +355,7 @@ Proof.
   repeat split; eauto.
 Qed.
 
-(** ** P3 *)
+(** ** [isel] *)
 
 Section Isel.
   Context (T : TargetData) (TP : TargetProofs T) (e : env).

@@ -1,4 +1,4 @@
-(** * P18, fetch and decode.
+(** * The RVM against Sail RV64, fetch and decode.
     - [fetch_bytes]: the four bytes at an RVM fetch address hold [rv_encode i].
     - [xexec_pmpCheck]: Sail's PMP check passes in machine mode on a [good] state.
     - [decode_ok]: Sail's decoder maps the word [enc_bits i] to [ast_of i].
@@ -11,8 +11,8 @@ From Ltac2 Require Ltac2.
 From stdpp Require bitvector.definitions.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word RISCV.Instr RISCV.Machine Emit.Image
-  Sail.Run RISCV.SailInst RISCV.SailExec RISCV.SailRegs RISCV.SailDecide.
+From Vellvm.Codegen Require Import Sem.Word RISCV.Instr RISCV.Machine RISCV.Image Sail.Run
+  RISCV.SailInst RISCV.SailExec RISCV.SailRegs RISCV.SailDecide.
 Import ListNotations.
 Open Scope Z_scope.
 (** ** Field equations of an encoded instruction *)

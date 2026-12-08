@@ -1,4 +1,4 @@
-(** * P2, concluded: calls.
+(** * Correctness of [build]: calls.
 
     Calls are related by [RCp] ("some [j] satisfies [cpre j]") and answered by [RCq] ("every
     [j] satisfying [cpre j] satisfies [cpost j]"): the callee is proved once per caller view
@@ -16,7 +16,7 @@ From Vellvm Require Import
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
 From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Sem.Events Sem.Word Sem.CMem
   Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
-  ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3 ISel.Buildproof4 ISel.Buildproof5.
+  ISel.BuildOperand ISel.BuildBlock ISel.BuildLoadStore ISel.BuildFrame.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

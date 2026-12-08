@@ -2,8 +2,8 @@
 
 From Stdlib Require Import ZArith List PArith.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.FunSem IR.MIR Target.Desc
-  Analysis.Dom Analysis.Live Analysis.SSA.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.FunSem IR.MIR Target.Desc Analysis.Dom
+  Analysis.Live Analysis.SSA.
 Import ListNotations.
 
 Section Interface.

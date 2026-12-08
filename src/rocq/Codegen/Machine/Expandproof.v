@@ -4,8 +4,8 @@ From Stdlib Require Import ZArith List String Bool PArith Program Lia Functional
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Core.KTreeFacts.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem Sem.CMem IR.MIR IR.MAbi
-  Target.Desc Target.Proofs Lib.Refine Lib.Res Lib.Lists Machine.Expand ISel.LegalizeTypesproof.
+From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem IR.MIR IR.MAbi Target.Desc
+  Target.Proofs Lib.Refine Lib.Res Lib.Lists Machine.Expand.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

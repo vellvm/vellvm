@@ -1,4 +1,4 @@
-# The three stub instructions that start every image (Emit/Layout.v).
+# The three stub instructions that start every image (RISCV/Layout.v).
 	.option norvc
 	.option norelax
 	.text

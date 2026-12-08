@@ -9,8 +9,7 @@ From Vellvm Require Import Utils Syntax Params EOU Semantics.LLVMEvents Semantic
   Semantics.Attributes Semantics.Denotation Semantics.InterpretationStack
   Semantics.IntrinsicsDefinitions Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
-  Source.AdequacyDefs Source.AdequacyExp.
+From Vellvm.Codegen Require Import Sem.Events Source.LMach Source.AdequacyDefs Source.AdequacyExp.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -26,12 +25,6 @@ Section Instr.
   Proof. intros s. apply fsim_raise. Qed.
   Lemma msim_raiseUB {A} msg (t : itree _ A) : ms (raiseUB msg) t.
   Proof. intros s. apply fsim_raiseUB. Qed.
-
-  Ltac msim_tac :=
-    repeat first
-      [ apply msim_ret | apply msim_raise | apply msim_raiseUB | apply msim_mem
-      | apply msim_bind; intros
-      | match goal with |- context [match ?x with _ => _ end] => destruct x end ].
 
   Ltac msim_leaf :=
     match goal with
@@ -94,14 +87,6 @@ Section Instr.
     revert attrss; induction args as [| [t v] args IH]; intros attrss; cbn; [apply msim_ret |].
     destruct attrss as [| a r];
       (apply msim_bind; [apply msim_apply_attrs | intros; apply msim_bind; [apply IH | intros; apply msim_ret]]).
-  Qed.
-
-  Lemma msim_call_return fa ra rg loc loc' dt args res :
-    ms (check_call_return fa ra rg loc dt args res) (check_call_return fa ra rg loc' dt args res).
-  Proof.
-    unfold check_call_return. apply msim_bind; [apply msim_lift; intros ? Hx; eapply call_result_msg, Hx |].
-    intros []. destruct res; [apply msim_ret |].
-    apply msim_bind; [apply msim_apply_attrs | intros; apply msim_ret].
   Qed.
 
   Lemma fsim_lret {A B} (RR : FusedS * A -> B -> Prop) (X : CFGtop A) s s' a b :
@@ -180,31 +165,5 @@ Section Instr.
       eapply fsim_bind; [now apply fsim_exp |]. intros ? v ? [-> <-].
       rewrite apply_attrs_nil, !Eqit.bind_ret_l.
       eapply fsim_bind; [apply IH |]. intros ? vs ? [-> <-]. now apply fsim_ret.
-  Qed.
-
-  Lemma fsim_call_instr pt dt fn args anns md varargs s :
-    Forall (fun '((t, op), attrs) => attrs = [] /\ lexp op) args ->
-    intrinsic_exp (EXP_Ident (ID_Global fn) : exp dtyp) = None ->
-    (forall v, RM.find fn g0 = Some v -> callee_ok tbl v) ->
-    snd (snd s) = g0 ->
-    fs (irel g0 (snd (fst (snd s))))
-       (denote_instr ((pt, INSTR_Call (dt, EXP_Ident (ID_Global fn)) args anns []), md) varargs) s
-       (lm_instr g0 ((pt, INSTR_Call (dt, EXP_Ident (ID_Global fn)) args anns []), md) (ls_of s)).
-  Proof.
-    intros Hargs Hin Hcal Hg.
-    destruct pt as [id | id]; cbn [denote_instr lm_instr]; mnorm; rewrite Hin; cbv beta iota;
-    (eapply fsim_bind; [apply fsim_args; [exact Hargs | exact Hg | reflexivity] |]);
-    intros ? vs ? [-> <-];
-    unfold denote_operand_bundles; cbn [map_monad]; mnorm; rewrite !Eqit.bind_ret_l, !Eqit.bind_bind;
-    unfold denote_exp', withCall; cbn [denote_exp lookup_id];
-    (eapply fsim_bind; [now apply fsim_gread |]); intros ? fv ? (-> & <- & Hf);
-
-    (apply fsim_call; [exact Hg | now apply Hcal |]); intros v sm; cbv beta iota zeta;
-    (eapply fsim_bind; [apply msim_call_return |]); intros ? r [m' r'] [-> <-];
-    (destruct r as [e | rv]; cbv beta iota;
-     [eapply fsim_eutt_l; [apply cast_bind | apply fsim_raiseLLVM] | rewrite Eqit.bind_ret_l]);
-    destruct s as [m [[f stk] g]].
-    - eapply fsim_lret; [apply LBT_lwrite |]. cbn in *. now repeat split.
-    - apply fsim_ret. cbn in *. now repeat split.
   Qed.
 End Instr.

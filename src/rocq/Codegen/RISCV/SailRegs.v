@@ -1,4 +1,4 @@
-(** * P18: the relation between RVM states and Sail RV64 states.
+(** * The relation between RVM states and Sail RV64 states.
 
     [good s]: every register outside the data registers ([is_data]) holds the value it has in
     the booted state [rs_boot], and [mip] is 0 or 128 (the timer bit becomes pending at the
@@ -11,8 +11,8 @@ From stdpp Require bitvector.definitions.
 Require SailStdpp.Base.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sem.CMem RISCV.Instr RISCV.Machine Emit.Image
-  Sail.Run RISCV.SailInst RISCV.SailBridge RISCV.SailExec.
+From Vellvm.Codegen Require Import Sem.CMem RISCV.Instr RISCV.Machine RISCV.Image RISCV.SailInst
+  RISCV.SailBridge RISCV.SailExec.
 (* [SailExec] last: it makes the stdpp bitvector operations transparent again. *)
 Import ListNotations.
 Open Scope Z_scope.

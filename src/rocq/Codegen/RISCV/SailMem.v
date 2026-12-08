@@ -1,4 +1,5 @@
-(** * P18, loads and stores: Sail's [LOAD]/[STORE] of a doubleword against RVM's [LD]/[SD].
+(** * The RVM against Sail RV64, loads and stores: Sail's [LOAD]/[STORE] of a doubleword
+    against RVM's [LD]/[SD].
 
     RVM accepts any address in the stack, so misaligned accesses are covered. In machine mode
     with the boot PMAs (RAM [0x80000000, 2^32), misaligned-atomicity granule 2^4 bytes, no
@@ -12,8 +13,8 @@ From Ltac2 Require Ltac2.
 From stdpp Require bitvector.definitions.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sail.Run RISCV.SailInst RISCV.Instr RISCV.Machine Emit.Image
-  RISCV.SailBridge RISCV.SailExec RISCV.SailRegs RISCV.SailExecOk RISCV.SailDecide RISCV.SailDecode RISCV.SailFetch.
+From Vellvm.Codegen Require Import RISCV.SailInst RISCV.Instr RISCV.SailBridge RISCV.SailExec
+  RISCV.SailRegs RISCV.SailExecOk RISCV.SailDecide RISCV.SailDecode RISCV.SailFetch.
 Import ListNotations.
 Module BVD := stdpp.bitvector.definitions.
 Open Scope Z_scope.

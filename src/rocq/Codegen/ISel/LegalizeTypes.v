@@ -2,7 +2,7 @@
 
 From Stdlib Require Import ZArith List PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From Vellvm.Codegen Require Import Sem.FunSem IR.SDag IR.SDagSem Target.Desc.
+From Vellvm.Codegen Require Import IR.SDag IR.SDagSem Target.Desc.
 Import ListNotations.
 Open Scope bool_scope.
 

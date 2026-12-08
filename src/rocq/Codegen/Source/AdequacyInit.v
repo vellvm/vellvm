@@ -19,8 +19,7 @@ From Vellvm Require Import
   Semantics.IntrinsicsDefinitions Semantics.Libraries
   Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
-  Source.Supported Source.AdequacyDefs Source.AdequacyExp.
+From Vellvm.Codegen Require Import Sem.Events Source.LMach Source.Supported Source.AdequacyDefs.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -105,9 +104,6 @@ Section Safe.
     intros a ? [<- Ha]. now apply H2.
   Qed.
 
-  Lemma bsafe_mono {A} (P Q : A -> Prop) X : (forall a, P a -> Q a) -> bsafe P X -> bsafe Q X.
-  Proof. unfold bsafe. intros H. apply ruttc_weaken; auto. intros ? ? [<- ?]; auto. Qed.
-
   Lemma bsafe_vis_cut {A B} (Q : A -> Prop) (e : MCFGEbot B) k : @cutV _ B e -> bsafe Q (Vis e k).
   Proof. intros He. unfold bsafe. step. cbn. now apply EqCutL. Qed.
 
@@ -150,10 +146,6 @@ Section Safe.
     unfold hsafe. intros H1 H2. rewrite interp_mcfg_bind. eapply bsafe_bind; [apply H1 |].
     intros [s' a] Ha. now apply H2.
   Qed.
-
-  Lemma hsafe_mono {A} (P Q : FusedS * A -> Prop) X s :
-    (forall a, P a -> Q a) -> hsafe P X s -> hsafe Q X s.
-  Proof. apply bsafe_mono. Qed.
 
   Lemma hsafe_raise {A} (Q : FusedS * A -> Prop) msg s : hsafe Q (raise msg) s.
   Proof.

@@ -2,7 +2,7 @@
 
 From Stdlib Require Import List String Bool PArith ZArith.
 From Stdlib Require Import FSets.FMapPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc Machine.Parmove.
+From Vellvm.Codegen Require Import Lib.Res IR.MIR Target.Desc Machine.Parmove.
 Import ListNotations.
 
 Section CallConv.

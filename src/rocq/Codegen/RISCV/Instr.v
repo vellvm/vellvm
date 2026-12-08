@@ -115,19 +115,3 @@ Definition rv_print (target : string) (i : rv_instr) : string :=
   | JAL rd _ => "jal " ++ xreg rd ++ ", " ++ target
   | JALR rd rs1 off => "jalr " ++ xreg rd ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"
   end%string.
-
-(** Words produced by [riscv64-linux-gnu-as -march=rv64im] for the same instructions. *)
-Example enc_add  : rv_encode (RR FADD 10 11 12) = Some 0x00c58533. Proof. reflexivity. Qed.
-Example enc_sub  : rv_encode (RR FSUB 10 11 12) = Some 0x40c58533. Proof. reflexivity. Qed.
-Example enc_mul  : rv_encode (RR FMUL 8 8 9) = Some 0x02940433. Proof. reflexivity. Qed.
-Example enc_addi : rv_encode (RI FADDI 2 2 (-32)) = Some 0xfe010113. Proof. reflexivity. Qed.
-Example enc_srai : rv_encode (RI FSRAI 10 10 3) = Some 0x40355513. Proof. reflexivity. Qed.
-Example enc_ld   : rv_encode (LD 1 2 16) = Some 0x01013083. Proof. reflexivity. Qed.
-Example enc_sd   : rv_encode (SD 1 2 16) = Some 0x00113823. Proof. reflexivity. Qed.
-Example enc_sdn  : rv_encode (SD 5 2 (-24)) = Some 0xfe513423. Proof. reflexivity. Qed.
-Example enc_blt  : rv_encode (BR FBLT 18 8 (-8)) = Some 0xfe894ce3. Proof. reflexivity. Qed.
-Example enc_bgeu : rv_encode (BR FBGEU 5 6 4090) = Some 0x7e62fde3. Proof. reflexivity. Qed.
-Example enc_jal  : rv_encode (JAL 1 2048) = Some 0x001000ef. Proof. reflexivity. Qed.
-Example enc_jmax : rv_encode (JAL 0 1048574) = Some 0x7ffff06f. Proof. reflexivity. Qed.
-Example enc_jalr : rv_encode (JALR 0 1 0) = Some 0x00008067. Proof. reflexivity. Qed.
-Example enc_far  : rv_encode (BR FBEQ 1 2 4096) = None. Proof. reflexivity. Qed.

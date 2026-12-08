@@ -18,8 +18,8 @@ From Vellvm Require Import
   Semantics.IntrinsicsDefinitions Semantics.Libraries
   Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
-  Source.Supported Source.AdequacyDefs Source.AdequacyExp Source.AdequacyInit Source.AdequacyFun.
+From Vellvm.Codegen Require Import Lib.StateMrec Source.AdequacyLib Source.LMach Source.Supported
+  Source.AdequacyDefs Source.AdequacyInit Source.AdequacyFun.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 

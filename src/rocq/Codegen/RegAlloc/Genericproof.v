@@ -6,8 +6,8 @@ From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Word Sem.CMem.
 From Vellvm.Codegen Require Import Sem.Events Sem.FunSem Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts
-  IR.MIR Target.Desc Analysis.Dom Analysis.Live Analysis.SSA Analysis.Domproof
-  Analysis.Liveproof Analysis.SSAproof RegAlloc.Interface RegAlloc.Generic.
+  IR.MIR Target.Desc Analysis.Dom Analysis.Live Analysis.SSA Analysis.Domproof Analysis.Liveproof
+  Analysis.SSAproof RegAlloc.Interface RegAlloc.Generic.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Local Open Scope nat_scope.

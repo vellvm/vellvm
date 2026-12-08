@@ -4,7 +4,8 @@ From Stdlib Require Import ZArith NArith List String PArith Bool.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem RISCV.Target RISCV.Instr Emit.Image.
+From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem RISCV.Target RISCV.Instr
+  RISCV.Image.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

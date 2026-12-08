@@ -4,8 +4,8 @@ From Stdlib Require Import ZArith List String Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag IR.SDagSem
-  ISel.Rewrite ISel.Combine Target.Desc Target.Proofs ISel.Rewriteproof.
+From Vellvm.Codegen Require Import Sem.Word IR.SDag IR.SDagSem ISel.Rewrite ISel.Combine Target.Desc
+  Target.Proofs ISel.Rewriteproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

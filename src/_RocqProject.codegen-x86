@@ -5,3 +5,4 @@ rocq/Codegen/Sem/Events.v
 rocq/Codegen/Sail/Embed.v
 rocq/Codegen/Sail/Run.v
 rocq/Codegen/X86/SailInst.v
+rocq/Codegen/Examples/X64.v

@@ -5,7 +5,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem Sem.CMem IR.MIR IR.MAbi IR.Asm
-  Target.Desc Lib.Refine Lib.Res Lib.RuttcFacts Machine.Linearize ISel.LegalizeTypesproof.
+  Target.Desc Lib.Refine Lib.Res Lib.RuttcFacts Machine.Linearize.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Local Open Scope nat_scope.

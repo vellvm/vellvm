@@ -6,8 +6,7 @@
 
 From Stdlib Require Import List String Bool PArith NArith Arith.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc
-  Analysis.Dom Analysis.Live.
+From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc Analysis.Dom Analysis.Live.
 Import ListNotations.
 Open Scope bool_scope.
 

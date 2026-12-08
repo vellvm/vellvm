@@ -2,16 +2,9 @@
 
 From Stdlib Require Import List String Bool PArith Arith Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom Analysis.SSA Analysis.Domproof.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom Analysis.SSA
+  Analysis.Domproof.
 Import ListNotations.
-
-Lemma nodup_pos_NoDup l : nodup_pos l = true -> NoDup l.
-Proof.
-  induction l as [|x l IH]; simpl; intros H; constructor.
-  - apply andb_prop in H as [H _]. apply negb_true_iff in H.
-    intros Hx. apply existsb_eqb_In in Hx. congruence.
-  - apply andb_prop in H as [_ H]. auto.
-Qed.
 
 Section SSAProof.
   Context {opc : Type} (f : mfun opc vreg).

@@ -1,4 +1,4 @@
-(** * P2, continued: one function activation.
+(** * Correctness of [build]: one function activation.
 
     [lm_call] on a defined function against [sd_fun] on the function [build] made of it:
     VeLLVM's prologue ([MemPush], the empty varargs object) against [enter] and [bind_params],
@@ -17,10 +17,10 @@ From Vellvm Require Import
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
 From Vellvm Require Syntax.ScopeTheory.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
-  Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
-  ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3 ISel.Buildproof4 ISel.Buildproof5
-  ISel.Buildproof6 ISel.BuildSide.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word
+  Sem.CMem Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
+  ISel.BuildOperand ISel.BuildBlock ISel.BuildMem ISel.BuildLoadStore ISel.BuildFrame ISel.BuildCall
+  ISel.BuildSide.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

@@ -2,8 +2,7 @@
 
 From Stdlib Require Import ZArith NArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From Vellvm.Codegen Require Import Sem.Word Sem.FunSem IR.SDag IR.SDagSem ISel.Rewrite ISel.Combine
-  Target.Desc RISCV.Target.
+From Vellvm.Codegen Require Import Sem.Word IR.SDag ISel.Rewrite Target.Desc RISCV.Target.
 Import ListNotations.
 Open Scope bool_scope.
 Open Scope Z_scope.

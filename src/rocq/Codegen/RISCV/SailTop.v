@@ -1,5 +1,5 @@
-(** * P18, top: one RVM step is one Sail step ([step_ok]), the halting and out-of-memory
-    tests agree ([obs_ok]), hence [rvm_refines_sail] for
+(** * The RVM against Sail RV64, top: one RVM step is one Sail step ([step_ok]), the halting
+    and out-of-memory tests agree ([obs_ok]), hence [rvm_refines_sail] for
     [installed img args s := Rst img (rvm_init img args) s].
     [rv_init_installed]: the booted Sail state is installed for every image that satisfies
     [img_ok] ([boot_post_ok]: the boot, run on symbolic words and memory).
@@ -14,9 +14,9 @@ Require SailStdpp.Base.
 Require Riscv.rv64d_types Riscv.rv64d.
 From ITree Require Import ITree.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Refine Sem.Events Sem.Word Sem.CMem RISCV.Instr RISCV.Machine
-  Emit.Image Sail.Embed Sail.Run RISCV.SailInst RISCV.SailBridge RISCV.SailExec RISCV.SailRegs
-  RISCV.SailExecOk RISCV.SailDecode RISCV.SailFetch RISCV.SailMem RISCV.SailCorrect.
+From Vellvm.Codegen Require Import Lib.Refine Sem.Word Sem.CMem RISCV.Instr RISCV.Machine
+  RISCV.Image RISCV.SailInst RISCV.SailBridge RISCV.SailExec RISCV.SailRegs RISCV.SailExecOk
+  RISCV.SailDecode RISCV.SailFetch RISCV.SailMem RISCV.SailCorrect.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -480,7 +480,7 @@ Section Step.
       eapply sequiv_trans; [apply sequiv_wx, sequiv_set, Hov|]. apply sequiv_mkS. now rewrite mem_wx.
   Qed.
 
-  (** [Correctness.v], [P18_sail]. *)
+  (** The last link of [RISCV/Correct.v]. *)
   Theorem rvm_refines_sail : forall img args s, installed img args s ->
     ruttc cut_src (sum_pred1 FF1 cut_oom) FF4 FF6 (fun v w => to_bv v = w)
       (rvm img args) (RV.sail_machine rv_step (halt_of img) (oom_of img) s).

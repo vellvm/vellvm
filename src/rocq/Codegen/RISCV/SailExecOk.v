@@ -1,5 +1,5 @@
-(** * P18, execution: one Sail step around an abstract instruction ([step_frame]), and the
-    effect of [execute] for every instruction class of [rv_instr].
+(** * The RVM against Sail RV64, execution: one Sail step around an abstract instruction
+    ([step_frame]), and the effect of [execute] for every instruction class of [rv_instr].
 
     The step is run symbolically on [ovl s mv] (control registers concrete). [update_mip],
     which reads only control registers and [mip], is evaluated once on a concrete reference
@@ -11,8 +11,8 @@ From stdpp Require bitvector.definitions.
 Require SailStdpp.Base.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sem.CMem RISCV.Target RISCV.Instr RISCV.Machine Emit.Image
-  Sail.Run RISCV.SailInst RISCV.SailBridge RISCV.SailExec RISCV.SailRegs.
+From Vellvm.Codegen Require Import Sem.Word RISCV.Target RISCV.Instr RISCV.Machine RISCV.SailInst
+  RISCV.SailBridge RISCV.SailExec RISCV.SailRegs.
 Import ListNotations.
 Open Scope Z_scope.
 

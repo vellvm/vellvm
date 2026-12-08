@@ -10,7 +10,7 @@ From Ltac2 Require Ltac2.
 From stdpp Require bitvector.definitions.
 Require SailStdpp.ConcurrencyInterfaceV2 SailStdpp.ConcurrencyInterfaceBuiltinsV2.
 Require Riscv.rv64d_types Riscv.rv64d.
-From Vellvm.Codegen Require Import Sail.Run RISCV.SailInst.
+From Vellvm.Codegen Require Import RISCV.SailInst.
 
 Module T := Riscv.rv64d_types.
 Module I := Riscv.rv64d_types.Interface.

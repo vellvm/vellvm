@@ -14,8 +14,8 @@ From Vellvm Require Import Utils Syntax Params EOU Semantics.LLVMEvents Semantic
   Semantics.Attributes Semantics.Denotation Semantics.InterpretationStack
   Semantics.IntrinsicsDefinitions Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement Theory.I2F.I2F_denotation Syntax.ScopeTheory.
-From Vellvm.Codegen Require Import Sem.Events Lib.Lists Lib.StateMrec Source.AdequacyLib Source.LMach
-  Source.AdequacyDefs Source.AdequacyExp Source.AdequacyInstr Source.Supported.
+From Vellvm.Codegen Require Import Sem.Events Lib.Lists Source.LMach Source.AdequacyDefs
+  Source.AdequacyExp Source.AdequacyInstr Source.Supported.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -46,15 +46,6 @@ Section Nexc.
 
   Lemma nexc_ret {A} (a : A) : nexc (Ret a).
   Proof. unfold nexc, ITree.map. now rewrite run_exc_ret, Eqit.bind_ret_l. Qed.
-
-  Lemma nexc_bindP {A B} (P : A -> Prop) (X : CFGtop A) (k : A -> CFGtop B) :
-    nexc X -> eutt (fun a b => a = b /\ P a) X X -> (forall a, P a -> nexc (k a)) -> nexc (X >>= k).
-  Proof.
-    unfold nexc, ITree.map. intros H1 HP H2.
-    rewrite run_exc_bind. rewrite H1, !Eqit.bind_bind.
-    eapply eutt_bind_eutt; [exact HP |]. intros a ? [<- Ha].
-    rewrite Eqit.bind_ret_l. cbn. apply H2, Ha.
-  Qed.
 
   Lemma nexc_bind {A B} (X : CFGtop A) (k : A -> CFGtop B) :
     nexc X -> (forall a, nexc (k a)) -> nexc (X >>= k).
@@ -126,12 +117,6 @@ Section BSim.
     unfold bsim. intros H1 H2. rewrite run_exc_bind.
     eapply fsim_bind; [exact H1 |]. intros s' [x | a] b H; cbn in H; [contradiction |].
     now apply H2.
-  Qed.
-
-  Lemma bsim_mono {A B} (RR RR' : FusedS * A -> B -> Prop) X s t :
-    (forall x y, RR x y -> RR' x y) -> bs RR X s t -> bs RR' X s t.
-  Proof.
-    unfold bsim. intros H. apply fsim_mono. intros [s' [x | a]] b; cbn; auto.
   Qed.
 End BSim.
 

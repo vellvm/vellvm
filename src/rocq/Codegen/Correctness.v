@@ -2,7 +2,7 @@
     entry call of the assembly [compile_asm] returns.
 
     The chain, each link a [ruttc] composed by [ruttc_trans]:
-    VeLLVM ≲ LMach ([Adequacy.lmach_adequate]) ≲ SDag entry call ([Buildproof8.build_correct])
+    VeLLVM ≲ LMach ([Adequacy.lmach_adequate]) ≲ SDag entry call ([Buildproof.build_correct])
     ≲ assembly entry call ([Middle.middle_entry]). Cuts: the first link cuts VeLLVM's aborts
     on the left and nothing on the right; the second cuts every LMach event on the left and
     target OOM on the right; the third cuts SDag failures on the left and target OOM on the
@@ -15,20 +15,14 @@ From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm Require Import Syntax Semantics.LLVMEvents Semantics.DynamicValues Semantics.TopLevel
   Semantics.InterpretationStack Interfaces.Memory Implementations.Memory Theory.I2F.Refinement.
 From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
-  Sem.FunSem Target.Desc Target.Proofs IR.SDagSem IR.MAbi IR.Asm ISel.Build Compiler
-  Correctness.TopDefs Correctness.Glue.
-From Vellvm.Codegen Require Source.AdequacyDefs Source.Adequacy ISel.Buildproof4 ISel.Buildproof8
+  Sem.FunSem Target.Desc Target.Proofs IR.MAbi IR.Asm ISel.Build Compiler Correctness.TopDefs
+  Correctness.Glue.
+From Vellvm.Codegen Require Source.AdequacyDefs Source.Adequacy ISel.BuildLoadStore ISel.Buildproof
   Correctness.Middle.
 Import ListNotations.
 
 Section Top.
   Existing Instance MemoryModelPrimitivesV.
-
-  Local Ltac ff := match goal with
-    | H : FF1 _ _ |- _ => destruct H
-    | H : FF4 _ _ _ _ |- _ => destruct H
-    | H : comp_prerel _ _ _ _ _ _ |- _ => destruct H as (? & ? & [] & _)
-    end.
 
   (** [rs] holds the arguments in the argument registers and the stack top in [sp]; [e] gives
       each function the frame [compile_asm] chose for it. *)
@@ -45,9 +39,9 @@ Section Top.
   Proof.
     intros Hp Hc Hm He Hfsz (Hargs & Har & Hty) Hlen Hregs Hsp.
     destruct (build_of_asm _ _ _ _ Hc) as (sdp & nm & Hb).
-    destruct Buildproof4.PFin_sizes as (Hb8 & Hi64 & Hptr & He0).
+    destruct BuildLoadStore.PFin_sizes as (Hb8 & Hi64 & Hptr & He0).
     pose proof (Adequacy.lmach_adequate (Pa := PFin) prog entry args (p := p) Hp (supported_of_build _ _ Hb)) as H1.
-    assert (H2 := Buildproof8.build_correct (Pa := PFin) Hb8 Hi64 Hptr He0 T e p entry
+    assert (H2 := Buildproof.build_correct (Pa := PFin) Hb8 Hi64 Hptr He0 T e p entry
       Hb Hm Hargs Har Hty ltac:(pose proof (eo_lo e He); pose proof (eo_le e He); lia) (eo_hi e He)
       (fun fn f Hf => asm_objs _ _ _ _ _ _ _ _ _ Hc Hb Hfsz Hf)).
     assert (H3 := Middle.middle_entry T TP e He p ap sdp nm main (map arg_word args) rs Hc Hb Hfsz

@@ -1,12 +1,12 @@
-(** * P2 side conditions: what [supported p = true] and [build] give the simulation
-    ([ISel/Buildproof5.v] assumes these as hypotheses). *)
+(** * Side conditions of the [build] simulation: what [supported p = true] and [build] give
+    the lemmas of [ISel/Build*.v]. *)
 
 From Stdlib Require Import ZArith List String Bool PArith Lia Permutation.
 From Stdlib Require Import FSets.FMapPositive.
 From Vellvm Require Import Syntax.LLVMAst Syntax.AstLib Syntax.CFG Syntax.DynamicTypes
   Syntax.RawIdMaps Syntax.ScopeTheory.
 From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.SDag Source.Supported ISel.Build
-  ISel.Buildproof ISel.Buildproof2.
+  ISel.BuildOperand ISel.BuildBlock.
 Import ListNotations.
 
 (** ** Generic facts *)
@@ -494,17 +494,14 @@ Ltac bf H :=
 Section Fun.
   Context {opc : Type}.
 
-  (** (E3) *)
   Lemma build_entry p df (sf : sfun opc) nms : build_fun (funs_of p) df = OK (sf, nms) ->
     bid_of (blks_of df) (init (df_instrs df)) = OK (sf_entry sf).
   Proof. intros H. bf H. exact Hent. Qed.
 
-  (** (E4) *)
   Lemma build_objs p df (sf : sfun opc) nms : build_fun (funs_of p) df = OK (sf, nms) ->
     sf_objs sf = repeat {| fo_size := 8; fo_align := 8 |} (count_allocas (df_instrs df)).
   Proof. intros H. bf H. reflexivity. Qed.
 
-  (** (E5) *)
   Lemma build_params p df (sf : sfun opc) nms :
     supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
     NoDup (df_args df) /\ List.length (sf_params sf) = List.length (df_args df) /\
@@ -519,7 +516,6 @@ Section Fun.
       exists r. split; [exact Hr|]. now apply vreg_of_lookup.
   Qed.
 
-  (** (E6) *)
   Lemma build_param_tys p df : supported p = true -> In df (m_definitions p) ->
     forall k x t, nth_error (df_args df) k = Some x -> find_ty (lty_of p df) x = Some t ->
       nth_error (param_tys (call_sites p) (dc_name (df_prototype df))) k = Some t.
@@ -528,7 +524,6 @@ Section Fun.
     intros k x t. now apply (param_ty _ _ _ _ Hsup).
   Qed.
 
-  (** (E7) *)
   Lemma build_blocks p df (sf : sfun opc) nms :
     supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
     exists consts, NoDup (map cvr consts) /\

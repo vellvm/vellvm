@@ -5,12 +5,12 @@
 
 From Stdlib Require Import ZArith List String Bool PArith Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs
-  Analysis.Dom Analysis.Domproof Analysis.Live Analysis.SSA Analysis.SSAproof
-  RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos RegAlloc.Spill Machine.Parmove Machine.Parmoveproof
-  Machine.PhiElim Machine.PhiElimproof Machine.CallConv Machine.CallConvproof Machine.Frame
-  Machine.Expand Machine.Linearize Machine.DCE Sem.Word Sem.CMem IR.SDag IR.SDagSem IR.Asm
-  ISel.Selection ISel.Schedule ISel.Build Compiler Correctness.Lift.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR IR.MAbi Target.Desc
+  Target.Proofs Analysis.Dom Analysis.Domproof Analysis.Live Analysis.SSA Analysis.SSAproof
+  RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos RegAlloc.Spill Machine.Parmove
+  Machine.Parmoveproof Machine.PhiElim Machine.PhiElimproof Machine.CallConv Machine.CallConvproof
+  Machine.Frame Machine.Expand Machine.Linearize Machine.DCE IR.SDag IR.Asm ISel.Selection
+  ISel.Schedule ISel.Build Compiler Correctness.Lift.
 From Vellvm.Codegen Require RegAlloc.HackGoosproof RegAlloc.SpillWF Machine.DCEproof Machine.Frameproof
   ISel.Scheduleproof.
 Import ListNotations.

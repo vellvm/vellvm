@@ -3,7 +3,7 @@
 
 From Stdlib Require Import ZArith List String Ascii PArith.
 From Vellvm Require Import Utils.StringUtil Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sem.FunSem RISCV.Instr Emit.Image Emit.Layout.
+From Vellvm.Codegen Require Import Sem.Word Sem.FunSem RISCV.Instr RISCV.Image.
 Import ListNotations.
 Open Scope string_scope.
 

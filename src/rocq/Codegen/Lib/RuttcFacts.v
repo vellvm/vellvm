@@ -391,3 +391,11 @@ Proof.
   intros H E. apply ruttc_ret_l with (cl := cl) (RE := RE) (RA := RA).
   eapply ruttc_eutt_l; [symmetry; exact E | exact H].
 Qed.
+
+(** Closes a goal with a hypothesis relating events by [FF1] or [FF4], possibly composed by
+    [comp_prerel]: such events do not exist. *)
+Ltac ff := match goal with
+  | H : FF1 _ _ |- _ => destruct H
+  | H : FF4 _ _ _ _ |- _ => destruct H
+  | H : comp_prerel _ _ _ _ _ _ |- _ => destruct H as (? & ? & ? & _); ff
+  end.

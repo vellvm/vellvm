@@ -3,9 +3,8 @@
 
 From Stdlib Require Import List PArith Arith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc
-  Analysis.Dom Analysis.Live Analysis.SSA Analysis.Domproof Analysis.Liveproof Analysis.SSAproof
-  RegAlloc.Interface RegAlloc.HackGoos RegAlloc.HackGoosproof.
+From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc Analysis.Dom Analysis.Live
+  Analysis.SSA Analysis.Liveproof Analysis.SSAproof RegAlloc.Interface RegAlloc.HackGoosproof.
 Import ListNotations.
 
 (** ** Graphs on vregs (Definitions 9–10). *)

@@ -14,12 +14,13 @@ From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm Require Import Syntax Semantics.LLVMEvents Semantics.DynamicValues Semantics.TopLevel
   Semantics.InterpretationStack Interfaces.Memory Implementations.Memory Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
-  Sem.FunSem Target.Desc IR.MIR IR.Asm ISel.Build RISCV.Target RISCV.Lowering RISCV.Targetproof
-  Emit.Image Emit.Layout Compiler Correctness.TopDefs Correctness.Glue.
-From Vellvm.Codegen Require Source.AdequacyDefs ISel.Buildproof8 Machine.Expandproof Machine.Linearizeproof
-  Emit.Flatten Correctness.
-From Vellvm.Codegen Require Import RISCV.Machine RISCV.SailBridge RISCV.SailInst RISCV.SailRegs RISCV.SailTop.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word
+  Sem.FunSem Target.Desc IR.Asm RISCV.Target RISCV.Lowering RISCV.Targetproof RISCV.Image
+  RISCV.Layout Compiler RISCV.Compile Correctness.TopDefs Correctness.Glue.
+From Vellvm.Codegen Require Source.AdequacyDefs ISel.Buildproof Machine.Expandproof Machine.Linearizeproof
+  RISCV.Flatten Correctness.
+From Vellvm.Codegen Require Import RISCV.Machine RISCV.SailBridge RISCV.SailInst RISCV.SailRegs
+  RISCV.SailTop.
 Import ListNotations.
 
 (** ** The laid-out image *)
@@ -121,12 +122,6 @@ Qed.
 Section Top.
   Existing Instance MemoryModelPrimitivesV.
 
-  Local Ltac ff := match goal with
-    | H : FF1 _ _ |- _ => destruct H
-    | H : FF4 _ _ _ _ |- _ => destruct H
-    | H : comp_prerel _ _ _ _ _ _ |- _ => destruct H as (? & ? & ? & _); ff
-    end.
-
   Theorem codegen_correct_riscv prog p entry args img s :
     p = convert_types (mcfg_of_tle (TopLevel.link PREDEFINED_FUNCTIONS prog)) ->
     compile p entry = OK img -> entry_ok p entry args -> installed img (map arg_word args) s ->
@@ -140,7 +135,7 @@ Section Top.
     destruct (layout_env _ _ _ _ _ _ L) as (_ & Htop & Hlim).
     destruct (build_of_asm _ _ _ _ Ha) as (sdp & nm & Hb).
     assert (Hlen : (List.length args <= 8)%nat).
-    { eapply Buildproof8.entry_len8; [exact (supported_of_build _ _ Hb)|exact Hm|exact (proj1 (proj2 Hok))]. }
+    { eapply Buildproof.entry_len8; [exact (supported_of_build _ _ Hb)|exact Hm|exact (proj1 (proj2 Hok))]. }
     set (e := Flatten.env_of img).
     set (argsw := map arg_word args).
     set (rs := Flatten.asm_regs0 img argsw).

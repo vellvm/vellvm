@@ -6,10 +6,10 @@ From Stdlib Require Import FSets.FMapPositive.
 From Coinduction Require Import all.
 From ITree Require Import ITree Eq HeterogeneousRelations Interp.RecursionFacts.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR IR.MAbi IR.Asm Target.Desc IR.SDag RISCV.Target RISCV.Lowering RISCV.Instr
-  RISCV.Machine Emit.Image Emit.Layout.
-From Vellvm.Codegen Require Compiler ISel.Build.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Sem.Events Sem.Word Sem.CMem
+  Sem.FunSem IR.MAbi IR.Asm Target.Desc RISCV.Target RISCV.Lowering RISCV.Instr RISCV.Machine
+  RISCV.Image RISCV.Layout.
+From Vellvm.Codegen Require Compiler RISCV.Compile ISel.Build.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -980,14 +980,6 @@ Qed.
 
 (** ** Discharging the hypotheses inside [compile] *)
 
-Lemma nodup_pos_sound l : nodup_pos l = true -> NoDup l.
-Proof.
-  induction l as [|x l IH]; cbn; intros H; [constructor|].
-  apply andb_prop in H as [H1 H2]. constructor; auto.
-  intros Hin. apply negb_true_iff in H1. rewrite <- not_true_iff_false in H1. apply H1.
-  apply existsb_exists. exists x; split; auto. apply Pos.eqb_refl.
-Qed.
-
 Lemma nodup_app_disj {A} (l l' : list A) x : NoDup (l ++ l') -> In x l -> In x l' -> False.
 Proof.
   induction l as [|a l IH]; cbn; intros N H1 H2; [easy|].
@@ -1011,10 +1003,10 @@ Qed.
 
 Lemma wf_aprog_b_sound (ap : aprog ropc rreg) : wf_aprog_b ap = true -> wf_aprog ap.
 Proof.
-  unfold wf_aprog_b. intros H. apply andb_prop in H as [H1 H2]. split; [now apply nodup_pos_sound|].
+  unfold wf_aprog_b. intros H. apply andb_prop in H as [H1 H2]. split; [now apply nodup_pos_NoDup|].
   intros f a Hin. rewrite forallb_forall in H2. specialize (H2 _ Hin). cbn in H2.
   apply andb_prop in H2 as [HL HS].
-  apply nodup_pos_sound in HL, HS. split.
+  apply nodup_pos_NoDup in HL, HS. split.
   - intros k k' l Hk Hk'. eapply (nodup_flat _ _ HL k k' _ _ l Hk Hk'); cbn; auto.
   - intros k k' g g' site Hk Hk'. eapply (nodup_flat _ _ HS k k' _ _ site Hk Hk'); cbn; auto.
 Qed.
@@ -1104,20 +1096,20 @@ Proof.
   repeat constructor; assumption.
 Qed.
 
-Lemma compile_inv p entry img : Compiler.compile p entry = OK img ->
+Lemma compile_inv p entry img : Compile.compile p entry = OK img ->
   exists main ap, Build.fname_of p entry = Some main /\
-    Compiler.compile_asm T_rv Compiler.rv_stk_limit p = OK ap /\ wf_aprog_b ap = true /\
-    layout ap main Compiler.rv_base Compiler.rv_stk_limit Compiler.rv_stk_top = OK img /\
-    Compiler.rv_base + 4 * Z.of_nat (List.length (img_code img)) <= Compiler.rv_stk_limit.
+    Compiler.compile_asm T_rv Compile.rv_stk_limit p = OK ap /\ wf_aprog_b ap = true /\
+    layout ap main Compile.rv_base Compile.rv_stk_limit Compile.rv_stk_top = OK img /\
+    Compile.rv_base + 4 * Z.of_nat (List.length (img_code img)) <= Compile.rv_stk_limit.
 Proof.
-  unfold Compiler.compile. intros H.
+  unfold Compile.compile. intros H.
   apply res_bind_ok in H as (main & Hm & H).
   destruct (Build.fname_of p entry) eqn:Fm; [|discriminate]. inversion Hm; subst.
   apply res_bind_ok in H as (ap & Ha & H).
   apply res_bind_ok in H as (u & Hw & H).
   destruct (wf_aprog_b ap) eqn:W; [|discriminate].
   apply res_bind_ok in H as (img' & Hl & H).
-  destruct (Z.leb_spec (Compiler.rv_base + 4 * Z.of_nat (List.length (img_code img'))) Compiler.rv_stk_limit)
+  destruct (Z.leb_spec (Compile.rv_base + 4 * Z.of_nat (List.length (img_code img'))) Compile.rv_stk_limit)
     as [Hs|]; [|discriminate].
   inversion H; subst. exists main, ap. repeat split; auto.
 Qed.

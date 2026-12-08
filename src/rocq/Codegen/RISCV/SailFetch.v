@@ -1,4 +1,4 @@
-(** * P18, instruction fetch.
+(** * The RVM against Sail RV64, instruction fetch.
     - Byte round trip: Sail's [from_bytes_le n (bytes_of_bv (Z_to_bv (8n) x))] is
       [Z_to_bv (8n) x] ([from_bytes_le_1/2/4/8]); built from [upd_byte] (one byte-slice update
       of a prefix) and [upd_full] (a whole-width update).
@@ -11,8 +11,8 @@ From Ltac2 Require Ltac2.
 From stdpp Require bitvector.definitions.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word RISCV.Instr RISCV.Machine Emit.Image
-  Sail.Run RISCV.SailInst RISCV.SailExec RISCV.SailRegs RISCV.SailDecide RISCV.SailDecode RISCV.SailExecOk.
+From Vellvm.Codegen Require Import RISCV.Instr RISCV.Machine RISCV.SailInst RISCV.SailExec
+  RISCV.SailRegs RISCV.SailDecide RISCV.SailDecode RISCV.SailExecOk.
 Module MW := SailStdpp.MachineWord.MachineWord.
 Import stdpp.bitvector.definitions.
 Open Scope Z_scope.

@@ -19,7 +19,7 @@ From Vellvm Require Import
   Semantics.IntrinsicsDefinitions Semantics.Libraries
   Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement Theory.I2F.I2F_denotation.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach.
+From Vellvm.Codegen Require Import Sem.Events Source.AdequacyLib Source.LMach.
 Import ListNotations ITreeNotations.
 Import ITree.Basics.Basics.Monads.
 Local Open Scope itree_scope.
@@ -180,9 +180,6 @@ Section LBT.
   Lemma LBT_ret {A} (a : A) s : LBT (Ret a) s ≅ Ret (s, a).
   Proof. unfold LBT. rewrite interp_ret, interp_state_ret. reflexivity. Qed.
 
-  Lemma LBT_tau {A} (X : CFGtop A) s : LBT (Tau X) s ≅ Tau (LBT X s).
-  Proof. unfold LBT. rewrite interp_tau, interp_state_tau. reflexivity. Qed.
-
   Lemma LBT_bind {A B} (X : CFGtop A) (k : A -> CFGtop B) s :
     LBT (X >>= k) s ≅ LBT X s >>= fun sa => LBT (k (snd sa)) (fst sa).
   Proof. unfold LBT. rewrite interp_bind, interp_state_bind. reflexivity. Qed.
@@ -274,9 +271,6 @@ Section Sim.
   Proof. unfold raiseUB. cut_tac CutVUB. Qed.
   Lemma fsim_raiseOOM {A B} (RR : FusedS * A -> B -> Prop) msg s t : fs RR (raiseOOM msg) s t.
   Proof. unfold raiseOOM. cut_tac CutVOOM. Qed.
-
-  Lemma fsim_raiseLLVM {A B} (RR : FusedS * A -> B -> Prop) x s t : fs RR (raiseLLVM x) s t.
-  Proof. unfold raiseLLVM. cut_tac CutVExc. Qed.
 
   Lemma cast_bind {E : Type -> Type} {A B} (e : E void) (k : A -> itree E B) : ITree.bind (trigger_cast' e) k ≈ trigger_cast' e.
   Proof.

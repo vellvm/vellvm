@@ -2,7 +2,7 @@
 
 From Stdlib Require Import ZArith List String Bool.
 From Stdlib Require Import FSets.FMapPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Target.Desc.
+From Vellvm.Codegen Require Import Lib.Res IR.MIR Target.Desc.
 Import ListNotations.
 Open Scope Z_scope.
 

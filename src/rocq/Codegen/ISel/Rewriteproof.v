@@ -1,4 +1,4 @@
-(** * Correctness of the DAG rewriting engine (P3). *)
+(** * Correctness of the DAG rewriting engine. *)
 
 From Stdlib Require Import ZArith List String Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
@@ -1236,7 +1236,7 @@ Section Proof.
     - apply node_ty_eq. cbn. apply Hfk, Htk, Ha.
   Qed.
 
-  (** ** Main theorem (P3) *)
+  (** ** Main theorem *)
 
   Theorem rewrite_correct P PT fuel rs tr (d : dag) :
     Forall (rule_sound T P) rs -> trule_sound T P PT tr -> dag_wf T P PT d ->

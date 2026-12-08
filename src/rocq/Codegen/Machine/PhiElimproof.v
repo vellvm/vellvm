@@ -6,7 +6,7 @@ From ITree Require Import ITree Eq HeterogeneousRelations.
 From ITree Require Basics.CategoryTheory Basics.CategoryOps Basics.CategoryKleisli Basics.CategoryKleisliFacts KTreeFacts.
 From Vellvm Require Import Utils.rutt_cutoff.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.MIR Target.Desc
-  Lib.Refine Lib.Res Lib.Lists Lib.RuttcFacts Machine.Parmove Machine.Parmoveproof Machine.PhiElim ISel.LegalizeTypesproof.
+  Lib.Refine Lib.Res Lib.Lists Lib.RuttcFacts Machine.Parmove Machine.Parmoveproof Machine.PhiElim.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 

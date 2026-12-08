@@ -5,8 +5,8 @@ From Stdlib Require Import ZArith List String PArith Program.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem Target.Desc
-  IR.SDag IR.SDagSem IR.MIR IR.MAbi IR.Asm.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+  Target.Desc IR.MIR IR.MAbi IR.Asm.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 

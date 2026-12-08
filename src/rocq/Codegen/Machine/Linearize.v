@@ -2,7 +2,7 @@
 
 From Stdlib Require Import ZArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR IR.Asm Target.Desc.
+From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR IR.Asm.
 Import ListNotations.
 
 Section Linearize.

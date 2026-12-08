@@ -2,9 +2,10 @@
 # For each .ll given (default: the programs listed in tests/codegen/corpus.txt and every tests/codegen/*.ll), compile with the verified code generator and
 #  (a) run the printed assembly under qemu-riscv64: the exit status must equal VeLLVM's result mod 256;
 #  (b) assemble it behind stub_image.S: the .text bytes must equal the compiler's img_bytes.
-# Run from anywhere after `make -C src rocq vellvm` and `make -C src -f Makefile.codegen`.
-cd "$(dirname "$0")/../.." || exit 2
-eval "$(opam env --switch=vellvm-codegen)"
+# Run from anywhere after `make -C src` and `make -C src -f Makefile.codegen BACKEND=risc-v`, or from
+# the copy that `opam install` puts under share/rocq-vellvm/codegen.
+. "$(dirname "$0")/env.sh"; cd "$root" || exit 2
+need rocq perl bc riscv64-linux-gnu-gcc riscv64-linux-gnu-objcopy qemu-riscv64
 here=tests/codegen
 [ $# -gt 0 ] || set -- $(sed -e '/^#/d' -e 's/ .*//' $here/corpus.txt) $here/*.ll
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -18,11 +19,11 @@ for f in "$@"; do
   b=$(basename "$f" .ll)
   n=$(echo "${f%.ll}" | sed 's#^tests/##' | tr -c 'A-Za-z0-9_\n' '_')
   rm -f "$tmp/$b.v.ast"
-  (cd src && ./vellvm -op "$tmp" -print-ast "../$f" > /dev/null) || { fail parse; continue; }
+  "$VELLVM" -op "$tmp" -print-ast "$f" > /dev/null || { fail parse; continue; }
   v="$tmp/T_$n.v"
   {
     echo "From Vellvm Require Import Syntax.LLVMAst Syntax.CFG."
-    echo "From Vellvm.Codegen Require Import Lib.Res Source.Conv Compiler Emit.PrintAsm."
+    echo "From Vellvm.Codegen Require Import Lib.Res Source.Conv Compiler RISCV.Compile RISCV.PrintAsm."
     echo "From Stdlib Require Import List String ZArith. Import ListNotations. Open Scope string_scope."
     echo "Definition ast : toplevel_entities typ (block typ * list (block typ)) :="
     cat "$tmp/$b.v.ast"; echo "."
@@ -32,7 +33,7 @@ for f in "$@"; do
     echo "Redirect \"$tmp/$n.hex\" Eval vm_compute in"
     echo "  match compile p (Name \"main\") with inr i => img_hex i | inl e => \"ERROR \" ++ e end."
   } > "$v"
-  (cd src && rocq compile -R rocq Vellvm "$v") > "$tmp/$n.log" 2>&1 || { fail rocq; cat "$tmp/$n.log"; continue; }
+  (cd "$tmp" && rocq compile $(rocqflags) "$v") > "$tmp/$n.log" 2>&1 || { fail rocq; cat "$tmp/$n.log"; continue; }
   unquote "$tmp/$n.s.out" > "$tmp/$n.s"; unquote "$tmp/$n.hex.out" > "$tmp/$n.hex"
   if grep -q '^ERROR' "$tmp/$n.s"; then fail "$(cat "$tmp/$n.s")"; continue; fi
   [ -n "$KEEP" ] && cp "$tmp/$n.s" "$KEEP/"
@@ -44,7 +45,7 @@ for f in "$@"; do
   # (which passes main an i32 argc, outside the subset).
   ref=$(sed -n 's/^; EXIT: //p' "$f")
   [ -n "$ref" ] || ref=$(awk -v f="$f" '$1 == f { print $2 }' $here/corpus.txt)
-  [ -n "$ref" ] || ref=$(cd src && ./vellvm -interpret "../$f" | sed -n 's/^Program terminated with: \(i[0-9]* \)\{0,1\}//p')
+  [ -n "$ref" ] || ref=$("$VELLVM" -interpret "$f" | sed -n 's/^Program terminated with: \(i[0-9]* \)\{0,1\}//p')
   case "$ref" in
     "") fail "no reference result"; continue ;;
     poison) exp=poison ;;

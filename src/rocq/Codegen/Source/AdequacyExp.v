@@ -9,8 +9,7 @@ From Vellvm Require Import Utils Syntax Params EOU Semantics.LLVMEvents Semantic
   Semantics.Attributes Semantics.Denotation Semantics.InterpretationStack
   Semantics.IntrinsicsDefinitions Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
-  Source.AdequacyDefs.
+From Vellvm.Codegen Require Import Sem.Events Source.LMach Source.AdequacyDefs.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 

@@ -1,4 +1,4 @@
-(** * P2, continued: the pieces of a function activation outside its blocks.
+(** * Correctness of [build]: the pieces of a function activation outside its blocks.
 
     VeLLVM's prologue and epilogue ([MemPush], the empty varargs object, [MemPop]) and the
     attribute checks of the subset, executed; the target's [mark_objs]/[unmark_objs] on the
@@ -14,9 +14,8 @@ From Vellvm Require Import
   Semantics.Denotation Semantics.InterpretationStack
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem
-  Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
-  ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3.
+From Vellvm.Codegen Require Import Sem.Events Sem.CMem Sem.FunSem Source.Supported Source.LMach
+  ISel.BuildOperand ISel.BuildBlock ISel.BuildMem.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

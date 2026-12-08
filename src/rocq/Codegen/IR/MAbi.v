@@ -1,5 +1,5 @@
-(** * Semantics after the calling convention ([MAbi], pass 15) and after frame lowering
-    ([MFrame], passes 16-17): a total register file is passed across calls. *)
+(** * Semantics after the calling convention ([MAbi]) and after frame lowering ([MFrame]):
+    a total register file is passed across calls. *)
 
 From Stdlib Require Import ZArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.

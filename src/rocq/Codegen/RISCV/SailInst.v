@@ -5,7 +5,7 @@ From stdpp Require bitvector.definitions.
 Require SailStdpp.Base SailStdpp.Values.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sail.Run RISCV.Instr Emit.Image.
+From Vellvm.Codegen Require Import Sem.Word Sail.Run RISCV.Instr RISCV.Image.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -113,6 +113,3 @@ Definition smoke_img : image := {|
   img_halt := 0x80000004; img_oom := 0x80000008;
   img_stk_top := 0x81000000; img_stk_limit := 0x80F00000;
   img_fsz_l := []; img_ra_l := []; img_labels := [] |}.
-
-Example rv_smoke : rv_run 2 smoke_img [] = Some 5.
-Proof. vm_compute. reflexivity. Qed.

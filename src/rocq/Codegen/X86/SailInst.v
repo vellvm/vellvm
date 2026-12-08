@@ -92,21 +92,9 @@ Definition mem_of (base : Z) (bs : list Z) : Z -> bv 8 :=
 Definition x86_init (pc sp : Z) (bs : list Z) : X86.sres unit :=
   X86.sail_exec (Boot.boot pc sp) (X86.mkS Boot.regs0 (mem_of pc bs)).
 
-Fixpoint x86_steps (n : nat) (r : X86.sres unit) : X86.sres unit :=
-  match n, r with
-  | S n, X86.SDone _ s => x86_steps n (X86.sail_exec x86_step s)
-  | _, r => r
-  end.
-
 (** [rax] and [rip], or the error. *)
 Definition rax_rip (r : X86.sres unit) : (Z * Z) + string :=
   match r with
   | X86.SDone _ s => inl (bv_unsigned (Boot.rax (X86.s_regs s)), bv_unsigned (Boot.rip (X86.s_regs s)))
   | X86.SErr m => inr m
   end.
-
-(** [mov rax, 5; add rax, 3] *)
-Example x86_smoke :
-  rax_rip (x86_steps 2 (x86_init 0x400000 0x800000
-    [0x48; 0xC7; 0xC0; 5; 0; 0; 0; 0x48; 0x83; 0xC0; 3])) = inl (8, 0x40000B).
-Proof. vm_compute. reflexivity. Qed.

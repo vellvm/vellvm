@@ -1,11 +1,11 @@
-(** * Correctness of the calling convention (pass 15, plan P13). *)
+(** * Correctness of the calling convention. *)
 
 From Stdlib Require Import ZArith String List Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Parmove Machine.CallConv.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem
+  Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Parmove Machine.CallConv.
 From Vellvm.Codegen Require Machine.Parmoveproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
@@ -127,18 +127,9 @@ Section CC.
   Lemma rupd_neq (rs : RF) r v x : x <> r -> rupd T rs r v x = rs x.
   Proof. intros H; unfold rupd; rewrite peqb_false; auto. Qed.
 
-  (** Sequential and parallel move semantics; identical to those of [Machine/Parmoveproof.v]. *)
-  Fixpoint seq_exec (l : list (preg T * preg T)) (rs : RF) : RF :=
-    match l with [] => rs | (d, s) :: l => seq_exec l (rupd T rs d (rs s)) end.
-
-  Fixpoint par (ms : list (preg T * preg T)) (rs : RF) (r : preg T) : i64 :=
-    match ms with [] => rs r | (d, s) :: ms => if preg_eqb T r d then rs s else par ms rs r end.
-
-  Lemma par_notin ms rs r : ~ In r (map fst ms) -> par ms rs r = rs r.
-  Proof.
-    induction ms as [|[d s] ms IH]; cbn; auto. intros H.
-    rewrite peqb_false by (intros ->; tauto). auto.
-  Qed.
+  (** The sequential and parallel move semantics of [Machine/Parmoveproof.v], at [preg T]. *)
+  Abbreviation seq_exec := (Parmoveproof.seq_exec (V := i64) (preg_eqb T)).
+  Abbreviation par := (Parmoveproof.par (V := i64) (preg_eqb T)).
 
   Lemma par_firstn ds ss rs : NoDup ds -> (length ss <= length ds)%nat ->
     map (par (combine ds ss) rs) (firstn (length ss) ds) = map rs ss.
@@ -154,7 +145,7 @@ Section CC.
     abi_body T e fn f sp0 st (map (fun '(d, s) => MCopy d s) l)
     ≅ Ret (mkAS T (seq_exec l (as_regs T st)) (as_slots T st) (as_mem T st)).
   Proof.
-    revert st; induction l as [|[d s] l IH]; intros st Hz; cbn [map abi_body seq_exec].
+    revert st; induction l as [|[d s] l IH]; intros st Hz; cbn [map abi_body Parmoveproof.seq_exec].
     - destruct st; reflexivity.
     - cbn [abi_instr]. rewrite bind_ret_l. rewrite rd_nz by (eapply Hz; left; eauto).
       rewrite IH by (intros; eapply Hz; right; eauto). reflexivity.
@@ -328,7 +319,7 @@ Section CC.
     - destruct vs as [|v vs]; [discriminate|]. destruct al as [|a al]; [discriminate|].
       cbn in Hb, Hvs, Hl. inversion Hvs; subst. inversion Hnd; subst.
       destruct (IH al _ _ _ Hb ltac:(auto) eq_refl ltac:(lia) r x Hr) as [Hi1 Hi2].
-      cbn [combine par]. split.
+      cbn [combine Parmoveproof.par]. split.
       + intros [-> | Hin].
         * rewrite peqb_refl. specialize (Hi2 ltac:(auto)). unfold upd in Hi2. rewrite peqb_refl in Hi2. congruence.
         * rewrite peqb_false by (intros ->; auto). auto.
@@ -463,7 +454,8 @@ Section CC.
           split; [|split]; cbn [as_regs as_slots as_mem ms_regs ms_slots ms_mem]; auto.
           intros r0 x [Hin | [? _]]; [|discriminate]. intros Hx.
           destruct (HA r0 Hin) as (Hcs & Hnt & Hna & _). rewrite Hcs. unfold rsm.
-          rewrite pm_args_val; auto. rewrite par_notin by (intros H; apply Hna, (in_fst_combine _ _ _ H)).
+          rewrite pm_args_val; auto.
+          rewrite (Parmoveproof.par_notin _ (preg_eqb_spec T)) by (intros H; apply Hna, (in_fst_combine _ _ _ H)).
           apply Hr; auto. left; auto.
     Qed.
 
@@ -525,7 +517,7 @@ Section CC.
     Qed.
   End Sim.
 
-  (** ** P13: the calling convention, per function. [A] is the set of registers [f] uses
+  (** ** The calling convention, per function. [A] is the set of registers [f] uses
       (besides [tmp0]); a coloured function satisfies [cc_fun_ok] with [A] = [alloc_regs T]. *)
   Theorem callconv_correct A fn f f' args m sp0 rs :
     TargetProofs T -> env_ok e -> cc_fun_ok A f -> callconv T f = OK f' ->

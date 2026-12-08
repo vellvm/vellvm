@@ -1,7 +1,8 @@
 (** * Layout: every [ainstr] but a label is one [rv_instr] at [base + 4 * index]. *)
 
 From Stdlib Require Import ZArith List String PArith Bool.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.SDag IR.Asm RISCV.Target RISCV.Instr Emit.Image.
+From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.SDag IR.Asm RISCV.Target RISCV.Instr
+  RISCV.Image.
 Import ListNotations.
 Open Scope Z_scope.
 

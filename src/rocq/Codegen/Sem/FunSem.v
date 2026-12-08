@@ -16,7 +16,8 @@ Record env := {
   fsz : fname -> Z;
   stk_limit : Z;
   stk_top : Z;
-  ra_of : fname -> positive -> i64 (* return address of a call site, used from pass 15 *) }.
+  (* return address of a call site, used from the calling convention on *)
+  ra_of : fname -> positive -> i64 }.
 
 (** The stack lies in the unsigned range, above the largest frame; frame sizes are non-negative. *)
 Record env_ok (e : env) : Prop := {

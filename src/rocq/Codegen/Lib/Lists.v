@@ -19,6 +19,14 @@ Qed.
 Fixpoint nodup_pos (l : list positive) : bool :=
   match l with [] => true | x :: l => negb (existsb (Pos.eqb x) l) && nodup_pos l end.
 
+Lemma nodup_pos_NoDup l : nodup_pos l = true -> NoDup l.
+Proof.
+  induction l as [|x l IH]; simpl; intros H; constructor.
+  - apply andb_prop in H as [H _]. apply negb_true_iff in H.
+    intros Hx. apply existsb_eqb_In in Hx. congruence.
+  - apply andb_prop in H as [_ H]. auto.
+Qed.
+
 Lemma nodup_pos_complete l : NoDup l -> nodup_pos l = true.
 Proof.
   induction 1 as [|x l Hx _ IH]; cbn; auto. rewrite IH, andb_true_r.

@@ -5,8 +5,8 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag IR.SDagSem
-  ISel.Rewrite Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof
-  RISCV.Target RISCV.Lowering Lib.Res IR.MIR Machine.Expand.
+  ISel.Rewrite Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof RISCV.Target
+  RISCV.Lowering Lib.Res IR.MIR Machine.Expand.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

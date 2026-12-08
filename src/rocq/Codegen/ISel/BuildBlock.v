@@ -1,6 +1,6 @@
-(** * P2, continued: the activation invariant, instruction and block simulations.
+(** * Correctness of [build]: the activation invariant, instruction and block simulations.
 
-    [Buildproof.v]'s [inv] is extended by [xinv]: facts about the memories that every
+    [BuildOperand.v]'s [inv] is extended by [xinv]: facts about the memories that every
     instruction preserves, about the stack objects still to be allocated, and about the
     VeLLVM frame of the activation.  [j] maps the address of each live VeLLVM stack
     allocation (8 bytes, since only [i64] and [ptr] are allocated) to its frame address;
@@ -16,8 +16,8 @@ From Vellvm Require Import
   Semantics.Denotation Semantics.InterpretationStack
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build ISel.Buildproof.
+From Vellvm.Codegen Require Import Lib.Res Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag
+  IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build ISel.BuildOperand.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

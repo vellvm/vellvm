@@ -3,7 +3,8 @@
 
 From Stdlib Require Import List String Bool PArith Arith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom Analysis.Live Analysis.Domproof.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom Analysis.Live
+  Analysis.Domproof.
 Import ListNotations.
 
 Lemma find_fold_add_pair {A B} (h : positive -> B -> A) (l : list (positive * B)) (m : PM.tree A) b :

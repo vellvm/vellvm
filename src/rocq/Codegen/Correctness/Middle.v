@@ -7,9 +7,9 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm Require Import Syntax.CFG Syntax.DynamicTypes.
-From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
-  Sem.FunSem Target.Desc Target.Proofs IR.SDag IR.SDagSem IR.MIR IR.MAbi IR.Asm
-  ISel.Build Machine.DCE Machine.Expand Machine.Linearize Compiler Correctness.Glue Correctness.Lift.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Sem.Events Sem.CMem Sem.FunSem
+  Target.Desc Target.Proofs IR.SDag IR.SDagSem IR.MIR IR.MAbi IR.Asm ISel.Build Machine.DCE Compiler
+  Correctness.Glue Correctness.Lift.
 From Vellvm.Codegen Require ISel.Iselproof ISel.Scheduleproof Machine.DCEproof
   RegAlloc.Genericproof RegAlloc.HackGoosproof Machine.PhiElimproof Machine.CallConvproof
   Machine.Frameproof Machine.Expandproof Machine.Linearizeproof.

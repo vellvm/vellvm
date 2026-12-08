@@ -1,4 +1,4 @@
-(** * P2, continued: [alloca], [load] and [store] against the DAG.
+(** * Correctness of [build]: [alloca], [load] and [store] against the DAG.
 
     Byte serialisation of [i64] values (VeLLVM's [dvalue_to_memory_bytes] and
     [memory_bytes_to_dvalue] against [encode_le]/[decode_le]), VeLLVM's choice of fresh
@@ -15,9 +15,9 @@ From Vellvm Require Import
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
 From Vellvm Require Theory.I2F.Refinement.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
-  ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3.
+From Vellvm.Codegen Require Import Lib.Res Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag
+  IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build ISel.BuildOperand ISel.BuildBlock
+  ISel.BuildMem.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.

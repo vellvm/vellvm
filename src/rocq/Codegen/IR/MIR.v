@@ -89,7 +89,7 @@ Section Syntax.
     map fst (filter (fun '(_, blk) => existsb (Pos.eqb b) (mterm_succs (mb_term blk))) (fun_blocks f)).
 End Syntax.
 
-(** ** Semantics up to pass 14 (abstract call convention, abstract slots). *)
+(** ** Semantics before the calling convention (abstract call convention, abstract slots). *)
 Section Sem.
   Context (T : TargetData) (e : env).
   Context {R : Type} (Reqb : R -> R -> bool).

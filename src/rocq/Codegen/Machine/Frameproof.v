@@ -1,11 +1,11 @@
-(** * Correctness of frame lowering (pass 16, plan P14). *)
+(** * Correctness of frame lowering. *)
 
 From Stdlib Require Import ZArith String List Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers Numeric.Rocqlib.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
-  IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Frame Machine.CallConvproof.
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem
+  Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs Machine.Frame Machine.CallConvproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

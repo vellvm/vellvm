@@ -1,4 +1,4 @@
-(** * P18: the RVM is refined by the Sail RV64 model.
+(** * The RVM is refined by the Sail RV64 model.
 
     [machine_refines] is the simulation argument over [ITree.iter], for any state relation [R]
     that (1) lets the halting and out-of-memory tests agree and (2) has the one-step property:
@@ -8,8 +8,8 @@ From Stdlib Require Import ZArith NArith List String Bool Lia.
 From Coinduction Require Import all.
 From ITree Require Import ITree Eq HeterogeneousRelations Interp.TranslateFacts.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Refine Sem.Events Sem.Word RISCV.Instr RISCV.Machine
-  Emit.Image Sail.Embed Sail.Run RISCV.SailInst RISCV.SailBridge.
+From Vellvm.Codegen Require Import Lib.Refine Sem.Events Sem.Word RISCV.Machine RISCV.Image
+  Sail.Embed RISCV.SailInst RISCV.SailBridge.
 Import ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.

@@ -18,15 +18,20 @@ license: "MIT"
 # Optional: `opam var --switch <switch> backend=risc-v` or `backend=x86_64` before installing.
 #   risc-v: the Sail RISC-V model and the code generator proved against it (needs cmake and z3 on PATH)
 #   x86_64: the Sail x86-64 model (gebner/sail-x86) in Rocq (needs neither)
+# Tests (--with-test) need riscv64-linux-gnu-gcc and qemu-riscv64 (risc-v) or an x86-64 gcc (x86_64) on PATH.
 build: [
   [make "-C" "src" "all" "-j%{jobs}%"]
   [make "-C" "src" "-f" "Makefile.codegen" "BACKEND=%{backend}%" "-j%{jobs}%"] {backend = "risc-v" | backend = "x86_64"}
 ]
 install: [
   [make "-C" "src" "install"]
-  [make "-C" "src" "-f" "Makefile.codegen" "BACKEND=%{backend}%" "install"] {backend = "risc-v" | backend = "x86_64"}
+  [make "-C" "src" "-f" "Makefile.codegen" "BACKEND=%{backend}%" "SHAREDIR=%{share}%/rocq-vellvm/codegen" "install"] {backend = "risc-v" | backend = "x86_64"}
 ]
-    
+run-test: [
+  ["sh" "tests/codegen/run.sh"] {backend = "risc-v"}
+  ["sh" "tests/codegen/bench.sh" "x86_64" "boot" "fib" "fact" "gcd" "sdiv" "bits" "mulhi"] {backend = "x86_64"}
+]
+
 depends: [
   "ocaml" {>= "4.14.0"}
   "dune" {>= "3.14.0"}
