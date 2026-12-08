@@ -3,7 +3,7 @@
 
 From Stdlib Require Import ZArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From ITree Require Import ITree.
+From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.MIR Target.Desc.
 Import ListNotations ITreeNotations.
@@ -27,6 +27,8 @@ Section Abi.
 
   (** Reads of the [zero] register give 0, as on the hardware. *)
   Definition rd (rs : regfile) (r : preg T) : i64 := if preg_eqb T r (zero T) then repr 0 else rs r.
+  Lemma rd_nz rs r : r <> zero T -> rd rs r = rs r.
+  Proof. unfold rd, preg_eqb. destruct (preg_eq T _ _); congruence. Qed.
   Definition rget_all (rs : regfile) (l : list (preg T)) : list i64 := map (rd rs) l.
 
   (** Pure, load and store instructions, shared by both levels; memory access is a parameter. *)
@@ -139,6 +141,13 @@ Section Abi.
 
   Fixpoint frm_body fn (st : fstate) (l : list mi) : itree (CallA +' CgE) fstate :=
     match l with [] => Ret st | i :: l => st' <- frm_instr fn st i;; frm_body fn st' l end.
+
+  Lemma frm_body_app fn l1 l2 : forall st,
+    frm_body fn st (l1 ++ l2) ≅ ITree.bind (frm_body fn st l1) (fun st' => frm_body fn st' l2).
+  Proof.
+    induction l1 as [|i l1 IH]; intros st; cbn [frm_body app]; [now rewrite bind_ret_l|].
+    rewrite bind_bind. eapply eqit_bind'; [reflexivity|]. intros ? ? <-; apply IH.
+  Qed.
 
   (** [ra0], [sp0]: the values of [ra] and [sp] at entry, which a return must restore. *)
   Definition frm_block (fn : fname) (f : mf) (ra0 sp0 : i64) (_ cur : bid) (st : fstate)

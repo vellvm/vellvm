@@ -89,31 +89,9 @@ Section Wrappers.
     refines RR (ITree.bind t1 k1) (ITree.bind t2 k2).
   Proof. apply ruttc_bind. Qed.
 
-  Lemma refines_iter {I1 I2} (II : I1 -> I2 -> Prop) (RR : R1 -> R2 -> Prop) f1 f2 :
-    (forall i1 i2, II i1 i2 -> refines (sum_rel II RR) (f1 i1) (f2 i2)) ->
-    forall i1 i2, II i1 i2 -> refines RR (ITree.iter f1 i1) (ITree.iter f2 i2).
-  Proof. intros; eapply ruttc_iter; eauto. Qed.
-
   Lemma refines_eutt_l (RR : R1 -> R2 -> Prop) t1 t1' t2 :
     t1 ≈ t1' -> refines RR t1' t2 -> refines RR t1 t2.
   Proof. apply ruttc_eutt_l. Qed.
-
-  Lemma refines_eutt_r (RR : R1 -> R2 -> Prop) t1 t2 t2' :
-    t2' ≈ t2 -> refines RR t1 t2' -> refines RR t1 t2.
-  Proof. intros H; apply ruttc_eutt_r; now symmetry. Qed.
-
-  Lemma refines_abort_l (RR : R1 -> R2 -> Prop) (e : CgE void) k t2 :
-    cut_src void e -> refines RR (ITree.bind (trigger e) k) t2.
-  Proof. intros H; apply ruttc_trigger_cutl; exact H. Qed.
-
-  Lemma refines_ub_l (RR : R1 -> R2 -> Prop) msg t2 : refines RR (ub msg) t2.
-  Proof. apply refines_abort_l; constructor. Qed.
-
-  Lemma refines_fail_l (RR : R1 -> R2 -> Prop) msg t2 : refines RR (fail msg) t2.
-  Proof. apply refines_abort_l; constructor. Qed.
-
-  Lemma refines_oom_r (RR : R1 -> R2 -> Prop) t1 msg : refines RR t1 (oom msg).
-  Proof. apply ruttc_trigger_cutr; constructor. Qed.
 
   Lemma frefines_ret {D1 D2} RCall RCall' (RR : R1 -> R2 -> Prop) x y :
     RR x y -> @frefines D1 D2 _ _ RCall RCall' RR (Ret x) (Ret y).
@@ -163,8 +141,29 @@ Proof.
   unfold fail, cg_abort, frefines. rewrite bind_bind. apply ruttc_trigger_cutl. now do 2 constructor.
 Qed.
 
-Ltac fail_l := first [apply frefines_fail_l | apply frefines_fail_bind_l].
+Lemma frefines_ub_l {D1 D2 R1 R2} RC RC' (RR : R1 -> R2 -> Prop) msg (t : itree (D2 +' CgE) R2) :
+  @frefines D1 D2 _ _ RC RC' RR (ub msg) t.
+Proof. unfold ub, cg_abort. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
 
-Lemma find_map {A B} (f : A -> B) (m : PositiveMap.tree A) i :
-  PositiveMap.find i (PositiveMap.map f m) = option_map f (PositiveMap.find i m).
-Proof. unfold PositiveMap.map. now rewrite PositiveMap.gmapi. Qed.
+Lemma frefines_ub_bind_l {D1 D2 R1 R2 S} RC RC' (RR : R1 -> R2 -> Prop) msg
+  (k : S -> itree (D1 +' CgE) R1) (t : itree (D2 +' CgE) R2) :
+  @frefines D1 D2 _ _ RC RC' RR (ITree.bind (ub msg) k) t.
+Proof. unfold ub, cg_abort, frefines. rewrite bind_bind. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
+
+Lemma frefines_call {D1 D2 R1 R2 A B} RC RC' (RR : R1 -> R2 -> Prop) (c : D1 A) (d : D2 B)
+  (k1 : A -> itree (D1 +' CgE) R1) (k2 : B -> itree (D2 +' CgE) R2) :
+  RC A B c d -> (forall a b, RC' A B c a d b -> frefines RC RC' RR (k1 a) (k2 b)) ->
+  frefines RC RC' RR (ITree.bind (trigger c) k1) (ITree.bind (trigger d) k2).
+Proof.
+  intros H Hk. apply ruttc_trigger'.
+  - cbn. constructor. exact H.
+  - intros a b Hab. apply Hk. cbn in Hab. exact (sum_postrel_inv _ _ _ _ _ _ _ _ Hab).
+Qed.
+
+(** Same prefix on both sides. *)
+Lemma frefines_same {D R1 R2 X} (RR : R1 -> R2 -> Prop) (t : itree (D +' CgE) X) k1 k2 :
+  (forall x, frefines (@call_eq D) (@ans_eq D) RR (k1 x) (k2 x)) ->
+  frefines (@call_eq D) (@ans_eq D) RR (ITree.bind t k1) (ITree.bind t k2).
+Proof. intros H. eapply frefines_bind; [apply frefines_id_refl|]. intros ? ? <-; auto. Qed.
+
+Ltac fail_l := first [apply frefines_fail_l | apply frefines_fail_bind_l].

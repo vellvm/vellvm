@@ -2,7 +2,7 @@
 
 From Stdlib Require Import List String Bool PArith Arith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Analysis.Dom.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom.
 Import ListNotations.
 
 Module PS := PositiveSet.
@@ -29,13 +29,6 @@ Proof.
   - apply Pos.eqb_eq in E; subst. destruct existsb; [reflexivity|]. apply PM.gss.
   - destruct existsb; [reflexivity|]. rewrite PM.gso; [reflexivity|].
     intros ->; rewrite Pos.eqb_refl in E; discriminate.
-Qed.
-
-Lemma existsb_eqb_In (b : positive) l : existsb (Pos.eqb b) l = true <-> In b l.
-Proof.
-  rewrite existsb_exists. split.
-  - intros [x [H E]]. apply Pos.eqb_eq in E; subst; auto.
-  - intros H; exists b; rewrite Pos.eqb_refl; auto.
 Qed.
 
 Lemma inter_fold_In {A} (g : A -> PS.t) (ps : list A) s0 a :

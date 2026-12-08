@@ -18,14 +18,6 @@ Open Scope Z_scope.
 Module Ops := SailStdpp.Operators_mwords.
 Module MW := SailStdpp.MachineWord.MachineWord.
 
-Lemma eq_vec_Z {n} (x y : SailStdpp.Values.mword n) : Ops.eq_vec x y = Z.eqb (bv_unsigned x) (bv_unsigned y).
-Proof.
-  unfold Ops.eq_vec, MW.eqb.
-  destruct (Z.eqb_spec (bv_unsigned x) (bv_unsigned y)) as [E|E].
-  - apply stdpp.decidable.bool_decide_eq_true. now apply stdpp.bitvector.definitions.bv_eq.
-  - apply stdpp.decidable.bool_decide_eq_false. intros ->. now apply E.
-Qed.
-
 Lemma shiftr_mod (x lo n : Z) : 0 <= lo ->
   Z.modulo (Z.shiftr x lo) (Z.pow 2 n) = Z.modulo (Z.div x (Z.pow 2 lo)) (Z.pow 2 n).
 Proof. intros; now rewrite Z.shiftr_div_pow2. Qed.

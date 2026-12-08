@@ -46,50 +46,7 @@ Section NextKey.
   Qed.
 End NextKey.
 
-(** ** Target memory: bytes after [poke], accessibility. *)
-Definition zb : i8 := repr 0.
-Local Definition inr8 (a : Z) (n : nat) (b : Z) : bool := (a <=? b) && (b <? a + Z.of_nat n).
-
-Local Lemma inr8_spec a n b : inr8 a n b = true <-> a <= b < a + Z.of_nat n.
-Proof. unfold inr8. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. tauto. Qed.
-
-Local Lemma inr8_false a n b : inr8 a n b = false <-> ~ (a <= b < a + Z.of_nat n).
-Proof. rewrite <- inr8_spec. destruct (inr8 a n b); split; congruence. Qed.
-
-Local Lemma zkey_inj a b : zkey a = zkey b -> a = b.
-Proof. destruct a, b; cbn; intros H; try discriminate; inversion H; auto. Qed.
-
-Local Lemma find_poke_bytes l : forall bs a b,
-  PositiveMap.find (zkey b) (poke_bytes bs a l) =
-  if inr8 a (length l) b then nth_error l (Z.to_nat (b - a)) else PositiveMap.find (zkey b) bs.
-Proof.
-  induction l as [|x l IH]; intros bs a b; cbn [poke_bytes length].
-  - destruct (inr8 a 0 b) eqn:E; auto. apply inr8_spec in E. lia.
-  - rewrite IH. destruct (inr8 (a + 1) (length l) b) eqn:E1.
-    + apply inr8_spec in E1. replace (inr8 a (S (length l)) b) with true by (symmetry; apply inr8_spec; lia).
-      replace (Z.to_nat (b - a)) with (S (Z.to_nat (b - (a + 1)))) by lia. reflexivity.
-    + apply inr8_false in E1. destruct (Z.eq_dec b a) as [->|Hne].
-      * rewrite PositiveMap.gss. replace (inr8 a (S (length l)) a) with true by (symmetry; apply inr8_spec; lia).
-        rewrite Z.sub_diag. reflexivity.
-      * rewrite PositiveMap.gso by (intros H; apply zkey_inj in H; auto).
-        replace (inr8 a (S (length l)) b) with false by (symmetry; apply inr8_false; lia). reflexivity.
-Qed.
-
-Lemma byte_poke_out m a n x b : ~ (a <= b < a + Z.of_nat n) -> byte_at (poke m a n x) b = byte_at m b.
-Proof.
-  intros H. unfold byte_at, poke. cbn [cm_bytes]. rewrite find_poke_bytes, encode_le_length.
-  replace (inr8 a n b) with false by (symmetry; apply inr8_false; auto). reflexivity.
-Qed.
-
-Lemma byte_poke_in m a n x i : (i < n)%nat ->
-  byte_at (poke m a n x) (a + Z.of_nat i) = nth i (encode_le n x) zb.
-Proof.
-  intros H. unfold byte_at, poke. cbn [cm_bytes]. rewrite find_poke_bytes, encode_le_length.
-  replace (inr8 a n (a + Z.of_nat i)) with true by (symmetry; apply inr8_spec; lia).
-  replace (Z.to_nat (a + Z.of_nat i - a)) with i by lia.
-  rewrite (nth_error_nth' _ zb) by (rewrite encode_le_length; lia). reflexivity.
-Qed.
-
+(** ** Target memory. *)
 Lemma all_acc_true m a n : (forall i, (i < n)%nat -> accessible m (a + Z.of_nat i) = true) -> all_acc m a n = true.
 Proof.
   intros H. unfold all_acc, range. apply forallb_forall. intros k Hk.
@@ -98,14 +55,6 @@ Qed.
 
 Lemma peek_eq m a n : peek m a n = decode_le (map (fun i => byte_at m (a + Z.of_nat i)) (seq 0 n)).
 Proof. unfold peek, range. now rewrite List.map_map. Qed.
-
-Lemma decode_le_range l : 0 <= decode_le l < 2 ^ (8 * Z.of_nat (length l)).
-Proof.
-  induction l as [|b l IH]; cbn [decode_le length]; [cbn; lia|].
-  pose proof (unsigned_range b) as Hb. change (@modulus 8) with 256 in Hb.
-  replace (8 * Z.of_nat (S (length l))) with (8 + 8 * Z.of_nat (length l)) by lia.
-  rewrite Z.pow_add_r by lia. change (2 ^ 8) with 256. lia.
-Qed.
 
 (** ** Lists related pointwise. *)
 Lemma F2_of_nth {A B} (P : A -> B -> Prop) d1 d2 : forall l1 l2, length l1 = length l2 ->
@@ -165,7 +114,7 @@ Proof.
     VellvmIntegers.shru VellvmIntegers.repr VInt_Bounded].
   unfold modu, shru. rewrite !unsigned_repr_eq. change (@modulus 8) with 256. rewrite mod64.
   rewrite (Z.mod_small (Z.of_N k * 8) (2 ^ 64)) by lia. change (256 mod 2 ^ 64) with 256.
-  pose proof (unsigned_range64 x).
+  pose proof (unsigned64_range x).
   rewrite Z.shiftr_div_pow2 by lia.
   assert (Hp : 0 < 2 ^ (Z.of_N k * 8)) by (apply Z.pow_pos_nonneg; lia).
   assert (0 <= unsigned x / 2 ^ (Z.of_N k * 8) < 2 ^ 64)
@@ -318,9 +267,6 @@ Section Bytes4.
   Proof. unfold brel0. cbn -[byte_bits]. repeat constructor. Qed.
 End Bytes4.
 
-Lemma accessible_poke m a n x b : accessible (poke m a n x) b = accessible m b.
-Proof. reflexivity. Qed.
-
 (** ** VeLLVM's load and store, executed. *)
 Section Exec4.
   Context {Pa : Params}.
@@ -354,9 +300,6 @@ End Exec4.
 Section RunMem.
   Context {Pa : Params} {D2 : Type -> Type} (RC : prerel CallL D2) (RC' : postrel CallL D2).
   Existing Instance MemoryModelPrimitivesV.
-
-  Lemma run_mem_ret {A} (a : A) m : run_mem (E := CallL +' CgE) (Ret a) m ≅ Ret (m, a).
-  Proof. unfold run_mem. now rewrite interp_state_ret. Qed.
 
   Lemma br_run_mem_ub {R1 R2 A} (RR : R1 -> R2 -> Prop) msg m (K : state * A -> itree (CallL +' CgE) R1) t :
     brefines RC RC' RR (ITree.bind (run_mem (E := CallL +' CgE) (raiseUB msg) m) K) t.
@@ -723,15 +666,15 @@ Section Sim4.
     assert (M : mrel8 j σ' cm').
     { intros a' b' i Hj Hi. destruct (Z.eq_dec a' (ptr_to_int ap)) as [->|Hne].
       - rewrite Hja in Hj. injection Hj as <-.
-        split; [unfold cm'; rewrite accessible_poke; exact (proj1 (HM _ _ i Hja Hi))|].
+        split; [unfold cm'; rewrite acc_poke; exact (proj1 (HM _ _ i Hja Hi))|].
         destruct (proj1 (Hin (Z.to_nat i) ltac:(lia))) as [aid Hr'].
         rewrite Z2Nat.id in Hr' by lia. exists (nth (Z.to_nat i) bytes poison_memory_byte), aid.
         split; [exact Hr'|]. unfold cm'.
-        replace (za + i) with (za + Z.of_nat (Z.to_nat i)) by lia. rewrite byte_poke_in by lia.
+        rewrite byte_poke_in by lia. replace (Z.to_nat (za + i - za)) with (Z.to_nat i) by (f_equal; lia).
         exact (F2_nth' poison_memory_byte zb Fb (i := Z.to_nat i) ltac:(lia)).
       - pose proof (x_disj HX) as HD. destruct (HD a' (ptr_to_int ap) b' za Hj Hja Hne) as [Hs1 Hs2].
         destruct (HM a' b' i Hj Hi) as [Ha (mb & aid & Hr' & Hb')].
-        split; [unfold cm'; rewrite accessible_poke; exact Ha|].
+        split; [unfold cm'; rewrite acc_poke; exact Ha|].
         exists mb, aid. split.
         + change (rdm σ' (a' + i) = Some (mb, aid)). rewrite Hout; [exact Hr'|]. lia.
         + unfold cm'. rewrite byte_poke_out by lia. exact Hb'. }
@@ -746,7 +689,7 @@ Section Sim4.
       - change (rdm σ' 0 = None). rewrite Hout; [exact Hz|]. intros [H0 H8].
         destruct (Hin (Z.to_nat (0 - ptr_to_int ap)) ltac:(lia)) as [_ Hne0]. apply Hne0.
         rewrite Z2Nat.id by lia. replace (ptr_to_int ap + (0 - ptr_to_int ap)) with 0 by lia. exact Hz.
-      - intros b0. unfold cm'. rewrite accessible_poke. apply Hac.
+      - intros b0. unfold cm'. rewrite acc_poke. apply Hac.
       - exact Hag.
       - exact Hob.
       - exact Hfresh.

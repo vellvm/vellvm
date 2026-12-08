@@ -2,16 +2,12 @@
 
 From Stdlib Require Import ZArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From ITree Require Import ITree.
+From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.SDag Target.Desc.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
-
-(** ** Values: integers normalised modulo [2^w]. *)
-Definition norm (w x : Z) : Z := x mod 2 ^ w.
-Definition sgn (w x : Z) : Z := if x <? 2 ^ (w - 1) then x else x - 2 ^ w.
 
 Definition eval_bin (o : sbinop) (w a b : Z) : Z :=
   norm w match o with
@@ -114,6 +110,16 @@ Section Sem.
         '(v, st') <- eval_node fcur objs sp d ne st n;;
         eval_nodes fcur objs sp d l (PositiveMap.add i v ne) st'
     end.
+
+  Lemma eval_nodes_app fcur objs sp d l1 l2 ne st :
+    eval_nodes fcur objs sp d (l1 ++ l2) ne st ≅
+    ITree.bind (eval_nodes fcur objs sp d l1 ne st) (fun x => eval_nodes fcur objs sp d l2 (fst x) (snd x)).
+  Proof.
+    revert ne st. induction l1 as [|i l1 IH]; intros ne st; cbn [eval_nodes app].
+    - now rewrite bind_ret_l.
+    - rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros n.
+      rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros [v st']. apply IH.
+  Qed.
 
   Definition get (ne : PositiveMap.tree Z) (i : nid) : itree (CallC +' CgE) Z :=
     of_opt "missing operand" (PositiveMap.find i ne).

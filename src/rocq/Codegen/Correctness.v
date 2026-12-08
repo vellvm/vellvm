@@ -84,7 +84,7 @@ Proof.
     specialize (Ho o Hin). apply andb_true_iff in Ho as [Ho _]. apply Z.ltb_lt in Ho. lia. }
   assert (0 <= objs_size (mf_objs c))%Z.
   { unfold objs_size. apply (Glue.Forall_last (fun z => 0 <= z)%Z); [|lia]. exact (Glue.fo_offs_ge _ Hpos 0). }
-  pose proof (Glue.align_up_ge (objs_size (mf_objs c) + 8 * Z.of_nat (mf_nslots c + List.length (saved_regs T c))) 16).
+  pose proof (align_up_ge (objs_size (mf_objs c) + 8 * Z.of_nat (mf_nslots c + List.length (saved_regs T c))) 16).
   lia.
 Qed.
 

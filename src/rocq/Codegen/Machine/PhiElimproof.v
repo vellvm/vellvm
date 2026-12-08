@@ -6,7 +6,7 @@ From ITree Require Import ITree Eq HeterogeneousRelations.
 From ITree Require Basics.CategoryTheory Basics.CategoryOps Basics.CategoryKleisli Basics.CategoryKleisliFacts KTreeFacts.
 From Vellvm Require Import Utils.rutt_cutoff.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem IR.MIR Target.Desc
-  Lib.Refine Lib.Res Lib.RuttcFacts Machine.Parmove Machine.Parmoveproof Machine.PhiElim ISel.LegalizeTypesproof.
+  Lib.Refine Lib.Res Lib.Lists Lib.RuttcFacts Machine.Parmove Machine.Parmoveproof Machine.PhiElim ISel.LegalizeTypesproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
@@ -28,15 +28,6 @@ Proof.
     apply eutt_eq_bind; intros [w|w]; reflexivity.
 Qed.
 
-Lemma iter_until_unfold {E I R} (P : I -> bool) (f : I -> itree E (I + R)) i :
-  iter_until P f i ≈ ITree.bind (f i) (fun x => match x with
-    | inl i' => if P i' then Ret (inl i') else iter_until P f i'
-    | inr r => Ret (inr r) end).
-Proof.
-  unfold iter_until at 1. rewrite unfold_iter. rewrite bind_bind. apply eutt_eq_bind.
-  intros [i'|r]; [destruct (P i')|]; rewrite bind_ret_l; try reflexivity. now rewrite tau_eutt.
-Qed.
-
 Section FR.
   Context {D1 D2 : Type -> Type} {R1 R2 : Type} (RC : prerel D1 D2) (RC' : postrel D1 D2) (RR : R1 -> R2 -> Prop).
   Lemma fr_l t t' u : t ≈ t' -> frefines RC RC' RR t' u -> frefines RC RC' RR t u.
@@ -49,15 +40,6 @@ Lemma fail_bind {E A B} `{CgE -< E} msg (k : A -> itree E B) : ITree.bind (fail 
 Proof.
   unfold fail, cg_abort. rewrite bind_bind. apply eutt_eq_bind. intros [].
 Qed.
-
-(** Same prefix on both sides. *)
-Lemma fr_same {D R1 R2 X} (RR : R1 -> R2 -> Prop) (t : itree (D +' CgE) X) k1 k2 :
-  (forall x, frefines (@call_eq D) (@ans_eq D) RR (k1 x) (k2 x)) ->
-  frefines (@call_eq D) (@ans_eq D) RR (ITree.bind t k1) (ITree.bind t k2).
-Proof. intros H. eapply frefines_bind; [apply frefines_id_refl|]. intros ? ? <-; auto. Qed.
-
-Lemma preg_eqb_spec T (a b : preg T) : preg_eqb T a b = true <-> a = b.
-Proof. unfold preg_eqb; destruct (preg_eq T a b); split; congruence. Qed.
 
 Section PhiMove.
   Context (T : TargetData) (e : env).
@@ -204,21 +186,21 @@ Section Body.
   Proof.
     intros Ha Hu. pose proof Ha as (H1 & H2 & H3).
     destruct i; cbn in Hu |- *.
-    - rewrite (rds_agree T s t) by auto. apply fr_same; intros vs. apply fr_same; intros v.
+    - rewrite (rds_agree T s t) by auto. apply frefines_same; intros vs. apply frefines_same; intros v.
       apply frefines_ret, agree_set; auto.
-    - rewrite (rd_agree T s t) by tauto. apply fr_same; intros v. apply frefines_ret, agree_set; auto.
+    - rewrite (rd_agree T s t) by tauto. apply frefines_same; intros v. apply frefines_ret, agree_set; auto.
     - rewrite Hobjs. apply frefines_ret, agree_set; auto.
-    - rewrite (rd_agree T s t) by tauto. apply fr_same; intros a. rewrite H3.
+    - rewrite (rd_agree T s t) by tauto. apply frefines_same; intros a. rewrite H3.
       destruct (ld_spec T o) as [[[n sx] off]|]; [|apply frefines_fail_l].
-      apply fr_same; intros x. apply frefines_ret, agree_set; auto.
-    - rewrite (rd_agree T s t s0), (rd_agree T s t base) by tauto. apply fr_same; intros x.
-      apply fr_same; intros a. rewrite H3. destruct (st_spec T o) as [[n off]|]; [|apply frefines_fail_l].
-      apply fr_same; intros m'. apply frefines_ret. repeat split; cbn; auto.
-    - rewrite H2. apply fr_same; intros v. apply frefines_ret, agree_set; auto.
-    - rewrite (rd_agree T s t) by tauto. apply fr_same; intros v. apply frefines_ret.
+      apply frefines_same; intros x. apply frefines_ret, agree_set; auto.
+    - rewrite (rd_agree T s t s0), (rd_agree T s t base) by tauto. apply frefines_same; intros x.
+      apply frefines_same; intros a. rewrite H3. destruct (st_spec T o) as [[n off]|]; [|apply frefines_fail_l].
+      apply frefines_same; intros m'. apply frefines_ret. repeat split; cbn; auto.
+    - rewrite H2. apply frefines_same; intros v. apply frefines_ret, agree_set; auto.
+    - rewrite (rd_agree T s t) by tauto. apply frefines_same; intros v. apply frefines_ret.
       repeat split; cbn; auto. now rewrite H2.
-    - rewrite (rds_agree T s t) by auto. apply fr_same; intros vs. rewrite H3.
-      apply fr_same; intros [r m']. apply frefines_ret, agree_set. repeat split; cbn; auto.
+    - rewrite (rds_agree T s t) by auto. apply frefines_same; intros vs. rewrite H3.
+      apply frefines_same; intros [r m']. apply frefines_ret, agree_set. repeat split; cbn; auto.
     - apply frefines_fail_l.
   Qed.
 
@@ -236,17 +218,8 @@ Section Struct.
   Context (T : TargetData) (f : mfun (opc T) (preg T)).
   Local Abbreviation mb := (mblock (opc T) (preg T)).
   Local Abbreviation fb := (mf_blocks f).
-  Local Abbreviation mx := (max_bid T f).
+  Local Abbreviation mx := (max_bid f).
   Local Open Scope positive_scope.
-
-  Lemma fold_max_ge l : forall a, a <= fold_left Pos.max l a.
-  Proof. induction l as [|x l IH]; cbn; intros a; [lia|]. specialize (IH (Pos.max a x)); lia. Qed.
-
-  Lemma fold_max_in l : forall a k, In k l -> k <= fold_left Pos.max l a.
-  Proof.
-    induction l as [|x l IH]; cbn; intros a k H; [tauto|]. destruct H as [->|H]; auto.
-    pose proof (fold_max_ge l (Pos.max a k)); lia.
-  Qed.
 
   Lemma key_le_max c b : PositiveMap.find c fb = Some b -> c <= mx.
   Proof.
@@ -371,7 +344,7 @@ End Struct.
 Section Fold.
   Context (T : TargetData) (f : mfun (opc T) (preg T)).
   Local Abbreviation fb := (mf_blocks f).
-  Local Abbreviation mx := (max_bid T f).
+  Local Abbreviation mx := (max_bid f).
   Local Open Scope positive_scope.
 
   Lemma phi_elim_blocks_eq :
@@ -380,13 +353,6 @@ Section Fold.
     unfold phi_elim_core.
     change (fold_left _ (fun_blocks f) _) with (fold_left (stp T f) (fun_blocks f) (PositiveMap.map (clear T) fb, Pos.succ mx)).
     destruct (fold_left (stp T f) _ _); reflexivity.
-  Qed.
-
-  Lemma nodupA_fst {A} (l : list (positive * A)) : NoDupA (@PositiveMap.eq_key A) l -> NoDup (map fst l).
-  Proof.
-    induction 1 as [|[k v] l Hn _ IH]; constructor; auto. intros Hin.
-    apply in_map_iff in Hin as ([k' v'] & Heq & Hin). cbn in Heq; subst k'. apply Hn.
-    apply InA_alt. exists (k, v'). split; auto.
   Qed.
 
   Lemma fold_inv : forall todo bl nx,
@@ -420,7 +386,7 @@ Section Fold.
   Proof.
     rewrite phi_elim_blocks_eq. destruct (fold_left _ _ _) as [bl' nx'] eqn:E. intros Hc. exists nx'.
     eapply fold_inv; eauto.
-    - apply nodupA_fst, PositiveMap.elements_3w.
+    - apply elements_nodup.
     - intros; now apply PositiveMap.elements_complete.
     - lia.
     - intros c' b' H. unfold PositiveMap.map. rewrite PositiveMap.gmapi.
@@ -454,21 +420,13 @@ Proof.
   exists args, q; split; auto. now apply sel_in in E.
 Qed.
 
-Lemma exec_body_app T e {R} (eqb : R -> R -> bool) fn (f : mfun (opc T) R) sp (l1 l2 : list (minstr (opc T) R)) :
-  forall st,
-  exec_body T e eqb fn f sp st (l1 ++ l2) ≅ (st' <- exec_body T e eqb fn f sp st l1;; exec_body T e eqb fn f sp st' l2).
-Proof.
-  induction l1 as [|i l1 IH]; intros st; cbn; [now rewrite bind_ret_l|].
-  rewrite bind_bind. eapply eqit_bind'; [reflexivity|]. intros ? ? <-; apply IH.
-Qed.
-
 Section Main.
   Context (T : TargetData) (e : env) (fn : fname) (f : mfun (opc T) (preg T)) (sp : Z)
     (Hpre : phi_elim_pre T f).
   Local Abbreviation eqb := (preg_eqb T).
   Local Abbreviation f' := (phi_elim_core T f).
   Local Abbreviation fb := (mf_blocks f).
-  Local Abbreviation mx := (max_bid T f).
+  Local Abbreviation mx := (max_bid f).
   Local Abbreviation FR := (frefines (@call_eq CallC) (@ans_eq CallC)).
   Local Abbreviation mst := (mstate (R := preg T)).
 
@@ -666,7 +624,7 @@ Section Main.
     - rewrite (tgt_block p' c t _ _ Hs), bind_bind.
       eapply frefines_bind; [apply (body_ok T e fn f f' sp (eq_sym pe_objs)); auto|]. intros s1 t1 Ha1.
       rewrite (rd_agree T s1 t1 r Ha1) by tauto. unfold frefines. rewrite !bind_bind.
-      apply fr_same. intros v. unfold frefines. rewrite !bind_ret_l. apply ruttc_ret. constructor.
+      apply frefines_same. intros v. unfold frefines. rewrite !bind_ret_l. apply ruttc_ret. constructor.
       destruct Ha1 as (_ & _ & ->); reflexivity.
     - rewrite (tgt_block p' c t _ _ Hs), exec_body_app, !bind_bind.
       eapply frefines_bind; [apply (body_ok T e fn f f' sp (eq_sym pe_objs)); auto|]. intros s1 t1 Ha1.
@@ -680,7 +638,7 @@ Section Main.
       rewrite (tgt_block p' c t _ _ Hs), bind_bind.
       eapply frefines_bind; [apply (body_ok T e fn f f' sp (eq_sym pe_objs)); auto|]. intros s1 t1 Ha1.
       rewrite (rds_agree T s1 t1 ss Ha1 Hterm). unfold frefines. rewrite !bind_bind.
-      apply fr_same; intros vs. unfold frefines. rewrite !bind_bind.
+      apply frefines_same; intros vs. unfold frefines. rewrite !bind_bind.
       destruct (br_sem T o vs) as [cc|]; cbn [of_opt]; [|apply frefines_fail_bind_l].
       rewrite !bind_ret_l. destruct cc; cbv beta iota; eapply edge_case; eauto.
     - rewrite (tgt_block p' c t _ _ Hs), bind_bind.
@@ -695,7 +653,7 @@ Section Main.
     frefines_id (mir_fun T e eqb fn f args m sp) (mir_fun T e eqb fn f' args m sp).
   Proof.
     unfold mir_fun. rewrite pe_objs, pe_params, pe_entry.
-    apply fr_same; intros m1. apply fr_same; intros rs.
+    apply frefines_same; intros m1. apply frefines_same; intros rs.
     eapply fr_l; [apply src_iter|]. unfold srcPhi. cbv beta iota zeta.
     destruct (PositiveMap.find (mf_entry f) fb) as [b|] eqn:Eb; cbn [of_opt];
       [|unfold frefines; rewrite bind_bind; apply frefines_fail_bind_l].

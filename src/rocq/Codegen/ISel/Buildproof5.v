@@ -116,22 +116,6 @@ End Attrs.
 (** ** The frame objects of [build]: [n] objects of [8] bytes *)
 Definition o8 : fobj := {| fo_size := 8; fo_align := 8 |}.
 
-Lemma zkey_inj' a b : zkey a = zkey b -> a = b.
-Proof. destruct a, b; cbn; intros H; try discriminate; inversion H; auto. Qed.
-
-Lemma poke_bytes_out l : forall bs a b, ~ (a <= b < a + Z.of_nat (length l)) ->
-  PositiveMap.find (zkey b) (poke_bytes bs a l) = PositiveMap.find (zkey b) bs.
-Proof.
-  induction l as [|x l IH]; intros bs a b H; cbn [poke_bytes length] in *; auto.
-  rewrite IH by lia. rewrite PositiveMap.gso; auto. intros E. apply zkey_inj' in E. lia.
-Qed.
-
-Lemma byte_poke_out' m a n x b : ~ (a <= b < a + Z.of_nat n) -> byte_at (poke m a n x) b = byte_at m b.
-Proof.
-  intros H. unfold byte_at, poke. cbn [cm_bytes]. rewrite poke_bytes_out; auto.
-  now rewrite encode_le_length.
-Qed.
-
 Ltac zbool := repeat match goal with
   | H : (_ <=? _) = true |- _ => apply Z.leb_le in H
   | H : (_ <=? _) = false |- _ => apply Z.leb_gt in H
@@ -145,46 +129,6 @@ Ltac zcase := repeat match goal with
   end; cbn [andb orb negb]; auto; zbool; lia.
 
 Definition inrb (lo hi b : Z) : bool := (lo <=? b) && (b <? hi).
-
-Lemma acc_fold_add l : forall t b,
-  PositiveMap.mem (zkey b) (fold_left (fun acc x => PositiveMap.add (zkey x) tt acc) l t) =
-  PositiveMap.mem (zkey b) t || existsb (Z.eqb b) l.
-Proof.
-  induction l as [|x l IH]; intros t b; cbn [fold_left existsb]; [now rewrite orb_false_r|].
-  rewrite IH. destruct (Z.eqb_spec b x) as [->|Hne].
-  - rewrite !PositiveMap.mem_find, PositiveMap.gss. now rewrite orb_true_r.
-  - rewrite !PositiveMap.mem_find, PositiveMap.gso; [reflexivity|].
-    intros E. apply zkey_inj' in E. auto.
-Qed.
-
-Lemma acc_fold_remove l : forall (t : PositiveMap.t unit) b,
-  PositiveMap.mem (zkey b) (fold_left (fun acc x => PositiveMap.remove (zkey x) acc) l t) =
-  PositiveMap.mem (zkey b) t && negb (existsb (Z.eqb b) l).
-Proof.
-  induction l as [|x l IH]; intros t b; cbn [fold_left existsb]; [now rewrite andb_true_r|].
-  rewrite IH. destruct (Z.eqb_spec b x) as [->|Hne].
-  - rewrite !PositiveMap.mem_find, PositiveMap.grs. now rewrite !andb_false_l, andb_false_r.
-  - rewrite !PositiveMap.mem_find, PositiveMap.gro; [reflexivity|].
-    intros E. apply zkey_inj' in E. auto.
-Qed.
-
-Lemma existsb_range b a n : existsb (Z.eqb b) (range a n) = inrb a (a + Z.of_nat n) b.
-Proof.
-  unfold range, inrb. revert a. induction n as [|n IH]; intros a.
-  - cbn. destruct (a <=? b) eqn:E1, (b <? a + 0) eqn:E2; auto; lia.
-  - rewrite <- cons_seq, <- seq_shift, List.map_cons, List.map_map. cbn [existsb].
-    replace (map (fun x => a + Z.of_nat (S x)) (seq 0 n)) with (map (fun x => (a + 1) + Z.of_nat x) (seq 0 n))
-      by (apply map_ext; intros; lia).
-    rewrite IH. destruct (Z.eqb_spec b (a + Z.of_nat 0)) as [E|E];
-      destruct (a <=? b) eqn:E1, (b <? a + Z.of_nat (S n)) eqn:E2, (a + 1 <=? b) eqn:E3, (b <? a + 1 + Z.of_nat n) eqn:E4;
-      cbn [orb andb]; auto; zbool; lia.
-Qed.
-
-Lemma acc_mark m a n b : accessible (mark m a n) b = accessible m b || inrb a (a + Z.of_nat n) b.
-Proof. unfold accessible, mark. cbn [cm_acc]. now rewrite acc_fold_add, existsb_range. Qed.
-
-Lemma acc_unmark m a n b : accessible (unmark m a n) b = accessible m b && negb (inrb a (a + Z.of_nat n) b).
-Proof. unfold accessible, unmark. cbn [cm_acc]. now rewrite acc_fold_remove, existsb_range. Qed.
 
 Lemma fo_offs_rep n : forall q, fo_offs (8 * q) (repeat o8 n) = map (fun i => 8 * (q + Z.of_nat i + 1)) (seq 0 n).
 Proof.
@@ -230,11 +174,10 @@ Section Objs.
         by (rewrite fo_offs_rep; apply map_ext; intros; lia).
       destruct (IH (q + 1) (mark (poke m (sp - 8 * (q + Z.of_nat 0 + 1)) (obj_bytes o8) 0)
                      (sp - 8 * (q + Z.of_nat 0 + 1)) (obj_bytes o8)) b) as [A B]. split.
-      + rewrite A, acc_mark. unfold accessible at 2, poke. cbn [cm_acc obj_bytes o8 fo_size Z.to_nat].
-        fold (accessible m b). rewrite <- orb_assoc. f_equal. unfold inrb.
-        zcase.
+      + rewrite A, acc_mark, acc_poke. cbn [obj_bytes o8 fo_size Z.to_nat]. unfold inr8, inrb.
+        destruct (accessible m b); zcase.
       + intros Hb. rewrite B by lia. unfold byte_at at 1, mark. cbn [cm_bytes]. fold (byte_at (poke m (sp - 8 * (q + Z.of_nat 0 + 1)) (obj_bytes o8) 0) b).
-        apply byte_poke_out'. unfold obj_bytes, o8. cbn [fo_size]. change (Z.of_nat (Z.to_nat 8)) with 8. lia.
+        apply byte_poke_out. unfold obj_bytes, o8. cbn [fo_size]. change (Z.of_nat (Z.to_nat 8)) with 8. lia.
   Qed.
 
   Lemma unmark_rep n : forall q m b,
@@ -249,8 +192,8 @@ Section Objs.
       replace (map (fun x => 8 * (q + Z.of_nat (S x) + 1)) (seq 0 n)) with (fo_offs (8 * (q + 1)) (repeat o8 n))
         by (rewrite fo_offs_rep; apply map_ext; intros; lia).
       destruct (IH (q + 1) (unmark m (sp - 8 * (q + Z.of_nat 0 + 1)) (obj_bytes o8)) b) as [A B]. split.
-      + rewrite A, acc_unmark. cbn [obj_bytes o8 fo_size Z.to_nat]. rewrite <- andb_assoc. f_equal. unfold inrb.
-        zcase.
+      + rewrite A, acc_unmark. cbn [obj_bytes o8 fo_size Z.to_nat]. unfold inr8, inrb.
+        destruct (accessible m b); zcase.
       + rewrite B. reflexivity.
   Qed.
 

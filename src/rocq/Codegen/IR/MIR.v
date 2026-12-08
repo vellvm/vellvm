@@ -2,7 +2,7 @@
 
 From Stdlib Require Import ZArith List String Bool PArith.
 From Stdlib Require Import FSets.FMapPositive.
-From ITree Require Import ITree.
+From ITree Require Import ITree Eq.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem Sem.FunSem Target.Desc.
 Import ListNotations ITreeNotations.
@@ -83,6 +83,8 @@ Section Syntax.
 
   Definition fun_blocks (f : mfun opc R) : list (bid * mblock opc R) := PositiveMap.elements (mf_blocks f).
 
+  Definition max_bid (f : mfun opc R) : bid := fold_left Pos.max (map fst (fun_blocks f)) 1%positive.
+
   Definition preds (f : mfun opc R) (b : bid) : list bid :=
     map fst (filter (fun '(_, blk) => existsb (Pos.eqb b) (mterm_succs (mb_term blk))) (fun_blocks f)).
 End Syntax.
@@ -100,6 +102,9 @@ Section Sem.
 
   Definition rd (st : mstate) (r : R) : itree (CallC +' CgE) i64 :=
     of_opt "unset register" (ms_regs st r).
+  Lemma rd_some st r w : ms_regs st r = Some w -> rd st r = Ret w.
+  Proof. unfold rd. now intros ->. Qed.
+
   Fixpoint rds (st : mstate) (rs : list R) : itree (CallC +' CgE) (list i64) :=
     match rs with [] => Ret [] | r :: rs => v <- rd st r;; vs <- rds st rs;; Ret (v :: vs) end.
 
@@ -142,6 +147,13 @@ Section Sem.
     | [] => Ret st
     | i :: l => st' <- exec_instr fn f sp st i;; exec_body fn f sp st' l
     end.
+
+  Lemma exec_body_app fn f sp l1 l2 : forall st,
+    exec_body fn f sp st (l1 ++ l2) ≅ ITree.bind (exec_body fn f sp st l1) (fun st' => exec_body fn f sp st' l2).
+  Proof.
+    induction l1 as [|i l1 IH]; intros st; cbn [exec_body app]; [now rewrite bind_ret_l|].
+    rewrite bind_bind. eapply eqit_bind'; [reflexivity|]. intros ? ? <-; apply IH.
+  Qed.
 
   Definition phi_move (pred : bid) (phis : list (R * list (bid * R))) (st : mstate)
     : itree (CallC +' CgE) mstate :=

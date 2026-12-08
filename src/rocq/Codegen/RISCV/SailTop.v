@@ -127,8 +127,6 @@ Lemma post_x s r : (0 < r < 32)%N -> get (R64 (xreg r)) (post s) = get (R64 (xre
 Proof. intros Hr. unfold post. rsimp. reflexivity. Qed.
 Lemma post_pc s : get (R64 T.PC) (post s) = get (R64 T.nextPC) s.
 Proof. unfold post. rsimp. reflexivity. Qed.
-Lemma post_mem s : RV.s_mem (post s) = RV.s_mem s.
-Proof. reflexivity. Qed.
 
 (** ** Words *)
 
@@ -181,25 +179,7 @@ Qed.
 
 (** ** Memory *)
 
-Lemma zkey_inj a b : zkey a = zkey b -> a = b.
-Proof. destruct a, b; cbn; congruence. Qed.
-
-Lemma write_bytes_spec m ad n x a : RV.write_bytes m ad n x a =
-  if (ad <=? a) && (a <? ad + Z.of_nat n) then Z_to_bv 8 (x / 2 ^ (8 * (a - ad))) else m a.
-Proof.
-  revert ad x. induction n as [|n IH]; intros ad x; cbn [RV.write_bytes].
-  - destruct (Z.leb_spec ad a), (Z.ltb_spec a (ad + Z.of_nat 0)); cbn [andb]; try lia; reflexivity.
-  - destruct (Z.eqb_spec a ad) as [->|N].
-    + rewrite Z.leb_refl, (proj2 (Z.ltb_lt _ _)) by lia. cbn [andb].
-      now rewrite Z.sub_diag, Z.mul_0_r, Z.pow_0_r, Z.div_1_r.
-    + rewrite IH.
-      destruct (Z.leb_spec (ad + 1) a), (Z.ltb_spec a (ad + 1 + Z.of_nat n)),
-        (Z.leb_spec ad a), (Z.ltb_spec a (ad + Z.of_nat (S n))); cbn [andb]; try lia; try reflexivity.
-      f_equal. rewrite Z.div_div by lia. f_equal.
-      replace (8 * (a - ad)) with (8 + 8 * (a - (ad + 1))) by lia. rewrite Z.pow_add_r by lia. reflexivity.
-Qed.
-
-Lemma find_poke_bytes bs ad n x a :
+Lemma find_poke_encode bs ad n x a :
   PositiveMap.find (zkey a) (poke_bytes bs ad (encode_le n x)) =
   if (ad <=? a) && (a <? ad + Z.of_nat n) then Some (repr (x / 2 ^ (8 * (a - ad)))) else PositiveMap.find (zkey a) bs.
 Proof.
@@ -226,12 +206,12 @@ Lemma stack_store (m : Z -> bv 8) cm ad x a :
   m a = Z_to_bv 8 (unsigned (byte_at cm a)) ->
   RV.write_bytes m ad 8 x a = Z_to_bv 8 (unsigned (byte_at (poke cm ad 8 x) a)).
 Proof.
-  intros H. rewrite write_bytes_spec. unfold byte_at, poke at 1. cbn [cm_bytes].
-  rewrite find_poke_bytes. destruct (_ && _); [now rewrite byte8 | exact H].
+  intros H. rewrite wb_spec. unfold byte_at, poke at 1. cbn [cm_bytes].
+  rewrite find_poke_encode. destruct (_ && _); [now rewrite byte8 | exact H].
 Qed.
 
 Lemma write_bytes_out m ad n x a : a < ad -> RV.write_bytes m ad n x a = m a.
-Proof. intros H. rewrite write_bytes_spec. now rewrite (proj2 (Z.leb_gt _ _)) by lia. Qed.
+Proof. intros H. rewrite wb_spec. now rewrite (proj2 (Z.leb_gt _ _)) by lia. Qed.
 
 Lemma read_peek (m : Z -> bv 8) cm ad :
   (forall a, ad <= a < ad + 8 -> m a = Z_to_bv 8 (unsigned (byte_at cm a))) ->

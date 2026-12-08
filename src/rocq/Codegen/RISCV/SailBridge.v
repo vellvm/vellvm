@@ -36,12 +36,6 @@ Proof.
   reflexivity.
 Qed.
 
-Lemma to_bv_inj x y : to_bv x = to_bv y -> x = y.
-Proof.
-  intros H. apply (f_equal bv_unsigned) in H. rewrite !to_bv_unsigned in H.
-  rewrite <- (repr_unsigned x), <- (repr_unsigned y), H. reflexivity.
-Qed.
-
 Lemma to_bv_of_bv (b : bv 64) : to_bv (repr (bv_unsigned b)) = b.
 Proof. rewrite to_bv_repr. apply BV.Z_to_bv_bv_unsigned. Qed.
 
@@ -68,9 +62,6 @@ Proof. rewrite add_unsigned, to_bv_repr. bv_wrapped. Qed.
 
 Lemma to_bv_sub x y : to_bv (sub x y) = BV.bv_sub (to_bv x) (to_bv y).
 Proof. unfold sub. rewrite to_bv_repr. bv_wrapped. Qed.
-
-Lemma to_bv_mul x y : to_bv (mul x y) = BV.bv_mul (to_bv x) (to_bv y).
-Proof. unfold mul. rewrite to_bv_repr. bv_wrapped. Qed.
 
 (** Operations whose [bv] result is built without wrapping. *)
 Lemma to_bv_bv (b : bv 64) z : bv_unsigned b = z -> Z_to_bv 64 z = b.
@@ -99,12 +90,6 @@ Proof. unfold shr. rewrite to_bv_repr. bv_wrapped. Qed.
 Lemma eq_bv x y : eq x y = (bv_unsigned (to_bv x) =? bv_unsigned (to_bv y)).
 Proof. rewrite !to_bv_unsigned. unfold eq. destruct (zeq _ _); symmetry; [apply Z.eqb_eq | apply Z.eqb_neq]; auto. Qed.
 
-Lemma eq_bv_iff x y : eq x y = true <-> to_bv x = to_bv y.
-Proof.
-  rewrite eq_bv, Z.eqb_eq. split; [|now intros ->].
-  intros H. now apply BV.bv_eq.
-Qed.
-
 Lemma lt_bv x y : lt x y = (bv_signed (to_bv x) <? bv_signed (to_bv y)).
 Proof. rewrite !to_bv_signed. unfold lt. destruct (zlt _ _); symmetry; [apply Z.ltb_lt | apply Z.ltb_ge]; lia. Qed.
 
@@ -112,10 +97,6 @@ Lemma ltu_bv x y : ltu x y = (bv_unsigned (to_bv x) <? bv_unsigned (to_bv y)).
 Proof. rewrite !to_bv_unsigned. unfold ltu. destruct (zlt _ _); symmetry; [apply Z.ltb_lt | apply Z.ltb_ge]; lia. Qed.
 
 (** ** Extension: immediates and narrower words *)
-
-Lemma to_bv_zero_extend {n} (b : bv n) : (n <= 64)%N ->
-  BV.bv_zero_extend 64 b = to_bv (repr (bv_unsigned b)).
-Proof. intros _. rewrite to_bv_repr. apply BV.bv_eq. now rewrite BV.Z_to_bv_unsigned, BV.bv_zero_extend_unsigned'. Qed.
 
 Lemma to_bv_sign_extend {n} (b : bv n) :
   BV.bv_sign_extend 64 b = to_bv (repr (bv_signed b)).
@@ -135,10 +116,3 @@ Qed.
 Lemma to_bv_imm k i : (0 < k)%N -> - 2 ^ (Z.of_N k - 1) <= i < 2 ^ (Z.of_N k - 1) ->
   BV.bv_sign_extend 64 (Z_to_bv k i) = to_bv (repr i).
 Proof. intros. rewrite to_bv_sign_extend, bv_signed_imm; auto. Qed.
-
-Lemma to_bv_uimm k i : (k <= 64)%N -> 0 <= i < 2 ^ Z.of_N k ->
-  BV.bv_zero_extend 64 (Z_to_bv k i) = to_bv (repr i).
-Proof.
-  intros Hk Hi. rewrite to_bv_zero_extend by lia. f_equal. f_equal.
-  apply BV.Z_to_bv_small. unfold BV.bv_modulus. lia.
-Qed.

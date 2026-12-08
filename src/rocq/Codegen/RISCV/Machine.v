@@ -4,7 +4,7 @@ From Stdlib Require Import ZArith NArith List String PArith Bool.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem RISCV.Instr Emit.Image.
+From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem RISCV.Target RISCV.Instr Emit.Image.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -15,8 +15,6 @@ Definition rget (ms : rvm_state) (r : N) : i64 :=
   match PositiveMap.find (N.succ_pos r) (regs ms) with Some v => v | None => zero end.
 Definition rset (r : N) (v : i64) (rs : PositiveMap.tree i64) : PositiveMap.tree i64 :=
   if (r =? 0)%N then rs else PositiveMap.add (N.succ_pos r) v rs.
-
-Definition b64 (b : bool) : i64 := if b then one else zero.
 
 Definition rr_sem (f : rfun) (x y : i64) : i64 :=
   let s := and y (repr 63) in
@@ -87,6 +85,17 @@ Definition rvm (img : image) (args : list i64) : itree CgE i64 :=
     | ROom => oom "out of stack"
     | RFail m => fail m
     end) (rvm_init img args).
+
+Definition rvm_body (img : image) (ms : rvm_state) : itree CgE (rvm_state + i64) :=
+  match rvm_step img ms with
+  | RNext ms' => Ret (inl ms')
+  | RHalt v => Ret (inr v)
+  | ROom => oom "out of stack"
+  | RFail m => fail m
+  end.
+
+Lemma rvm_iter img args : rvm img args = ITree.iter (rvm_body img) (rvm_init img args).
+Proof. reflexivity. Qed.
 
 (** Fuelled executable version: the halting value of [a0] as a signed integer. *)
 Fixpoint rvm_loop (fuel : nat) (img : image) (ms : rvm_state) : option Z :=

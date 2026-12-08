@@ -16,8 +16,6 @@ Section PhiElim.
                 | Some (_, s) => [(d, s)] | None => [] end) (mb_phis b) in
     map (fun '(d, s) => MCopy d s) (parmove (preg_eqb T) (tmp0 T) ms).
 
-  Definition max_bid (f : mf) : bid := fold_left Pos.max (map fst (fun_blocks f)) 1%positive.
-
   (** Process the edge [p -> s] (one successor slot): returns the new target of the slot. *)
   Definition lower_edge (f : mf) (blocks : PositiveMap.tree mb) (next : bid) (p s : bid) (jmp : bool)
     : PositiveMap.tree mb * bid * bid :=

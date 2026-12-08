@@ -4,7 +4,7 @@ From Stdlib Require Import ZArith String List Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.MIR IR.MAbi Target.Desc Machine.Parmove Machine.CallConv.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
@@ -14,18 +14,6 @@ Open Scope Z_scope.
 Section Gen.
   Context {D1 D2 : Type -> Type} (RC : prerel D1 D2) (RC' : postrel D1 D2).
 
-  Lemma fr_fail_l {R1 R2 A} (RR : R1 -> R2 -> Prop) msg (k : A -> itree (D1 +' CgE) R1) t :
-    frefines RC RC' RR (ITree.bind (fail msg) k) t.
-  Proof. unfold frefines, fail, cg_abort. rewrite bind_bind. apply ruttc_trigger_cutl. do 2 constructor. Qed.
-
-  Lemma fr_fail_l0 {R1 R2} (RR : R1 -> R2 -> Prop) msg t :
-    frefines RC RC' RR (fail msg) t.
-  Proof. unfold fail, cg_abort. apply ruttc_trigger_cutl. do 2 constructor. Qed.
-
-  Lemma fr_ub_l {R1 R2 A} (RR : R1 -> R2 -> Prop) msg (k : A -> itree (D1 +' CgE) R1) t :
-    frefines RC RC' RR (ITree.bind (ub msg) k) t.
-  Proof. unfold frefines, ub, cg_abort. rewrite bind_bind. apply ruttc_trigger_cutl. do 2 constructor. Qed.
-
   Lemma fr_oom_r {R1 R2 A} (RR : R1 -> R2 -> Prop) msg (k : A -> itree (D2 +' CgE) R2) t :
     frefines RC RC' RR t (ITree.bind (oom msg) k).
   Proof. unfold frefines, oom, cg_abort. rewrite bind_bind. apply ruttc_trigger_cutr. do 2 constructor. Qed.
@@ -33,34 +21,9 @@ Section Gen.
   Lemma fr_oom_r0 {R1 R2} (RR : R1 -> R2 -> Prop) msg t :
     frefines RC RC' RR t (oom msg).
   Proof. unfold oom, cg_abort. apply ruttc_trigger_cutr. do 2 constructor. Qed.
-
-  Lemma sum_postrel_inl_inv A B (c : D1 A) a (d : D2 B) b :
-    @sum_postrel D1 CgE D2 CgE RC' FF6 A B (inl1 c) a (inl1 d) b -> RC' A B c a d b.
-  Proof. intros H. apply sum_postrel_inv in H. exact H. Qed.
-
-  Lemma fr_call {R1 R2 A B} (RR : R1 -> R2 -> Prop) (c : D1 A) (d : D2 B)
-    (k1 : A -> itree (D1 +' CgE) R1) (k2 : B -> itree (D2 +' CgE) R2) :
-    RC A B c d -> (forall a b, RC' A B c a d b -> frefines RC RC' RR (k1 a) (k2 b)) ->
-    frefines RC RC' RR (ITree.bind (trigger c) k1) (ITree.bind (trigger d) k2).
-  Proof.
-    intros H Hk. apply ruttc_trigger'.
-    - cbn. constructor. exact H.
-    - intros a b Hab. apply Hk. cbn in Hab. apply sum_postrel_inl_inv. exact Hab.
-  Qed.
 End Gen.
 
 (** ** Lists and maps. *)
-Lemma nodupa_nodup {A} (l : list (positive * A)) :
-  SetoidList.NoDupA (@PositiveMap.eq_key A) l -> NoDup (map fst l).
-Proof.
-  induction 1 as [|[k x] l Hn Hd IH]; constructor; auto.
-  intros Hin. apply Hn. apply in_map_iff in Hin as [[k' y] [Hk Hin]]. cbn in Hk; subst k'.
-  apply SetoidList.InA_alt. exists (k, y). split; [reflexivity | auto].
-Qed.
-
-Lemma elements_nodup {A} (m : PositiveMap.tree A) : NoDup (map fst (PositiveMap.elements m)).
-Proof. apply nodupa_nodup, PositiveMap.elements_3w. Qed.
-
 (** A [res]-fold that adds one entry per element. *)
 Lemma fold_step_ok {X Y S : Type} (step : res (PositiveMap.tree Y * S) -> bid * X -> res (PositiveMap.tree Y * S))
   (P : bid -> X -> Y -> Prop)
@@ -81,21 +44,6 @@ Proof.
     + intros b' x' [Heq | Hi].
       * inversion Heq; subst. exists y. split; auto. rewrite Hk by auto. apply PositiveMap.gss.
       * auto.
-Qed.
-
-Lemma fold_add_find {Y} (l : list (bid * Y)) m0 b y :
-  NoDup (map fst l) -> In (b, y) l ->
-  PositiveMap.find b (fold_left (fun m '(b, blk) => PositiveMap.add b blk m) l m0) = Some y.
-Proof.
-  assert (Hkeep : forall (l : list (bid * Y)) (m0 : PositiveMap.tree Y) k, ~ In k (map fst l) ->
-    PositiveMap.find k (fold_left (fun m '(b, blk) => PositiveMap.add b blk m) l m0) = PositiveMap.find k m0).
-  { clear. induction l as [|[b' y'] l IH]; intros m1 k Hk; cbn in *; auto.
-    rewrite IH by tauto. apply PositiveMap.gso. intros ->; tauto. }
-  revert m0; induction l as [|[b' y'] l IH]; intros m0 Hnd Hin; cbn in *; [contradiction|].
-  inversion Hnd as [|? ? Hn Hnd']; subst.
-  destruct Hin as [Heq | Hin].
-  - inversion Heq; subst. rewrite Hkeep by auto. apply PositiveMap.gss.
-  - auto.
 Qed.
 
 Lemma in_fst_combine {A B} (x : A) (l1 : list A) (l2 : list B) : In x (map fst (combine l1 l2)) -> In x l1.
@@ -135,12 +83,7 @@ Section Gen2.
   Lemma fr_of_opt_l {R1 R2 A} (RR : R1 -> R2 -> Prop) msg (o : option A) (k : A -> itree (D1 +' CgE) R1) t :
     (forall x, o = Some x -> frefines RC RC' RR (k x) t) ->
     frefines RC RC' RR (ITree.bind (of_opt msg o) k) t.
-  Proof. intros H. destruct o; cbn. rewrite bind_ret_l; auto. apply fr_fail_l. Qed.
-
-  Lemma fr_of_opt_ub_l {R1 R2 A} (RR : R1 -> R2 -> Prop) msg (o : option A) (k : A -> itree (D1 +' CgE) R1) t :
-    (forall x, o = Some x -> frefines RC RC' RR (k x) t) ->
-    frefines RC RC' RR (ITree.bind (of_opt_ub msg o) k) t.
-  Proof. intros H. destruct o; cbn. rewrite bind_ret_l; auto. apply fr_ub_l. Qed.
+  Proof. intros H. destruct o; cbn. rewrite bind_ret_l; auto. apply frefines_fail_bind_l. Qed.
 End Gen2.
 
 Lemma fr_rds {D2 R1 R2} RC RC' (RR : R1 -> R2 -> Prop) {Rg} (st : @mstate Rg) l
@@ -173,12 +116,10 @@ Section CC.
   Abbreviation MS := (@mstate (preg T)).
   Abbreviation AS := (astate T).
 
-  Lemma peqb_true a b : preg_eqb T a b = true <-> a = b.
-  Proof. unfold preg_eqb; destruct (preg_eq T a b); split; congruence. Qed.
   Lemma peqb_refl a : preg_eqb T a a = true.
-  Proof. apply peqb_true; auto. Qed.
+  Proof. apply (preg_eqb_spec T); auto. Qed.
   Lemma peqb_false a b : a <> b -> preg_eqb T a b = false.
-  Proof. intros H; destruct (preg_eqb T a b) eqn:E; auto; apply peqb_true in E; congruence. Qed.
+  Proof. intros H; destruct (preg_eqb T a b) eqn:E; auto; apply (preg_eqb_spec T) in E; congruence. Qed.
 
   Lemma rupd_eq (rs : RF) r v : rupd T rs r v r = v.
   Proof. unfold rupd; rewrite peqb_refl; auto. Qed.
@@ -198,14 +139,6 @@ Section CC.
     rewrite peqb_false by (intros ->; tauto). auto.
   Qed.
 
-  Lemma par_nth ms rs : forall i d s, NoDup (map fst ms) -> nth_error ms i = Some (d, s) -> par ms rs d = rs s.
-  Proof.
-    induction ms as [|[d' s'] ms IH]; intros [|i] d s Hnd H; cbn in *; try discriminate.
-    - inversion H; subst. rewrite peqb_refl; auto.
-    - inversion Hnd; subst. rewrite peqb_false; eauto.
-      intros ->. apply nth_error_In in H. apply (in_map fst) in H. cbn in H. tauto.
-  Qed.
-
   Lemma par_firstn ds ss rs : NoDup ds -> (length ss <= length ds)%nat ->
     map (par (combine ds ss) rs) (firstn (length ss) ds) = map rs ss.
   Proof.
@@ -214,9 +147,6 @@ Section CC.
     rewrite <- (IH ss) by (auto; lia). apply map_ext_in. intros x Hx.
     apply in_firstn_l in Hx. rewrite peqb_false; auto. intros ->; tauto.
   Qed.
-
-  Lemma rd_nz (rs : RF) r : r <> zero T -> MAbi.rd T rs r = rs r.
-  Proof. intros H; unfold MAbi.rd; rewrite peqb_false; auto. Qed.
 
   Lemma abi_copies fn f sp0 l (st : AS) :
     (forall d s, In (d, s) l -> s <> zero T) ->
@@ -414,31 +344,31 @@ Section CC.
         unfold exec_op. rewrite bind_bind.
         destruct (op_sem T o (rget_all T (as_regs T t) ss)) eqn:Ho; cbn [of_opt].
         + rewrite !bind_ret_l. apply frefines_ret. apply match_set; auto.
-        + apply fr_fail_l.
+        + apply frefines_fail_bind_l.
       - destruct Hok as [Hs Hd]. unfold MIR.rd. apply fr_of_opt_l. intros x Hx.
         rewrite (rok_val _ _ _ _ _ Hm Hs Hx). apply frefines_ret. apply match_set; auto.
       - rewrite Hobjs. apply frefines_ret. apply match_set; auto.
       - destruct Hok as [Hb Hd]. unfold MIR.rd. apply fr_of_opt_l. intros a Ha.
         rewrite (rok_val _ _ _ _ _ Hm Hb Ha).
-        destruct (ld_spec T o) as [[[n sx] off]|]; [|apply fr_fail_l0].
+        destruct (ld_spec T o) as [[[n sx] off]|]; [|apply frefines_fail_l].
         replace (load (as_mem T t) _ n) with (load (ms_mem s) (unsigned (add a (repr off))) n) by (rewrite Hmem; auto).
         destruct (load (ms_mem s) (unsigned (add a (repr off))) n); cbn [of_opt_ub].
         + rewrite !bind_ret_l. apply frefines_ret. apply match_set; auto.
-        + apply fr_ub_l.
+        + apply frefines_ub_bind_l.
       - destruct Hok as [Hs Hb]. unfold MIR.rd. apply fr_of_opt_l. intros x Hx. apply fr_of_opt_l. intros a Ha.
         rewrite (rok_val _ _ _ _ _ Hm Hs Hx), (rok_val _ _ _ _ _ Hm Hb Ha).
-        destruct (st_spec T o) as [[n off]|]; [|apply fr_fail_l0].
+        destruct (st_spec T o) as [[n off]|]; [|apply frefines_fail_l].
         replace (store (as_mem T t) _ n _) with (store (ms_mem s) (unsigned (add a (repr off))) n (unsigned x)) by (rewrite Hmem; auto).
         destruct (store (ms_mem s) (unsigned (add a (repr off))) n (unsigned x)); cbn [of_opt_ub].
         + rewrite !bind_ret_l. apply frefines_ret. split; [|split]; cbn; auto.
-        + apply fr_ub_l.
+        + apply frefines_ub_bind_l.
       - replace (as_slots T t k) with (ms_slots s k) by (rewrite Hsl; auto). destruct (ms_slots s k) eqn:Hk; cbn [of_opt].
         + rewrite !bind_ret_l. apply frefines_ret. apply match_set; auto.
-        + apply fr_fail_l.
+        + apply frefines_fail_bind_l.
       - unfold MIR.rd. apply fr_of_opt_l. intros x Hx. rewrite (rok_val _ _ _ _ _ Hm Hok Hx).
         apply frefines_ret. split; [|split]; cbn; auto. rewrite Hsl; reflexivity.
       - exfalso. eapply Hnc; reflexivity.
-      - apply fr_fail_l0.
+      - apply frefines_fail_l.
     Qed.
 
     Lemma pm_args_nz (args : list (preg T)) : Forall (fun r => In r A) args ->
@@ -488,7 +418,7 @@ Section CC.
         rewrite abi_body_app, abi_copies by (apply pm_args_nz; auto). rewrite bind_ret_l.
         cbn [app abi_body abi_instr]. rewrite !bind_bind.
         set (rsm := seq_exec (parmove (preg_eqb T) (tmp0 T) (combine (arg_regs T) args)) (as_regs T t)).
-        apply fr_call.
+        apply frefines_call.
         + cbn [cc_pre as_regs as_mem as_slots]. split; [auto|]. split; [auto|]. split; [|split].
           * rewrite rupd_neq by (apply (cc_sp_ra Ht)). rewrite rupd_eq.
             apply unsigned_repr. pose proof (ce_limit He). pose proof (ce_fsz He fn). lia.
@@ -560,13 +490,13 @@ Section CC.
         destruct (br_sem T o (rget_all T (as_regs T t') ss)) as [cb|]; cbn [of_opt].
         + rewrite !bind_ret_l. apply frefines_ret. constructor. split; [auto|].
           split; [destruct cb; intros ->; auto|]. eapply match_st_false; eauto.
-        + apply fr_fail_l.
+        + apply frefines_fail_bind_l.
       - assert (Hn : forall r0, mb_term blk <> MRet r0) by (intros r0; rewrite Htm; discriminate). rewrite Htm in Hn.
         destruct (Hnret Hn) as [Hb' Htm']. rewrite Hb', Htm', abi_pm by auto.
-        eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hm'. apply fr_fail_l0.
+        eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hm'. apply frefines_fail_l.
       - assert (Hn : forall r0, mb_term blk <> MRet r0) by (intros r0; rewrite Htm; discriminate). rewrite Htm in Hn.
         destruct (Hnret Hn) as [Hb' Htm']. rewrite Hb', Htm', abi_pm by auto.
-        eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hm'. apply fr_fail_l0.
+        eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hm'. apply frefines_fail_l.
     Qed.
   End Sim.
 
@@ -621,7 +551,7 @@ Section CC.
       + destruct (PositiveMap.find c' (mf_blocks f)) as [blk|] eqn:Hfb.
         * destruct (Hbl c' blk (PositiveMap.elements_correct _ _ Hfb)) as (blk' & HP & Hfb').
           subst pm. eapply block_sim; eauto.
-        * unfold mir_block. rewrite Hfb. cbn [of_opt]. apply fr_fail_l.
+        * unfold mir_block. rewrite Hfb. cbn [of_opt]. apply frefines_fail_bind_l.
       + intros r1 r2 Hr. destruct Hr as [[n s'] [n' t'] (-> & Hne & Hm') | [v m1] [rs1 m1'] H];
           apply frefines_ret; constructor.
         * split; [auto|]. split; [auto|]. apply Pos.eqb_neq in Hne. rewrite Hne. exact Hm'.

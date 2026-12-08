@@ -3,7 +3,7 @@
 
 From Stdlib Require Import ZArith List String Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.FunSem IR.MIR IR.MAbi Target.Desc Target.Proofs
   Analysis.Dom Analysis.Domproof Analysis.Live Analysis.SSA Analysis.SSAproof
   RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos Machine.Parmove Machine.Parmoveproof
   Machine.PhiElim Machine.PhiElimproof Machine.CallConv Machine.CallConvproof Machine.Frame
@@ -13,15 +13,6 @@ From Vellvm.Codegen Require RegAlloc.HackGoosproof RegAlloc.SpillWF Machine.DCEp
   ISel.LegalizeTypesproof ISel.Scheduleproof Machine.Expandproof Emit.Flatten.
 Import ListNotations.
 
-Lemma NoDup_map_inj {X Y} (g : X -> Y) l :
-  NoDup l -> (forall x y, In x l -> In y l -> g x = g y -> x = y) -> NoDup (map g l).
-Proof.
-  induction 1 as [|x l Hx Hl IH]; intros Hi; cbn; constructor.
-  - intros Hin. apply in_map_iff in Hin as (y & Hy & Hin).
-    assert (y = x) as -> by (apply Hi; cbn; auto). contradiction.
-  - apply IH. intros a b Ha Hb. apply Hi; cbn; auto.
-Qed.
-
 Section CCOk.
   Context (T : TargetData) (TP : TargetProofs T).
   Abbreviation A := (alloc_regs T).
@@ -29,15 +20,12 @@ Section CCOk.
   Abbreviation mb := (mblock (opc T) (preg T)).
   Abbreviation mi := (minstr (opc T) (preg T)).
 
-  Lemma peqb_iff a b : preg_eqb T a b = true <-> a = b.
-  Proof. apply PhiElimproof.preg_eqb_spec. Qed.
-
   Lemma alloc_ok r : In r A -> is_callee_saved T r = true /\ r <> tmp0 T /\ ~ In r (arg_regs T) /\ r <> zero T.
   Proof.
     intros H. pose proof (tp_alloc_special T TP r H) as Hs. unfold special_regs in Hs.
     split; [|split; [|split]].
     - unfold is_callee_saved. apply orb_true_iff. right. apply existsb_exists.
-      exists r. split; [exact (tp_alloc_saved T TP r H) | now apply peqb_iff].
+      exists r. split; [exact (tp_alloc_saved T TP r H) | now apply (preg_eqb_spec T)].
     - intros ->. apply Hs. cbn. tauto.
     - exact (tp_alloc_args T TP r H).
     - intros ->. apply Hs. cbn. tauto.
@@ -85,14 +73,14 @@ Section CCOk.
     split.
     - unfold rok, dok. split; [|exact Hd].
       destruct Hs2 as [Hs2| ->]; [now left|right]. split; [|reflexivity].
-      unfold vtmp in Hs. now rewrite (proj2 (peqb_iff _ _) eq_refl) in Hs.
+      unfold vtmp in Hs. now rewrite (proj2 (preg_eqb_spec T _ _) eq_refl) in Hs.
     - apply IH; [intros; apply Hl; now right|].
       eapply reads_ok_ext; [|exact Hr]. intros r. unfold updv. rewrite Hs. unfold vtmp, nflag.
       destruct (preg_eqb T r d) eqn:E1.
-      + apply peqb_iff in E1; subst r. now destruct (preg_eqb T d (tmp0 T)).
-      + destruct (preg_eqb T r (tmp0 T)) eqn:E2; [|reflexivity]. apply peqb_iff in E2; subst r.
-        destruct (preg_eqb T d (tmp0 T)) eqn:E3; [|reflexivity]. apply peqb_iff in E3; subst d.
-        now rewrite (proj2 (peqb_iff _ _) eq_refl) in E1.
+      + apply (preg_eqb_spec T) in E1; subst r. now destruct (preg_eqb T d (tmp0 T)).
+      + destruct (preg_eqb T r (tmp0 T)) eqn:E2; [|reflexivity]. apply (preg_eqb_spec T) in E2; subst r.
+        destruct (preg_eqb T d (tmp0 T)) eqn:E3; [|reflexivity]. apply (preg_eqb_spec T) in E3; subst d.
+        now rewrite (proj2 (preg_eqb_spec T _ _) eq_refl) in E1.
   Qed.
 
   Lemma phi_pairs_cons p d args phis :
@@ -132,11 +120,11 @@ Section CCOk.
       apply phi_pairs_in in Hx as (args & q & H1 & H2).
       exact (conj (proj2 (HA _ _ _ _ H1 H2)) (Hst _ _ _ _ H1 H2)). }
     apply copies_bok.
-    - intros d s Hin. destruct (parmove_regs (preg_eqb T) peqb_iff (tmp0 T) ms Hnd' Ht' d s Hin)
+    - intros d s Hin. destruct (parmove_regs (preg_eqb T) (preg_eqb_spec T) (tmp0 T) ms Hnd' Ht' d s Hin)
         as [[Hd|Hd] [Hs|Hs]]; split; auto; left; first [now apply Hf | now apply Hsn].
-    - apply (parmove_reads_ok _ peqb_iff); auto. intros x Hx. destruct (Hsn x Hx) as [_ Hne]. unfold vtmp.
+    - apply (parmove_reads_ok _ (preg_eqb_spec T)); auto. intros x Hx. destruct (Hsn x Hx) as [_ Hne]. unfold vtmp.
       destruct (preg_eqb T x (tmp0 T)) eqn:E; [|reflexivity].
-      apply peqb_iff in E. contradiction.
+      apply (preg_eqb_spec T) in E. contradiction.
   Qed.
 
   (** ** Phi elimination preserves the discipline *)
@@ -144,7 +132,7 @@ Section CCOk.
   Section PE.
     Context (f : mf).
     Abbreviation fb := (mf_blocks f).
-    Abbreviation mx := (max_bid T f).
+    Abbreviation mx := (max_bid f).
 
     Hypothesis HF1 : forall c b, PositiveMap.find c fb = Some b ->
       (forall i, In i (mb_body b) -> regs_in i) /\ (forall r, In r (term_uses (mb_term b)) -> In r A) /\
@@ -270,14 +258,12 @@ Section CCOk.
 
     Abbreviation f := (map_fun s f1).
 
-    Lemma find_col c : PositiveMap.find c (mf_blocks f) = option_map (map_block s) (PositiveMap.find c (mf_blocks f1)).
-    Proof. apply find_map. Qed.
-
     Lemma col_HF1 c b : PositiveMap.find c (mf_blocks f) = Some b ->
       (forall i, In i (mb_body b) -> regs_in i) /\ (forall r, In r (term_uses (mb_term b)) -> In r A) /\
       ~ In (mf_entry f) (mterm_succs (mb_term b)).
     Proof.
-      rewrite find_col. destruct (PositiveMap.find c (mf_blocks f1)) as [b1|] eqn:Hb1; cbn; [|discriminate].
+      change (mf_blocks f) with (PositiveMap.map (map_block s) (mf_blocks f1)). rewrite find_map.
+      destruct (PositiveMap.find c (mf_blocks f1)) as [b1|] eqn:Hb1; cbn; [|discriminate].
       intros [= <-]. cbn [map_block mb_body mb_term]. split; [|split].
       - intros i Hi. apply in_map_iff in Hi as (i1 & <- & Hi). apply In_nth_error in Hi as (k & Hk).
         split.
@@ -296,7 +282,8 @@ Section CCOk.
     Lemma col_HF3 c b d args q r : PositiveMap.find c (mf_blocks f) = Some b ->
       In (d, args) (mb_phis b) -> In (q, r) args -> In d A /\ In r A.
     Proof.
-      rewrite find_col. destruct (PositiveMap.find c (mf_blocks f1)) as [b1|] eqn:Hb1; cbn; [|discriminate].
+      change (mf_blocks f) with (PositiveMap.map (map_block s) (mf_blocks f1)). rewrite find_map.
+      destruct (PositiveMap.find c (mf_blocks f1)) as [b1|] eqn:Hb1; cbn; [|discriminate].
       intros [= <-] Hin Hq. cbn [map_block mb_phis] in Hin.
       apply in_map_iff in Hin as ([d1 args1] & Heq & Hin). inversion Heq; subst d args; clear Heq.
       apply in_map_iff in Hq as ([q1 r1] & Heq & Hq). inversion Heq; subst q r; clear Heq.
@@ -307,12 +294,13 @@ Section CCOk.
         exact (def_in _ (site_def _ _ Hst)).
     Qed.
 
-    Lemma col_HF4 : (mf_entry f <= max_bid T f)%positive.
+    Lemma col_HF4 : (mf_entry f <= max_bid f)%positive.
     Proof.
       cbn [mf_entry map_fun]. pose proof (ssa_entry _ P) as He. unfold block_ids in He.
       apply in_map_iff in He as ([k blk] & Hk & He). cbn in Hk; subst k.
       apply PositiveMap.elements_complete in He.
-      apply (key_le_max T f _ (map_block s blk)). rewrite find_col, He. reflexivity.
+      apply (key_le_max T f _ (map_block s blk)).
+      change (mf_blocks f) with (PositiveMap.map (map_block s) (mf_blocks f1)). rewrite find_map, He. reflexivity.
     Qed.
 
     Lemma col_params_nodup : NoDup (mf_params f).
@@ -369,12 +357,6 @@ Qed.
 
 (** ** Frame sizes are non-negative *)
 
-Lemma align_up_ge x a : (x <= align_up x a)%Z.
-Proof.
-  unfold align_up. destruct (a <=? 0)%Z eqn:E; [lia|]. apply Z.leb_gt in E.
-  pose proof (Z.div_mod (x + a - 1) a ltac:(lia)). pose proof (Z.mod_pos_bound (x + a - 1) a E). nia.
-Qed.
-
 Lemma fo_offs_ge objs : Forall (fun o => 0 <= fo_size o)%Z objs ->
   forall acc, Forall (fun z => acc <= z)%Z (fo_offs acc objs).
 Proof.
@@ -427,7 +409,7 @@ Proof.
   apply res_bind_ok in H as ([[code ras] pc] & _ & H). inversion H; subst img. auto.
 Qed.
 
-Lemma find_fsz (l : list (fname * afun ropc rreg)) g a : Asm.nodup_pos (map fst l) = true -> In (g, a) l ->
+Lemma find_fsz (l : list (fname * afun ropc rreg)) g a : nodup_pos (map fst l) = true -> In (g, a) l ->
   find (fun '(h, _) => Pos.eqb g h) (map (fun '(f, a) => (f, af_frame a)) l) = Some (g, af_frame a).
 Proof.
   induction l as [|[h b] l IH]; cbn; [tauto|]. intros Hnd Hin.
@@ -472,8 +454,8 @@ Proof. intros H ->. auto. Qed.
 Lemma rv_cc_target : cc_target T_rv.
 Proof.
   constructor.
-  1: intros ms rs r H1 H2 H3; exact (parmove_correct (preg_eqb T_rv) (peqb_iff T_rv) (tmp0 T_rv) ms rs H1 H2 r H3).
-  1: exact (parmove_regs (preg_eqb T_rv) (peqb_iff T_rv) (tmp0 T_rv)).
+  1: intros ms rs r H1 H2 H3; exact (parmove_correct (preg_eqb T_rv) (preg_eqb_spec T_rv) (tmp0 T_rv) ms rs H1 H2 r H3).
+  1: exact (parmove_regs (preg_eqb T_rv) (preg_eqb_spec T_rv) (tmp0 T_rv)).
   1: apply (NoDup_map_inv rnum); vm_compute; repeat constructor; cbn; intuition discriminate.
   all: try (apply rv_notin; vm_compute; intuition discriminate).
   all: try (apply rv_neq; vm_compute; discriminate).

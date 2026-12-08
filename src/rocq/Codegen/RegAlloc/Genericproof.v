@@ -5,32 +5,14 @@ From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Word Sem.CMem.
-From Vellvm.Codegen Require Import Sem.Events Sem.FunSem Lib.Res Lib.Refine Lib.RuttcFacts
+From Vellvm.Codegen Require Import Sem.Events Sem.FunSem Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts
   IR.MIR Target.Desc Analysis.Dom Analysis.Live Analysis.SSA Analysis.Domproof
   Analysis.Liveproof Analysis.SSAproof RegAlloc.Interface RegAlloc.Generic.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Local Open Scope nat_scope.
 
-Lemma fail_l {D1 D2 R1 R2} RC RC' (RR : R1 -> R2 -> Prop) msg (t : itree (D2 +' CgE) R2) :
-  @frefines D1 D2 _ _ RC RC' RR (fail msg) t.
-Proof. unfold fail, cg_abort. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
-
-Lemma fail_bind_l {D1 D2 R1 R2 S} RC RC' (RR : R1 -> R2 -> Prop) msg
-  (k : S -> itree (D1 +' CgE) R1) (t : itree (D2 +' CgE) R2) :
-  @frefines D1 D2 _ _ RC RC' RR (ITree.bind (fail msg) k) t.
-Proof. unfold fail, cg_abort, frefines. rewrite bind_bind. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
-
-Lemma ub_l {D1 D2 R1 R2} RC RC' (RR : R1 -> R2 -> Prop) msg (t : itree (D2 +' CgE) R2) :
-  @frefines D1 D2 _ _ RC RC' RR (ub msg) t.
-Proof. unfold ub, cg_abort. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
-
-Lemma ub_bind_l {D1 D2 R1 R2 S} RC RC' (RR : R1 -> R2 -> Prop) msg
-  (k : S -> itree (D1 +' CgE) R1) (t : itree (D2 +' CgE) R2) :
-  @frefines D1 D2 _ _ RC RC' RR (ITree.bind (ub msg) k) t.
-Proof. unfold ub, cg_abort, frefines. rewrite bind_bind. apply ruttc_trigger_cutl. now do 2 constructor. Qed.
-
-Ltac cutl := first [apply fail_l | apply fail_bind_l | apply ub_l | apply ub_bind_l].
+Ltac cutl := first [apply frefines_fail_l | apply frefines_fail_bind_l | apply frefines_ub_l | apply frefines_ub_bind_l].
 
 Lemma find_app' {A} (p : A -> bool) l1 l2 :
   find p (l1 ++ l2) = match find p l1 with Some x => Some x | None => find p l2 end.
@@ -41,7 +23,7 @@ Abbreviation FR RR t1 t2 := (frefines (@call_eq CallC) (@ans_eq CallC) RR t1 t2)
 Section Proof.
   Context (T : TargetData) (e : env) (s : vreg -> preg T).
 
-  Lemma preg_eqb_spec a b : reflect (a = b) (preg_eqb T a b).
+  Lemma preg_eqbP a b : reflect (a = b) (preg_eqb T a b).
   Proof. unfold preg_eqb. destruct (preg_eq T a b); constructor; auto. Qed.
 
   (** Overwrites in order: last write wins. *)
@@ -83,7 +65,7 @@ Section Proof.
     option_map hmap (find (fun '(d, _) => Pos.eqb v d) l).
   Proof.
     induction l as [|[d y] l IH]; intros H; simpl; [auto|].
-    destruct (preg_eqb_spec (s v) (s d)) as [E|E]; destruct (Pos.eqb_spec v d) as [->|N]; auto.
+    destruct (preg_eqbP (s v) (s d)) as [E|E]; destruct (Pos.eqb_spec v d) as [->|N]; auto.
     - exfalso. apply N. symmetry. apply (H d y); auto. left; auto.
     - congruence.
     - apply IH. intros d' y' Hd' E'. apply (H d' y'); [right|]; auto.
@@ -168,9 +150,9 @@ Section Proof.
   Proof.
     intros B N D (A & Hs & Hm). split; [|auto]. intros v y Lv. unfold set_reg, upd; simpl.
     destruct (Pos.eqb_spec v d) as [->|Ne].
-    - destruct (preg_eqb_spec (s d) (s d)); congruence.
+    - destruct (preg_eqbP (s d) (s d)); congruence.
     - assert (Hi : (i < List.length (mb_body blk))%nat) by (apply nth_error_Some; congruence).
-      destruct (preg_eqb_spec (s v) (s d)) as [E|_].
+      destruct (preg_eqbP (s v) (s d)) as [E|_].
       { exfalso. refine (C2 b i d v _ _ Ne E).
         - exists blk, ins. rewrite D. intuition auto with datatypes.
         - now apply (live_after_exact f L HL b blk i v B Hi). }

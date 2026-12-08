@@ -8,7 +8,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm Require Import Syntax.CFG Syntax.DynamicTypes.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
   Sem.FunSem Target.Desc Target.Proofs IR.SDag IR.SDagSem IR.MIR IR.MAbi IR.Asm
   ISel.Build ISel.LegalizeTypes ISel.Selection ISel.Schedule Analysis.SSA Machine.DCE
   RegAlloc.Interface RegAlloc.Generic RegAlloc.HackGoos RegAlloc.Spill Machine.PhiElim Machine.CallConv
@@ -190,7 +190,7 @@ Section Middle.
                    (legalize_types T (LegalizeTypesproof.isel_pre T f))) in H.
         - apply H. intros g Hg. unfold p1 in Hg. rewrite PositiveMap.gss in Hg. inversion Hg; subst g.
           exact (LegalizeTypesproof.isel_lt_ok _ _ _ Hi).
-        - unfold p1. now rewrite Refine.find_map, PositiveMap.gss. }
+        - unfold p1. now rewrite find_map, PositiveMap.gss. }
       eapply frefines_id_trans; [exact (P3_isel_dag _ _ _ _ _ _ args m s Hb Hf Hi)|].
       eapply frefines_id_trans.
       { exact (Scheduleproof.schedule_correct T e Hld (PositiveMap.add fn f1 (PositiveMap.empty _))

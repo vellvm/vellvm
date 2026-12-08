@@ -15,6 +15,17 @@ Definition raw_eqb (a b : raw_id) : bool :=
   end.
 Definition mem_raw (a : raw_id) (l : list raw_id) : bool := existsb (raw_eqb a) l.
 
+Lemma raw_eqb_eq a b : raw_eqb a b = true <-> a = b.
+Proof.
+  destruct a, b; cbn; split; intros H; try discriminate; try congruence;
+    try (apply String.eqb_eq in H; congruence);
+    try (apply Z.eqb_eq in H; congruence);
+    inversion H; subst; try apply String.eqb_refl; apply Z.eqb_refl.
+Qed.
+
+Definition dnames (p : CFG.mcfg dtyp) : list function_id :=
+  map (fun d => dc_name (df_prototype d)) (m_definitions p).
+
 Definition is_i64 (t : dtyp) : bool :=
   match t with DTYPE_Base (DTYPE_I 64) => true | _ => false end.
 Definition is_i1 (t : dtyp) : bool :=

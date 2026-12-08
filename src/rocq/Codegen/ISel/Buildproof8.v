@@ -57,9 +57,6 @@ Section Fin.
     - rewrite Eqit.bind_vis. apply fin_vis.
   Qed.
 
-  Lemma fin_mono {A} (P Q : A -> Prop) t : (forall a, P a -> Q a) -> fin P t -> fin Q t.
-  Proof. intros H [(r & E & Hr) | X]; [left | right]; eauto. Qed.
-
   (** A terminating prefix of aborts, against any target, when every left event is cut. *)
   Lemma fin_ruttc {A R1 R2} cr (RE : prerel CgE CgE) RA (RR : R1 -> R2 -> Prop) (Q : A -> Prop) t k u :
     fin Q t -> (forall a, Q a -> ruttc TT1 cr RE RA RR (k a) u) ->
@@ -409,7 +406,7 @@ Section Args.
   Lemma ion_vrel a : int_or_null a -> vrel (fun _ => Datatypes.None) (snd a) (unsigned (arg_word a)).
   Proof.
     intros H. destruct (ion_cases a H) as [(x & ->) | (q & -> & Hq)]; cbn [snd arg_word vrel].
-    - change (repr (unsigned x)) with (u64 (unsigned x)). rewrite u64_small by apply unsigned_range64. reflexivity.
+    - change (repr (unsigned x)) with (u64 (unsigned x)). rewrite u64_small by apply unsigned64_range. reflexivity.
     - unfold pimg. rewrite Hq. reflexivity.
   Qed.
 End Args.

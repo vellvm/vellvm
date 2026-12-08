@@ -2,7 +2,7 @@
 
     Calls are related by [RCp] ("some [j] satisfies [cpre j]") and answered by [RCq] ("every
     [j] satisfying [cpre j] satisfies [cpost j]"): the callee is proved once per caller view
-    [j], and the views are intersected ([Lib/RuttcInter.v]). *)
+    [j], and the views are intersected ([Lib/RuttcFacts.v]). *)
 
 From Stdlib Require Import ZArith List String Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
@@ -14,7 +14,7 @@ From Vellvm Require Import
   Semantics.Denotation Semantics.InterpretationStack Semantics.IntrinsicsDefinitions
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Sem.Events Sem.Word Sem.CMem
   Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
   ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3 ISel.Buildproof4 ISel.Buildproof5.
 Import ListNotations ITreeNotations.
@@ -74,7 +74,7 @@ Section Facts.
     - rewrite u64_small; [exact H|]. unfold pimg in H. destruct (_ =? 0).
       + injection H as <-. lia.
       + destruct (Hr _ _ H). lia.
-    - destruct Hv as [Hv|Hv]; subst; rewrite u64_small by apply unsigned_range64; reflexivity.
+    - destruct Hv as [Hv|Hv]; subst; rewrite u64_small by apply unsigned64_range; reflexivity.
   Qed.
 
   Lemma same_ty_sym a b : same_ty a b = same_ty b a.
@@ -302,7 +302,7 @@ Section CallSim.
         + now rewrite E1.
         + rewrite E2, Har. symmetry. now apply Forall2_length in Hts.
         + intros k0 ta a Hpt Ha. rewrite E1 in Hpt.
-          destruct (F2_nth Hts Ha) as (x & Hx & _ & _ & Hty).
+          destruct (Forall2_nth_l _ _ _ Hts _ _ Ha) as (x & Hx & _ & _ & Hty).
           assert (Hk : nth_error (map (fun '((t, _), _) => t) args) k0 = Some (fst (fst x))).
           { rewrite (map_nth_error _ _ _ Hx). now destruct x as [[? ?] ?]. }
           eapply vtyped_same; [|exact Hty]. rewrite same_ty_sym. eapply same_tys_nth; eauto.

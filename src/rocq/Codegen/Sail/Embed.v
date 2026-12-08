@@ -37,15 +37,6 @@ Section Embed.
         | o => fun k' => Vis (inr1 o) k'
         end k'
     end.
-
-  Lemma embed_bind {R S} (m : I.iMon eO R) (f : R -> I.iMon eO S) :
-    embed (I.iMon_bind m f) ≅ ITree.bind (embed m) (fun x => embed (f x)).
-  Proof.
-    induction m as [x | T o k IH]; cbn.
-    - rewrite bind_ret_l. reflexivity.
-    - destruct o; cbn; unfold sfail; rewrite ?bind_vis;
-        apply eqit_Vis; intros; try (exact (IH _)); destruct u.
-  Qed.
 End Embed.
 
 End Embed.

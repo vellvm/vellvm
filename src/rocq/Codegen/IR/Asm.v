@@ -1,7 +1,7 @@
 (** * Linear assembly: labelled instruction lists, one per function. *)
 
 From Stdlib Require Import ZArith List String PArith.
-From Vellvm.Codegen Require Import Sem.FunSem.
+From Vellvm.Codegen Require Import Lib.Lists Sem.FunSem.
 
 Inductive ainstr (opc R : Type) :=
 | AOp (o : opc) (d : R) (ss : list R)
@@ -77,9 +77,6 @@ End AsmSem.
 
 (** ** Decidable well-formedness used by the flattening proof:
     distinct function names; per function, distinct labels and distinct call-site ids. *)
-Fixpoint nodup_pos (l : list positive) : bool :=
-  match l with [] => true | x :: l => negb (existsb (Pos.eqb x) l) && nodup_pos l end.
-
 Definition code_labels {opc R} (code : list (ainstr opc R)) : list positive :=
   flat_map (fun i => match i with ALabel l => [l] | _ => [] end) code.
 Definition code_sites {opc R} (code : list (ainstr opc R)) : list positive :=

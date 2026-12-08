@@ -57,8 +57,6 @@ Section Frame.
   Definition objs_ok (f : mf) : bool :=
     forallb (fun o => (0 <? fo_size o) && (fo_size o mod 8 =? 0)) (mf_objs f).
 
-  Definition max_bid (f : mf) : bid := fold_left Pos.max (map fst (fun_blocks f)) 1%positive.
-
   (** Returns the lowered function and its frame size (the [fsz] of the target [env]). *)
   Definition frame (f : mf) : res (mf * Z) :=
     let F := frame_size f in

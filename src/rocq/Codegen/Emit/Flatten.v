@@ -6,7 +6,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From Coinduction Require Import all.
 From ITree Require Import ITree Eq HeterogeneousRelations Interp.RecursionFacts.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.MIR IR.MAbi IR.Asm Target.Desc IR.SDag RISCV.Target RISCV.Lowering RISCV.Instr
   RISCV.Machine Emit.Image Emit.Layout.
 From Vellvm.Codegen Require Compiler ISel.Build.
@@ -334,14 +334,6 @@ Section Facts.
     exists (Z.of_nat (List.length pre) + Z.of_nat p); lia.
   Qed.
 
-  Lemma find_lab_in l t :
-    find (fun '(_, l') => label_eqb l l') labs = Some t ->
-    exists x, t = x /\ In x labs /\ label_eqb l (snd x) = true.
-  Proof.
-    intros H. exists t; split; auto.
-    destruct t as [z l']. pose proof (find_some _ _ H) as [H1 H2]. auto.
-  Qed.
-
   Lemma labs_in x : In x labs ->
     x = (base + 8, LOom) \/
     exists f a s, In (f, a, s) ST /\
@@ -510,17 +502,6 @@ Definition asm_main (ap : aprog ropc rreg) (main : fname) (img : image) (args : 
   : itree CgE i64 :=
   '(rs, _) <- asm_prog T_rv (env_of img) ap _ (AbiCall T_rv main (asm_regs0 img args) cmem_empty);;
   Ret (rs r_a0).
-
-Definition rvm_body (img : image) (ms : rvm_state) : itree CgE (rvm_state + i64) :=
-  match rvm_step img ms with
-  | RNext ms' => Ret (inl ms')
-  | RHalt v => Ret (inr v)
-  | ROom => oom "out of stack"
-  | RFail m => fail m
-  end.
-
-Lemma rvm_iter img args : rvm img args = ITree.iter (rvm_body img) (rvm_init img args).
-Proof. reflexivity. Qed.
 
 Lemma tgt_next img ms ms' : rvm_step img ms = RNext ms' ->
   ITree.iter (rvm_body img) ms ≅ Tau (ITree.iter (rvm_body img) ms').
@@ -1139,15 +1120,4 @@ Proof.
   destruct (Z.leb_spec (Compiler.rv_base + 4 * Z.of_nat (List.length (img_code img'))) Compiler.rv_stk_limit)
     as [Hs|]; [|discriminate].
   inversion H; subst. exists main, ap. repeat split; auto.
-Qed.
-
-Theorem compile_flatten_correct p entry img args : Compiler.compile p entry = OK img ->
-  exists main ap, Build.fname_of p entry = Some main /\
-    Compiler.compile_asm T_rv Compiler.rv_stk_limit p = OK ap /\
-    refines (@Logic.eq i64) (asm_main ap main img args) (rvm img args).
-Proof.
-  intros H. destruct (compile_inv _ _ _ H) as (main & ap & Hm & Ha & W & L & S).
-  exists main, ap. repeat split; auto.
-  eapply flatten_correct; [exact L | apply wf_aprog_b_sound, W | | reflexivity | eapply Z.le_trans; [exact S | apply Z.leb_le; reflexivity]].
-  unfold Compiler.rv_base; lia.
 Qed.

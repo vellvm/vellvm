@@ -217,11 +217,6 @@ Proof.
   destruct r1, r2; cbn; try tauto; try (intros ->; reflexivity); intros [-> H]; auto using xexec_sequiv.
 Qed.
 
-(** Replace a run by an equivalent one inside an [xbind]/[xcatch] context. *)
-Lemma xswap {E R} (G : @xres E R -> Prop) r1 r2 :
-  (forall a b, xequiv a b -> G b -> G a) -> xequiv r1 r2 -> G r2 -> G r1.
-Proof. eauto. Qed.
-
 (** Descend [xbind]/[xcatch] contexts on the left of an [xequiv] goal. *)
 Ltac xequiv_ctx :=
   repeat lazymatch goal with

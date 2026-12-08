@@ -6,7 +6,7 @@
 From Stdlib Require Import ZArith NArith List String Bool PArith Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.FunSem Sem.Word Sem.CMem IR.MIR IR.MAbi IR.SDag
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.FunSem Sem.Word Sem.CMem IR.MIR IR.MAbi IR.SDag
   IR.SDagSem IR.Asm Target.Desc Target.Proofs Machine.Parmove Machine.PhiElim Machine.CallConv Machine.Frame
   ISel.Selection ISel.LegalizeTypes RegAlloc.Generic RegAlloc.Spill RISCV.Target RISCV.Lowering
   RISCV.Machine Emit.Image Emit.Layout.
@@ -32,15 +32,6 @@ Qed.
 
 Lemma Forall_concat' {A} (P : A -> Prop) (ls : list (list A)) : Forall (Forall P) ls -> Forall P (List.concat ls).
 Proof. induction 1; cbn; [constructor|]. apply Forall_app; auto. Qed.
-
-Lemma fold_nmax_ge l : forall a, (a <= fold_left Nat.max l a)%nat.
-Proof. induction l as [|x l IH]; cbn; intros a; [lia|]. specialize (IH (Nat.max a x)); lia. Qed.
-
-Lemma fold_nmax_in l : forall a x, In x l -> (x <= fold_left Nat.max l a)%nat.
-Proof.
-  induction l as [|y l IH]; cbn; intros a x H; [tauto|]. destruct H as [->|H]; auto.
-  pose proof (fold_nmax_ge l (Nat.max a x)); lia.
-Qed.
 
 Lemma index_of_lt v l : In v l -> (index_of v l < List.length l)%nat.
 Proof.

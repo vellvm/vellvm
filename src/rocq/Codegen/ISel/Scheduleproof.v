@@ -11,62 +11,6 @@ Local Open Scope itree_scope.
 
 Abbreviation FR := (frefines (@call_eq CallC) (@ans_eq CallC)).
 
-Lemma fr_fail_l {A B} (RR : A -> B -> Prop) msg (t : itree (CallC +' CgE) B) :
-  FR RR (fail msg) t.
-Proof. unfold fail, cg_abort. apply ruttc_trigger_cutl. constructor. constructor. Qed.
-
-Lemma fr_ub_l {A B} (RR : A -> B -> Prop) msg (t : itree (CallC +' CgE) B) :
-  FR RR (ub msg) t.
-Proof. unfold ub, cg_abort. apply ruttc_trigger_cutl. constructor. constructor. Qed.
-
-Lemma fr_oom {A B} (RR : A -> B -> Prop) msg msg' :
-  FR RR (oom msg : itree (CallC +' CgE) A) (oom msg').
-Proof. unfold oom, cg_abort. apply ruttc_trigger_cutr. constructor. constructor. Qed.
-
-Lemma fr_call {A B} (RR : A -> B -> Prop) g args m sp
-  (k1 : i64 * cmem -> itree (CallC +' CgE) A) (k2 : i64 * cmem -> itree (CallC +' CgE) B) :
-  (forall a, FR RR (k1 a) (k2 a)) ->
-  FR RR (trigger (CCall g args m sp) >>= k1) (trigger (CCall g args m sp) >>= k2).
-Proof.
-  intros H. eapply ruttc_bind with (RR := @Logic.eq (i64 * cmem)).
-  - apply ruttc_trigger.
-    + constructor. constructor.
-    + intros a b HA. inv_sums. exact (ans_eq_inv _ _ _ _ _ HA).
-  - intros ? ? <-. apply H.
-Qed.
-
-Lemma decode_le_range bs : 0 <= decode_le bs < 2 ^ (8 * Z.of_nat (List.length bs)).
-Proof.
-  induction bs as [|b bs IH]; cbn [decode_le List.length]; [lia|].
-  pose proof (unsigned_range b) as Hb. change (@modulus 8) with 256 in Hb.
-  replace (8 * Z.of_nat (S (List.length bs))) with (8 + 8 * Z.of_nat (List.length bs)) by lia.
-  rewrite Z.pow_add_r by lia. change (2 ^ 8) with 256. lia.
-Qed.
-
-Lemma load_range m a n v : load m a n = Some v -> 0 <= v < 2 ^ (8 * Z.of_nat n).
-Proof.
-  unfold load, peek. destruct all_acc; intros H; inversion H; subst.
-  pose proof (decode_le_range (map (byte_at m) (range a n))).
-  unfold range in H0. now rewrite !length_map, length_seq in H0.
-Qed.
-
-Lemma mod64 : @modulus 64 = 2 ^ 64.
-Proof. reflexivity. Qed.
-
-Lemma unsigned_repr_small (v : Z) : 0 <= v < 2 ^ 64 -> unsigned (repr v : i64) = v.
-Proof. intros. rewrite unsigned_repr_eq, mod64. now apply Z.mod_small. Qed.
-
-Lemma unsigned_repr_norm (v : Z) : unsigned (repr v : i64) = norm 64 v.
-Proof. now rewrite unsigned_repr_eq, mod64. Qed.
-
-Lemma fr_fail_bind {A B C} (RR : A -> B -> Prop) msg (k : C -> itree (CallC +' CgE) A)
-  (t : itree (CallC +' CgE) B) : FR RR (fail msg >>= k) t.
-Proof. unfold frefines, fail, cg_abort. rewrite bind_bind. apply ruttc_trigger_cutl. constructor. constructor. Qed.
-
-Lemma fr_ub_bind {A B C} (RR : A -> B -> Prop) msg (k : C -> itree (CallC +' CgE) A)
-  (t : itree (CallC +' CgE) B) : FR RR (ub msg >>= k) t.
-Proof. unfold frefines, ub, cg_abort. rewrite bind_bind. apply ruttc_trigger_cutl. constructor. constructor. Qed.
-
 Lemma map_u64 (ws : list i64) : map u64 (map unsigned ws) = ws.
 Proof. induction ws; cbn; f_equal; auto. apply repr_unsigned. Qed.
 
@@ -185,9 +129,6 @@ Section Proof.
       exists (w :: ws). cbn. rewrite Hne, H1. cbn. auto.
   Qed.
 
-  Lemma rd_some (m : @mstate positive) (x : positive) w : ms_regs m x = Some w -> @rd positive m x = Ret w.
-  Proof. unfold rd. now intros ->. Qed.
-
   Lemma rds_ok (m : @mstate positive) xs ws :
     Forall2 (fun x w => ms_regs m x = Some w) xs ws -> @rds positive m xs ≈ Ret ws.
   Proof.
@@ -213,7 +154,7 @@ Section Proof.
     - (* SCopyFromReg *)
       destruct args; [|discriminate]. inversion Hs; subst. cbn [opt_all map of_opt]; cbv beta iota fix delta [exec_body].
       rewrite bind_ret_l. destruct (PositiveMap.find r (s_regs s)) as [v|] eqn:Hf.
-      2: { apply fr_fail_bind. }
+      2: { apply frefines_fail_bind_l. }
       cbn [of_opt]. rewrite bind_ret_l. apply ruttc_ret.
       destruct (Hwf i _ r Hnd) as [Hlt _]. specialize (Hlt eq_refl).
       destruct (HR _ _ Hlt Hf) as (w & Hw & ->).
@@ -234,7 +175,8 @@ Section Proof.
       inversion Hs; subst. destruct (args_ok _ _ _ _ _ _ _ _ _ HI Hxs) as (ws & Ho & Hf2).
       rewrite Ho. cbn [of_opt]; cbv beta iota fix delta [exec_body exec_instr]. rewrite !bind_ret_l, bind_bind, (rds_ok _ _ _ Hf2),
         bind_ret_l, map_u64, HM, bind_bind.
-      apply fr_call. intros [r m']. unfold frefines. rewrite !bind_ret_l. apply ruttc_ret.
+      apply frefines_call; [constructor|]. intros a [r m'] Ha. apply ans_eq_inv in Ha. subst a.
+      unfold frefines. rewrite !bind_ret_l. apply ruttc_ret.
       eapply inv_fresh; eauto.
     - (* SMach *)
       destruct (res_map (vr_of nv) args) as [|xs] eqn:Hxs; [discriminate|]. cbn in Hs.
@@ -247,7 +189,7 @@ Section Proof.
         cbn [map]; cbv beta iota fix delta [exec_body exec_instr]. rewrite (rd_some _ _ _ Hw1). rewrite bind_ret_l, Hl.
         rewrite u64_unsigned, HM.
         destruct (load (ms_mem m) (unsigned (add w1 (repr off))) ln) as [v|] eqn:Hld'.
-        2: { cbn [of_opt_ub]. rewrite bind_bind. apply fr_ub_bind. }
+        2: { cbn [of_opt_ub]. rewrite bind_bind. apply frefines_ub_bind_l. }
         cbn [of_opt_ub]. rewrite ?bind_ret_l, ?bind_ret_r, ?bind_ret_l. apply ruttc_ret.
         eapply inv_fresh; eauto. rewrite unsigned_repr_small; auto.
         apply load_range in Hld'. assert (2 ^ (8 * Z.of_nat ln) <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia). lia.
@@ -257,7 +199,7 @@ Section Proof.
         cbn [map]; cbv beta iota fix delta [exec_body exec_instr]. rewrite (rd_some _ _ _ Hw1). rewrite bind_ret_l, Hl.
         rewrite u64_unsigned, HM.
         destruct (load (ms_mem m) (unsigned (add w1 (repr off))) ln) as [v|] eqn:Hld'.
-        2: { cbn [of_opt_ub]. rewrite bind_bind. apply fr_ub_bind. }
+        2: { cbn [of_opt_ub]. rewrite bind_bind. apply frefines_ub_bind_l. }
         cbn [of_opt_ub]. rewrite ?bind_ret_l, ?bind_ret_r, ?bind_ret_l. apply ruttc_ret.
         eapply inv_fresh; eauto. rewrite unsigned_repr_small; auto.
         apply load_range in Hld'. assert (2 ^ (8 * Z.of_nat ln) <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia). lia.
@@ -267,13 +209,13 @@ Section Proof.
         cbn [map]; cbv beta iota fix delta [exec_body exec_instr]. rewrite (rd_some _ _ _ Hw1), (rd_some _ _ _ Hw2).
         rewrite !bind_ret_l, Hst, u64_unsigned, HM.
         destruct (store (ms_mem m) (unsigned (add w2 (repr soff))) sn (unsigned w1)) as [m'|] eqn:Hsto.
-        2: { cbn [of_opt_ub]. rewrite bind_bind. apply fr_ub_bind. }
+        2: { cbn [of_opt_ub]. rewrite bind_bind. apply frefines_ub_bind_l. }
         cbn [of_opt_ub]. rewrite ?bind_ret_l, ?bind_ret_r, ?bind_ret_l. apply ruttc_ret.
         eapply inv_nodef; eauto. split; auto.
       + inversion Hs; subst. cbv beta iota fix delta [exec_body exec_instr].
         rewrite (rds_ok _ _ _ Hf2), !bind_ret_l, bind_bind, map_u64.
         destruct (op_sem T o ws) as [r|] eqn:Hop.
-        2: { cbn [of_opt]. rewrite bind_bind. apply fr_fail_bind. }
+        2: { cbn [of_opt]. rewrite bind_bind. apply frefines_fail_bind_l. }
         cbn [of_opt]. rewrite ?bind_ret_l, ?bind_ret_r, ?bind_ret_l. apply ruttc_ret.
         eapply inv_fresh; eauto.
   Qed.
@@ -326,15 +268,6 @@ Section Proof.
       destruct (sched_node T nv n i nd) as [|[[nv1 n1] c]] eqn:Hs; cbn [res_bind] in H;
         [now rewrite sstep_err in H|]. apply sched_node_mono in Hs. destruct (IH _ _ _ _ _ _ H) as (? & rest & ->).
       split; [lia|]. exists (c ++ rest). now rewrite app_assoc.
-  Qed.
-
-  Lemma exec_body_app fcur (mf : mfun (opc T) positive) sp m c r :
-    exec_body T e Pos.eqb fcur mf sp m (c ++ r) ≈
-    (m' <- exec_body T e Pos.eqb fcur mf sp m c;; exec_body T e Pos.eqb fcur mf sp m' r).
-  Proof.
-    revert m; induction c as [|ins c IH]; intros m; cbn [app exec_body].
-    - now rewrite bind_ret_l.
-    - rewrite bind_bind. apply eutt_eq_bind. intros m'. apply IH.
   Qed.
 
   Lemma nodes_ok fcur (mf : mfun (opc T) positive) sp d (Hwf : wf_copies d) l :
@@ -444,7 +377,7 @@ Section Proof.
             = OK (nv, n, code)) in Hf.
     apply res_bind_ok in Hs as (t & Ht & Hs). inversion Hs; subst mb. cbn [mb_phis mb_body mb_term].
     destruct (phi_assign pred (sb_phis b) (s_regs s)) as [regs|] eqn:Hpa.
-    2: { cbn [of_opt]. apply fr_fail_bind. }
+    2: { cbn [of_opt]. apply frefines_fail_bind_l. }
     destruct (phi_ok _ _ _ _ _ HS Hph Hpa) as (st & Hpm & HS').
     cbn [of_opt]. rewrite bind_ret_l, Hpm, bind_ret_l, <- Hobj.
     eapply ruttc_bind.
@@ -467,7 +400,7 @@ Section Proof.
       rewrite Ho. cbn [of_opt]. rewrite (rds_ok _ _ _ Hf2), !bind_ret_l, map_u64.
       destruct (br_sem T o ws) as [cnd|]; cbn [of_opt].
       + rewrite !bind_ret_l. apply ruttc_ret. constructor. split; [reflexivity | split; auto].
-      + apply fr_fail_bind.
+      + apply frefines_fail_bind_l.
   Qed.
 End Proof.
 
@@ -619,7 +552,7 @@ Proof.
   { unfold oom, cg_abort. rewrite !bind_bind. apply ruttc_trigger_cutr. constructor. constructor. }
   rewrite !bind_ret_l.
   destruct (bind_params (sf_params f) args (PositiveMap.empty Z)) as [regs|] eqn:Hbp.
-  2: { cbn [of_opt]. apply fr_fail_bind. }
+  2: { cbn [of_opt]. apply frefines_fail_bind_l. }
   destruct (bind_params_ok B _ _ _ (fun _ : positive => None) _ ltac:(intros ? ? ? Hf; now rewrite PositiveMap.gempty in Hf) Hbp)
     as (rs & Hrs & HR).
   rewrite Hpar, Hrs. cbn [of_opt]. rewrite !bind_ret_l. unfold run_cfg. rewrite Hent.
@@ -628,7 +561,7 @@ Proof.
   2: { cbn. split; [reflexivity | split; [reflexivity | split; auto]]. }
   intros [[p1 c1] s1] [[p2 c2] m2] (Hpp & Hcc & HS). cbn in Hpp, Hcc, HS. subst p2 c2.
   destruct (PositiveMap.find c1 (sf_blocks f)) as [b|] eqn:Hb.
-  2: { unfold sd_block. rewrite Hb. cbn [of_opt]. rewrite bind_bind. apply fr_fail_bind. }
+  2: { unfold sd_block. rewrite Hb. cbn [of_opt]. rewrite bind_bind. apply frefines_fail_bind_l. }
   destruct (Hblk _ _ Hb) as (nx & mb & nx' & Hmb & Hsb & Hnx).
   destruct (Hwf _ _ Hb) as (HND & Hcp & Hph).
   eapply ruttc_bind. { eapply block_ok; eauto. }

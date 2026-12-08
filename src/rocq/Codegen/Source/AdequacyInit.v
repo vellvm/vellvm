@@ -203,9 +203,6 @@ Section Init.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
 
-  Definition dnames (p : CFG.mcfg dtyp) : list function_id :=
-    map (fun d => dc_name (df_prototype d)) (m_definitions p).
-
   (** Every global is one of [N]. *)
   Definition dom_in (g : global_env) (N : list function_id) : Prop :=
     forall f v, RM.find f g = Some v -> In f N.

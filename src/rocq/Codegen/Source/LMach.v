@@ -11,7 +11,7 @@
     Call answers carry memory as [sstate]: VeLLVM's universes forbid [IntMap]s in event answers. *)
 
 From Stdlib Require Import ZArith List String.
-From ITree Require Import ITree Events.State Interp.Recursion.
+From ITree Require Import ITree Eq Events.State Events.StateFacts Interp.Recursion.
 From ExtLib Require Import Structures.Maps.
 From Vellvm Require Import
   Utils Syntax Params EOU VellvmIntegers Operations
@@ -84,8 +84,6 @@ Section LMach.
   Proof.
     destruct m as [[mem fs h] p]; cbn; now rewrite !of_to_smap.
   Qed.
-  Lemma to_sstate_inj (m m' : state) : to_sstate m = to_sstate m' -> m = m'.
-  Proof. intros E; now rewrite <- (of_to_sstate m), E, of_to_sstate. Qed.
 
   (** A call: [t] and [cc] as in VeLLVM's [Call] (used by the callee's checks),
       the callee, its arguments, and the caller's memory; the answer is the
@@ -108,6 +106,9 @@ Section LMach.
     Definition run_mem {T} (t : itree (MemoryE +' E) T) (m : state) : itree E (state * T) :=
       @interp_state _ (itree E) _ Functor_itree Monad_itree MonadIter_itree
         (case_ (handle_memory memM_interp) pure_state) _ t m.
+
+    Lemma run_mem_ret {T} (a : T) m : run_mem (Ret a) m ≅ Ret (m, a).
+    Proof. unfold run_mem. now rewrite interp_state_ret. Qed.
 
     Definition lm_lread (x : raw_id) (l : local_env) : itree E dvalue :=
       ITree.map snd (handle_local (LocalRead x) l).
@@ -357,19 +358,3 @@ End LMach.
 
 Arguments lstate {Pa}.
 Arguments CallL {Pa}.
-
-(** Sanity checks at the finite parameters. *)
-From Vellvm Require Import Theory.I2F.Refinement.
-
-Section Sanity.
-  Existing Instance MemoryModelPrimitivesV.
-
-  (** A binop: evaluate both operands, apply [eval_iop], write the result. *)
-  Lemma lm_instr_binop (g : global_env (Pa := PFin)) s x md iop dt e1 e2 :
-    lm_instr g ((IId x, INSTR_Op (OP_IBinop iop dt e1 e2)), md) s =
-      (uv <- (v1 <- lm_exp g s (Some dt) e1 ;;
-              v2 <- lm_exp g s (Some dt) e2 ;;
-              EOU_to_itree (eval_iop iop dt v1 v2)) ;;
-       Ret (lm_lwrite x uv s)).
-  Proof. reflexivity. Qed.
-End Sanity.

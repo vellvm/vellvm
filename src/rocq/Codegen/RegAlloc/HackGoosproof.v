@@ -4,7 +4,7 @@ From Stdlib Require Import List String Bool PArith Arith Lia Sorting.Permutation
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive MSets.MSetProperties.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.FunSem IR.MIR Target.Desc
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.FunSem IR.MIR Target.Desc
   Analysis.Dom Analysis.Live Analysis.SSA Analysis.Domproof Analysis.Liveproof Analysis.SSAproof
   RegAlloc.Interface RegAlloc.HackGoos RegAlloc.Spill RegAlloc.Spillproof RegAlloc.SpillWF.
 Import ListNotations.
@@ -34,13 +34,6 @@ Lemma NoDup_app_not_in {A} (l1 l2 : list A) a : NoDup (l1 ++ l2) -> In a l1 -> ~
 Proof.
   induction l1 as [|x l1 IH]; simpl; intros ND H; [destruct H|]. inversion ND; subst.
   destruct H as [<-|H]; auto. intros Hi; apply H2, in_or_app; auto.
-Qed.
-
-Lemma nth_error_combine {A B} (l1 : list A) (l2 : list B) k a b :
-  nth_error (combine l1 l2) k = Some (a, b) -> nth_error l1 k = Some a /\ nth_error l2 k = Some b.
-Proof.
-  revert l2 k; induction l1 as [|x l1 IH]; intros [|y l2] [|k]; simpl; try discriminate; auto.
-  intros [= -> ->]; auto.
 Qed.
 
 Lemma combine_nth_error {A B} (l1 : list A) (l2 : list B) k a b :
@@ -205,15 +198,6 @@ Lemma map_snd_combine {A B} (l1 : list A) (l2 : list B) :
   List.length l1 = List.length l2 -> map snd (combine l1 l2) = l2.
 Proof. revert l2; induction l1; intros [|]; simpl; intros; try discriminate; f_equal; auto. Qed.
 
-Lemma combine_seq_nth {A} (l : list A) k i x :
-  In (i, x) (combine (seq k (List.length l)) l) -> k <= i /\ nth_error l (i - k) = Some x.
-Proof.
-  revert k; induction l as [|y l IH]; intros k H; simpl in H; [destruct H|].
-  destruct H as [[= <- <-]|H].
-  - rewrite Nat.sub_diag. auto.
-  - apply IH in H as [H1 H2]. split; [lia|]. replace (i - k) with (S (i - S k)) by lia. auto.
-Qed.
-
 (** ** The order of blocks. *)
 
 Section Insert.
@@ -376,7 +360,7 @@ Section Sites.
       + apply in_map_iff in H as ([d args] & [= -> <-] & H). exists blk. split; [auto|].
         apply in_map_iff. exists (y, args). auto.
       + apply in_flat_map in H as ([k ins] & Hk & H). apply in_map_iff in H as (d & [= -> <-] & H).
-        apply combine_seq_nth in Hk as [_ Hk]. rewrite Nat.sub_0_r in Hk. exists blk, ins. auto.
+        apply combine_seq_nth in Hk as (? & -> & Hk). exists blk, ins. auto.
   Qed.
 
   Lemma instr_defs_le1 (ins : minstr opc vreg) x y : In x (instr_defs ins) -> In y (instr_defs ins) -> x = y.
@@ -667,9 +651,6 @@ Proof.
   apply Hk. apply InA_alt. exists (k', blk'). split; [exact (eq_sym Heq)|auto].
 Qed.
 
-Lemma flat_map_map' {A B C} (g : B -> list C) (h : A -> B) l : flat_map g (map h l) = flat_map (fun x => g (h x)) l.
-Proof. induction l; simpl; f_equal; auto. Qed.
-
 Lemma In_firstn_S {A} (l : list A) k x : nth_error l k = Some x -> In x (firstn (S k) l).
 Proof.
   revert k; induction l as [|y l IH]; intros [|k] H; simpl in *; try discriminate.
@@ -713,7 +694,8 @@ Section Main.
     - apply in_map_iff in H as ([d args] & [= <- <-] & H). exists (DPhi b).
       split; [|repeat split; discriminate]. eapply site_phi; eauto. apply in_map_iff. exists (d, args); auto.
     - unfold insev in H. apply in_flat_map in H as ([ins live] & Hp & H). apply in_map_iff in H as (d & [= <- <-] & Hd).
-      apply In_nth_error in Hp as [k K]. apply nth_error_combine in K as [K1 K2].
+      apply In_nth_error in Hp as [k K]. revert K. rewrite nth_error_combine.
+      destruct (nth_error _ k) eqn:K1 in |- *; [destruct (nth_error _ k) eqn:K2 in |- *|]; intros K; try discriminate. injection K as -> ->.
       exists (DInstr b k). split; [eapply site_instr; eauto|]. split; [discriminate|]. split; [auto|].
       simpl. unfold live_after. rewrite B. symmetry. now apply nth_error_nth.
   Qed.
@@ -792,14 +774,6 @@ Lemma check_mssa_dom {opc} (f : mfun opc vreg) : check_mssa f = OK tt -> exists 
 Proof.
   destruct (dominators f) as [m|D] eqn:E; [|eauto]. unfold check_mssa. rewrite E. cbv zeta.
   repeat match goal with |- context [if ?c then _ else _] => destruct c end; simpl; discriminate.
-Qed.
-
-Lemma NoDup_map_inj {A B} (h : A -> B) l : NoDup l -> (forall a b, In a l -> In b l -> h a = h b -> a = b) ->
-  NoDup (map h l).
-Proof.
-  induction 1 as [|x l Hx ND IH]; intros Hi; simpl; constructor.
-  - intros Hm. apply in_map_iff in Hm as (y & E & Hy). apply Hx. replace x with y by (apply Hi; [right; auto|left; auto|auto]). auto.
-  - apply IH. intros; apply Hi; auto; right; auto.
 Qed.
 
 Lemma elements_NoDup (s : PositiveSet.t) : NoDup (PositiveSet.elements s).
@@ -942,7 +916,8 @@ Section Main2.
           -- rewrite List.map_map in H. simpl in H. apply (site_phi f ND a blk) in H; [congruence|exact B].
           -- rewrite map_fst_flat_map in H. apply in_flat_map in H as ([ins' live] & Hp & H).
              unfold g in H. simpl in H. rewrite List.map_map, List.map_id in H.
-             apply In_firstn_nth in Hp as (k' & Hk' & K'). apply nth_error_combine in K' as [K' _].
+             apply In_firstn_nth in Hp as (k' & Hk' & K'). revert K'. unfold cb. rewrite nth_error_combine.
+             destruct (nth_error _ k') eqn:K' in |- *; [destruct (nth_error _ k') in |- *|]; intros E; try discriminate. injection E as -> ->.
              rewrite (site_instr f ND a blk k' ins' w B K' H) in Hsw. injection Hsw as ->. lia.
         * intros H. apply NB, in_or_app. auto.
       + destruct (Hblk _ _ Hsw Hnp) as [bw' BW'].
@@ -1099,7 +1074,8 @@ Section Pressure.
     apply fold_le; [|lia]. intros m [b blk] Hel Hm. simpl.
     apply PositiveMap.elements_complete in Hel. destruct (Hb b blk Hel) as [H1 H2].
     apply fold_le; [|lia]. intros m' [ins live] Hil Hm'. apply Nat.max_lub; [auto|].
-    apply In_nth_error in Hil as [k K]. apply nth_error_combine in K as [K1 K2].
+    apply In_nth_error in Hil as [k K]. revert K. rewrite nth_error_combine.
+    destruct (nth_error _ k) eqn:K1 in |- *; [destruct (nth_error _ k) eqn:K2 in |- *|]; intros K; try discriminate. injection K as -> ->.
     replace live with (live_after L f b k); [now apply H2|]. unfold live_after. change (block_of f b = Some blk) in Hel.
     rewrite Hel. now apply nth_error_nth.
   Qed.

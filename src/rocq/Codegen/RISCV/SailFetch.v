@@ -4,7 +4,7 @@
       of a prefix) and [upd_full] (a whole-width update).
     - [xexec_fetch]: Sail's [fetch] on a [good] state with an aligned in-RAM PC returns the
       little-endian word at PC (not compressed: its low bits are [11]).
-    - [fetch_ok], [fetch_decode_ok]: the fetch/decode premises of [step_frame]. *)
+    - [fetch_ok]: the fetch premise of [step_frame]. *)
 
 From Stdlib Require Import ZArith NArith List String Bool Lia.
 From Ltac2 Require Ltac2.
@@ -147,14 +147,4 @@ Proof.
   - rewrite Hp, Hm. exact Hw.
   - exact (rv_encode_low _ _ Ew).
   - exact (rv_encode_range _ _ Ew).
-Qed.
-
-Lemma fetch_decode_ok img ms s i : Rst img ms s -> fetch img (pc ms) = Some i ->
-  (forall t, sequiv t (pre s) -> xexec (Riscv.rv64d.fetch tt) t = XDone (T.F_Base (enc_bits i)) t) /\
-  (forall t, sequiv t (pre s) -> xexec (Riscv.rv64d.ext_decode (enc_bits i)) t = XDone (ast_of i) t).
-Proof.
-  intros HR Hf. split; [exact (fetch_ok _ _ _ _ HR Hf)|].
-  intros t Ht. destruct (fetch_bytes _ _ _ _ HR Hf) as (w & Ew & Hh & _).
-  apply decode_ok; [|congruence|exact Hh].
-  eapply good_sequiv; [exact Ht | apply good_pre, (rst_good _ _ _ HR)].
 Qed.

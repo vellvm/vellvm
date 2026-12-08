@@ -4,8 +4,8 @@ From Stdlib Require Import ZArith List String Bool PArith Program Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Sem.Events Sem.FunSem IR.SDag IR.SDagSem Target.Desc
-  Lib.Refine Lib.Res ISel.LegalizeTypes ISel.Selection ISel.Combine.
+From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem IR.SDag IR.SDagSem Target.Desc
+  Lib.Refine Lib.Res Lib.Lists ISel.LegalizeTypes ISel.Selection ISel.Combine.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
@@ -110,16 +110,6 @@ Section P.
       + rewrite PositiveMap.gss in Hj. injection Hj as <-. rewrite Hfn in Hn'. injection Hn' as <-.
         now apply Hb.
       + rewrite PositiveMap.gso in Hj by auto. eapply Hinv; eauto.
-  Qed.
-
-  Lemma eval_nodes_app fc objs sp d l1 l2 ne st :
-    eval_nodes T e fc objs sp d (l1 ++ l2) ne st ≅
-    ITree.bind (eval_nodes T e fc objs sp d l1 ne st) (fun x => eval_nodes T e fc objs sp d l2 (fst x) (snd x)).
-  Proof.
-    revert ne st. induction l1 as [|i l1 IH]; intros ne st; cbn [eval_nodes app].
-    - now rewrite bind_ret_l.
-    - rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros n.
-      rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros [v st']. apply IH.
   Qed.
 
   Lemma lt_ok_block f cur b : lt_ok f = true -> PositiveMap.find cur (sf_blocks f) = Some b ->

@@ -14,12 +14,10 @@ From Vellvm Require Import Utils Syntax Params EOU Semantics.LLVMEvents Semantic
   Semantics.Attributes Semantics.Denotation Semantics.InterpretationStack
   Semantics.IntrinsicsDefinitions Interfaces.Memory Implementations.Memory Handlers
   Utils.rutt_cutoff Theory.I2F.Refinement Theory.I2F.I2F_denotation Syntax.ScopeTheory.
-From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib Source.LMach
+From Vellvm.Codegen Require Import Sem.Events Lib.Lists Lib.StateMrec Source.AdequacyLib Source.LMach
   Source.AdequacyDefs Source.AdequacyExp Source.AdequacyInstr Source.Supported.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
-
-Ltac mnorm := unfold ExtLib.Structures.Monad.bind, ExtLib.Structures.Monad.ret; cbn [Monad_itree].
 
 (** ** [run_exc] on trees without [LLVMExc] *)
 Section Nexc.
@@ -527,12 +525,6 @@ End BlockSim.
 
 (** ** [supported] gives [fun_ok] *)
 Section Supp.
-  Lemma raw_eqb_eq a b : raw_eqb a b = true -> a = b.
-  Proof.
-    destruct a, b; cbn; try discriminate; intros H;
-      try apply String.eqb_eq in H; try apply Z.eqb_eq in H; congruence.
-  Qed.
-
   Lemma op_is_lexp lty t e : op_is lty t e = true -> lexp e.
   Proof. destruct e; cbn; try discriminate; trivial. Qed.
 
@@ -548,10 +540,6 @@ Section Supp.
     apply find_some in Hf as [Hin He]. apply raw_eqb_eq in He. subst g.
     apply (in_map fst) in Hin. exact Hin.
   Qed.
-
-  Ltac andb := repeat match goal with
-    | H : (_ && _)%bool = true |- _ => apply Bool.andb_true_iff in H; destruct H
-    end.
 
   Lemma sup_instr_ok defs (cok : function_id -> Prop) lty entry i :
     (forall f, In f (map fst defs) -> cok f /\ IntrinsicsDefinitions.is_intrinsic f = false) ->
@@ -599,11 +587,8 @@ Section Supp.
     - eapply sup_term_ok; eauto.
   Qed.
 
-  Definition dnames' (p : CFG.mcfg dtyp) : list function_id :=
-    map (fun d => dc_name (df_prototype d)) (m_definitions p).
-
   Lemma supported_fun_ok p df : supported p = true -> In df (m_definitions p) ->
-    fun_ok (fun fn => In fn (dnames' p)) df.
+    fun_ok (fun fn => In fn (dnames p)) df.
   Proof.
     unfold supported. intros H Hdf. andb.
     match goal with H : forallb (fun d => _) (m_definitions p) = true |- _ =>

@@ -335,9 +335,6 @@ Ltac xwaddr M ad := repeat match goal with |- context [RV.write_bytes ?M' ?A ?n 
       replace (RV.write_bytes M' A n v) with (RV.write_bytes M' (bv_unsigned (Z_to_bv 64 (ad + k))) n' v) by reflexivity;
       rewrite BVD.Z_to_bv_unsigned; unfold BVD.bv_wrap, BVD.bv_modulus;
       rewrite (Z.mod_small (ad + k)) by (cbn [Z.of_N]; lia) end end.
-Ltac wb_dec := repeat match goal with
-  | |- context [?a <? ?c] => first [ rewrite (proj2 (Z.ltb_lt a c)) by lia | rewrite (proj2 (Z.ltb_ge a c)) by lia ]
-  | |- context [?a <=? ?c] => first [ rewrite (proj2 (Z.leb_le a c)) by lia | rewrite (proj2 (Z.leb_gt a c)) by lia ] end.
 
 Lemma slice_byte' Y P Q c w j : 0 <= c -> 0 <= j < w -> P = 2 ^ (8 * c) -> Q = 2 ^ (8 * w) ->
   Z_to_bv 8 ((Y / P) mod Q / 2 ^ (8 * j)) = Z_to_bv 8 (Y / 2 ^ (8 * (c + j))).

@@ -1,6 +1,6 @@
 (** * Shared pieces of the function-level semantics of every Codegen IR. *)
 
-From Stdlib Require Import ZArith List String.
+From Stdlib Require Import ZArith List String Lia.
 From ITree Require Import ITree.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.CMem.
@@ -25,6 +25,12 @@ Variant CallC : Type -> Type :=
 Record fobj := { fo_size : Z; fo_align : Z }.
 
 Definition align_up (x a : Z) : Z := if a <=? 0 then x else ((x + a - 1) / a) * a.
+
+Lemma align_up_ge x a : x <= align_up x a.
+Proof.
+  unfold align_up. destruct (a <=? 0) eqn:E; [lia|]. apply Z.leb_gt in E.
+  pose proof (Z.div_mod (x + a - 1) a ltac:(lia)). pose proof (Z.mod_pos_bound (x + a - 1) a E). nia.
+Qed.
 
 (** Offsets (distance below the frame top) of each object, objects stacked downward. *)
 Fixpoint fo_offs (acc : Z) (objs : list fobj) : list Z :=
@@ -73,12 +79,3 @@ Definition fbody := fname -> list i64 -> cmem -> Z -> itree (CallC +' CgE) (i64 
 
 Definition link (body : fbody) : CallC ~> itree CgE :=
   mrec (fun _ c => match c with CCall f a m sp => body f a m sp end).
-
-(** Set registers from a list of values, failing on length mismatch. *)
-Fixpoint bind_list {R V} (eqb : R -> R -> bool) (rs : list R) (vs : list V) (st : R -> option V)
-  : option (R -> option V) :=
-  match rs, vs with
-  | [], [] => Some st
-  | r :: rs, v :: vs => bind_list eqb rs vs (fun x => if eqb x r then Some v else st x)
-  | _, _ => None
-  end.

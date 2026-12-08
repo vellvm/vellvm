@@ -33,6 +33,17 @@ Module I := Riscv.rv64d_types.Interface.
   stdpp.bitvector.definitions.bv_mul_Z stdpp.bitvector.definitions.bool_to_bv
   stdpp.bitvector.definitions.bv_to_bits.
 
+(** [eq_vec] on machine words compares their unsigned values. *)
+Lemma eq_vec_Z {n} (x y : SailStdpp.Values.mword n) :
+  SailStdpp.Operators_mwords.eq_vec x y =
+  Z.eqb (stdpp.bitvector.definitions.bv_unsigned x) (stdpp.bitvector.definitions.bv_unsigned y).
+Proof.
+  unfold SailStdpp.Operators_mwords.eq_vec, SailStdpp.MachineWord.MachineWord.eqb.
+  destruct (Z.eqb_spec (stdpp.bitvector.definitions.bv_unsigned x) (stdpp.bitvector.definitions.bv_unsigned y)) as [E|E].
+  - apply stdpp.decidable.bool_decide_eq_true. now apply stdpp.bitvector.definitions.bv_eq.
+  - apply stdpp.decidable.bool_decide_eq_false. intros ->. now apply E.
+Qed.
+
 Section X.
   Context {E : Type}.
   Local Abbreviation M R := (I.iMon (fun _ => E) R).
@@ -80,70 +91,8 @@ Proof.
   destruct o; cbn; try destruct (RV.h_out _ s); auto.
 Qed.
 
-(** One outcome, for every outcome but [ExtraOutcome]. *)
-Lemma xexec_regread {E R} r d (k : _ -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.RegRead r d) k) s = xexec (k (RVRegs.reg_get r (RV.s_regs s))) s.
-Proof. reflexivity. Qed.
-Lemma xexec_regwrite {E R} r d v (k : _ -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.RegWrite r d v) k) s =
-  xexec (k tt) (RV.mkS (RVRegs.reg_set r v (RV.s_regs s)) (RV.s_mem s)).
-Proof. reflexivity. Qed.
-
 (** ** The stepping tactic *)
 
-Lemma xexec_ret {E R} (x : R) s : xexec (I.Ret (eOutcome := fun _ => E) x) s = XDone x s.
-Proof. reflexivity. Qed.
-Lemma xexec_extra {E R U} (e : E) (k : U -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.ExtraOutcome e) k) s = XExc e s.
-Proof. reflexivity. Qed.
-Lemma xexec_memread {E R} mr (k : _ -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.MemRead mr) k) s =
-  xexec (k (inl (stdpp.bitvector.definitions.Z_to_bv _
-                   (RV.read_bytes (RV.s_mem s) (RV.mr_addr mr) (N.to_nat (I.MemReq.size mr))),
-                 stdpp.bitvector.definitions.Z_to_bv _ 0))) s.
-Proof. reflexivity. Qed.
-Lemma xexec_memwrite {E R} mr v t (k : _ -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.MemWrite mr v t) k) s =
-  xexec (k (inl None)) (RV.mkS (RV.s_regs s)
-    (RV.write_bytes (RV.s_mem s) (RV.mr_addr mr) (N.to_nat (I.MemReq.size mr))
-       (stdpp.bitvector.definitions.bv_unsigned v))).
-Proof. reflexivity. Qed.
-Lemma xexec_addrann {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.MemAddressAnnounce a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_instrann {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.InstrAnnounce a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_branchann {E R} n a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.BranchAnnounce n a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_barrier {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.Barrier a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_cacheop {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.CacheOp a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_tlbop {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.TlbOp a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_takeexc {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.TakeException a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_retexc {E R}  (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.ReturnException) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_tstart {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.TranslationStart a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_tend {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.TranslationEnd a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_cyclecount {E R}  (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.CycleCount) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
-Lemma xexec_message {E R} a (k : unit -> I.iMon (fun _ => E) R) s :
-  xexec (I.Next (I.Message a) k) s = xexec (k tt) s.
-Proof. reflexivity. Qed.
 Lemma xbind_done {E R U} (x : R) s (f : R -> I.iMon (fun _ => E) U) : xbind (XDone x s) f = xexec (f x) s.
 Proof. reflexivity. Qed.
 Lemma xbind_exc {E R U} (e : E) s (f : R -> I.iMon (fun _ => E) U) : xbind (XExc e s) f = XExc e s.
@@ -383,5 +332,4 @@ Module XRun.
   Ltac2 rec run () := match Control.case step with Val _ => run () | Err _ => () end.
 End XRun.
 
-Ltac xstep := ltac2:(XRun.step ()).
 Ltac xrun := ltac2:(XRun.run ()).

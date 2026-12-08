@@ -1,7 +1,7 @@
 (** * P19, second half: spilling preserves machine SSA ([check_mssa]). *)
 From Stdlib Require Import ZArith List String Bool PArith Arith Lia.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive SetoidList.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.FunSem IR.MIR Target.Desc Analysis.Dom Analysis.Domproof
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.FunSem IR.MIR Target.Desc Analysis.Dom Analysis.Domproof
   Analysis.SSA Analysis.SSAproof RegAlloc.Interface RegAlloc.Spill RegAlloc.Spillproof.
 Import ListNotations.
 
@@ -95,24 +95,8 @@ Proof.
   intros (k & Hk)%In_nth_error. exists k. split; auto. apply nth_error_Some. congruence.
 Qed.
 
-Lemma nodup_pos_complete l : NoDup l -> nodup_pos l = true.
-Proof.
-  induction 1 as [|x l Hx _ IH]; cbn; auto. rewrite IH, andb_true_r.
-  apply negb_true_iff. destruct (existsb (Pos.eqb x) l) eqn:E; auto.
-  apply existsb_eqb_In in E. contradiction.
-Qed.
-
 Lemma nth_app_at {A} (l1 l2 : list A) k : nth_error (l1 ++ l2) (List.length l1 + k) = nth_error l2 k.
 Proof. rewrite nth_error_app2 by lia. f_equal. lia. Qed.
-
-Lemma combine_seq_nth {A} (l : list A) k i x :
-  In (i, x) (combine (seq k (List.length l)) l) -> exists j, i = (k + j)%nat /\ nth_error l j = Some x.
-Proof.
-  revert k; induction l as [|a l IH]; intros k; cbn; [intros []|].
-  intros [H|H].
-  - injection H as <- <-. exists 0%nat. split; [lia|auto].
-  - destruct (IH _ H) as (j & -> & Hj). exists (Datatypes.S j). split; [lia|auto].
-Qed.
 
 Lemma filter_all {A} (p : A -> bool) l : (forall x, In x l -> p x = true) -> filter p l = l.
 Proof. induction l as [|x l IH]; cbn; intros H; auto. rewrite H by auto. f_equal. auto. Qed.
@@ -545,27 +529,6 @@ Section Fresh.
       + apply rlf_in in H as (j & H). exact (vname_jreg f _ _ _ (eq_sym H)).
   Qed.
 
-  Lemma fst_def_sites (h : mfun opc vreg) : map fst (def_sites h) = mf_params h ++
-    flat_map (fun '(_, blk) => map fst (mb_phis blk) ++ flat_map instr_defs (mb_body blk))
-             (PositiveMap.elements (mf_blocks h)).
-  Proof.
-    unfold def_sites. rewrite List.map_app, List.map_map. cbn. rewrite List.map_id. f_equal.
-    induction (PositiveMap.elements (mf_blocks h)) as [|[b blk] l IH]; cbn; [auto|].
-    rewrite !List.map_app, IH, List.map_map. f_equal. f_equal.
-    - apply List.map_ext. now intros [? ?].
-    - generalize 0%nat. induction (mb_body blk) as [|i body IHb]; intros k; cbn; [auto|].
-      rewrite List.map_app, List.map_map, IHb. cbn. now rewrite List.map_id.
-  Qed.
-
-  Lemma elements_nodup : NoDup (PositiveMap.elements (mf_blocks f)).
-  Proof.
-    pose proof (PositiveMap.elements_3w (mf_blocks f)) as H. induction H as [|x l Hx _ IH]; constructor; auto.
-    intros Hin. apply Hx. apply InA_alt. exists x. split; [reflexivity|auto].
-  Qed.
-
-  Lemma flat_map_map' {A B C} (F : B -> list C) (h : A -> B) l : flat_map F (map h l) = flat_map (fun x => F (h x)) l.
-  Proof. induction l; cbn; congruence. Qed.
-
   Lemma flat_map_ext_in {A B} (F G : A -> list B) l : (forall x, In x l -> F x = G x) -> flat_map F l = flat_map G l.
   Proof. induction l as [|x l IH]; cbn; intros H; [auto|]. rewrite H by auto. f_equal. auto. Qed.
 
@@ -588,7 +551,7 @@ Section Fresh.
           intros x ([d args] & <- & Hd)%in_map_iff. apply negb_false_iff, Pos.leb_le.
           exact (proj1 (phi_vmax f b blk d args Hin Hd)). }
       apply NoDup_flat_map_key.
-      + apply elements_nodup.
+      + apply (NoDup_map_inv fst), elements_nodup.
       + intros [b blk] Hin. apply PositiveMap.elements_complete in Hin. now apply fresh_nodup.
       + intros [b blk] [b' blk'] x Hin Hin' Hx Hx'.
         apply PositiveMap.elements_complete in Hin, Hin'.
@@ -655,20 +618,9 @@ Section Uses.
   Qed.
 End Uses.
 
-Lemma combine_seq_in {A} (l : list A) i a : nth_error l i = Some a -> In (i, a) (combine (seq 0 (List.length l)) l).
-Proof.
-  enough (forall k, nth_error l i = Some a -> In (k + i, a)%nat (combine (seq k (List.length l)) l)) by (apply (H 0%nat)).
-  revert i; induction l as [|x l IH]; intros [|i] k H; cbn in H |- *; try discriminate.
-  - injection H as ->. left. f_equal. lia.
-  - right. replace (k + S i)%nat with (S k + i)%nat by lia. auto.
-Qed.
-
 Lemma uses_term_ren {opc} (r : nat -> vreg -> vreg) (t : mterm opc vreg) :
   term_uses (ren_term r t) = mapi r 0 (term_uses t).
 Proof. destruct t; reflexivity. Qed.
-
-Lemma existsb_fst {A} (F : bid -> bool) (l : list (bid * A)) : existsb (fun '(q, _) => F q) l = existsb F (map fst l).
-Proof. induction l as [|[q a] l IH]; cbn; congruence. Qed.
 
 Section Main.
   Context {opc : Type} (S : PositiveSet.t) (f : mfun opc vreg).
@@ -693,9 +645,6 @@ Section Main.
     unfold tl, reloads. rewrite in_app_iff. intros [H|H]; [|eapply ld_nouse; eauto].
     apply in_concat in H as (L & (s0 & <- & _)%in_map_iff & H). rewrite edge_ell in H. eapply ld_nouse; eauto.
   Qed.
-
-  Ltac cond_true E := match goal with |- (if negb ?c then _ else _) = _ =>
-    let X := fresh in assert (X : c = true) by (rewrite <- E; reflexivity); rewrite X; cbn [negb] end.
 
   Ltac rwf H := match type of H with PositiveMap.find ?k _ = ?R =>
     match goal with |- context [PositiveMap.find k ?m] => replace (PositiveMap.find k m) with R by (symmetry; exact H) end end.
@@ -814,7 +763,7 @@ Section Main.
              ++ destruct (reload_before S f b0 blk i a _ Ha (in_map _ _ _ (rl_mem _ _ _ _ _ Hj0 Sp))) as (kk & Hkk & Hy).
                 rewrite (SG _ _ (site_instr_g S f b0 blk kk _ (vname f b0 (List.length (mb_phis blk) + i) j) Hb Hy (or_introl eq_refl))).
                 unfold dom_use. rewrite Pos.eqb_refl. apply Nat.ltb_lt. lia.
-             ++ specialize (Ebody _ (combine_seq_in _ _ _ Ha)). cbn beta iota in Ebody. rewrite forallb_forall in Ebody.
+             ++ specialize (Ebody _ (In_combine_seq _ 0 _ _ Ha)). cbn beta iota in Ebody. rewrite forallb_forall in Ebody.
                 specialize (Ebody _ (nth_error_In _ _ Hj0)).
                 destruct (dom_use_site _ _ _ _ Ebody) as [s0 Hs0]. rewrite Hs0 in Ebody.
                 rewrite (SG _ _ (sigma_in S f _ _ (SF _ _ Hs0))).

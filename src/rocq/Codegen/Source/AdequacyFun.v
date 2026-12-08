@@ -30,8 +30,6 @@ From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib S
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
-Ltac mnorm := unfold ExtLib.Structures.Monad.bind, ExtLib.Structures.Monad.ret; cbn [Monad_itree].
-
 Section Fun.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.

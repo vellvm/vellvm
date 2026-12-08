@@ -29,15 +29,6 @@ Proof.
   destruct IH as [vs ->]; eauto.
 Qed.
 
-Lemma opt_all_map_in {A B} (f : A -> option B) l vs a :
-  opt_all (map f l) = Some vs -> In a l -> f a <> None.
-Proof.
-  revert vs; induction l as [|b l IH]; cbn; intros vs H Hin; [easy|].
-  destruct (f b) eqn:Eb; [|discriminate].
-  destruct (opt_all (map f l)) eqn:E; inversion H; subst.
-  destruct Hin as [<-|Hin]; [congruence|eauto].
-Qed.
-
 Abbreviation E := (CallC +' CgE).
 
 Lemma leaf_fail {A} m (x : A) : ~ Leaf x (fail m : itree E A).
@@ -185,9 +176,6 @@ Section Proof.
       exfalso. refine (Hok Hr (map u64 vs) _ Eo). now rewrite length_map.
   Qed.
 
-  Lemma norm_range w x : 0 <= w -> 0 <= norm w x < 2 ^ w.
-  Proof. intros. unfold norm. apply Z.mod_pos_bound. now apply Z.pow_pos_nonneg. Qed.
-
   Lemma bits_ge1 t : 1 <= bits t.
   Proof. destruct t; cbn; lia. Qed.
 
@@ -202,24 +190,6 @@ Section Proof.
 
   Lemma b2z_range b t : 0 <= b2z b < 2 ^ bits t.
   Proof. pose proof (pow_bits_ge2 t). destruct b; cbn; lia. Qed.
-
-  Lemma decode_le_range bs : 0 <= decode_le bs < 2 ^ (8 * Z.of_nat (List.length bs)).
-  Proof.
-    induction bs as [|b bs IH]; cbn [decode_le List.length]; [lia|].
-    pose proof (unsigned_range b) as Hb. change (@modulus 8) with 256 in Hb.
-    replace (8 * Z.of_nat (S (List.length bs))) with (8 + 8 * Z.of_nat (List.length bs)) by lia.
-    rewrite Z.pow_add_r by lia. change (2 ^ 8) with 256. lia.
-  Qed.
-
-  Lemma load_range m a k v : load m a k = Some v -> 0 <= v < 2 ^ (8 * Z.of_nat k).
-  Proof.
-    unfold load, peek. destruct all_acc; intros H; inversion H; subst.
-    pose proof (decode_le_range (map (byte_at m) (range a k))) as R.
-    unfold range in R. now rewrite !length_map, length_seq in R.
-  Qed.
-
-  Lemma unsigned64_range (x : i64) : 0 <= unsigned x < 2 ^ 64.
-  Proof. pose proof (unsigned_range x) as H. exact H. Qed.
 
   Lemma eval_leaf_info e fcur objs sp (d : dag) ne st n v st' :
     node_ok T n -> Leaf (v, st') (eval_node T e fcur objs sp d ne st n) ->
@@ -386,16 +356,6 @@ Section Proof.
   Lemma eutt_weaken {A B} (R R' : A -> B -> Prop) (t : itree E A) (u : itree E B) :
     (forall a b, R a b -> R' a b) -> eutt R t u -> eutt R' t u.
   Proof. intros H. apply eqit_mono; auto. Qed.
-
-  Lemma eval_nodes_app e fcur objs sp (d : dag) l1 l2 ne st :
-    eval_nodes T e fcur objs sp d (l1 ++ l2) ne st ≈
-    (p <- eval_nodes T e fcur objs sp d l1 ne st;; eval_nodes T e fcur objs sp d l2 (fst p) (snd p)).
-  Proof.
-    revert ne st; induction l1 as [|j l1 IH]; intros ne st; cbn [app eval_nodes].
-    - rewrite bind_ret_l. reflexivity.
-    - rewrite !bind_bind. apply eutt_eq_bind; intros n. rewrite !bind_bind.
-      apply eutt_eq_bind; intros [v st']. cbv beta iota. apply IH.
-  Qed.
 
   Lemma eval_nodes_agree e fcur objs sp (d1 d2 : dag) l : forall X ne1 ne2 st,
     wfo (d_nodes d1) X l ->
@@ -782,8 +742,8 @@ Section Proof.
     assert (Hregs' : regs_ok T d' (s_regs st)) by (eapply regs_from; eauto).
     destruct Hwf' as (_ & Hok2 & _ & Hrd2).
     unfold dag_tree. fold d d'. cbn [d d' d_order].
-    rewrite (eval_nodes_app _ _ _ _ d' pre (ids ++ i :: post)),
-            (eval_nodes_app _ _ _ _ d pre (i :: post)), !bind_bind.
+    rewrite (eval_nodes_app T _ _ _ _ d' pre (ids ++ i :: post)),
+            (eval_nodes_app T _ _ _ _ d pre (i :: post)), !bind_bind.
     eapply eutt_bind_eutt_gen.
     { apply (eval_nodes_agree e fcur objs sp d' d pre (fun _ => False)).
       - eapply wfo_ext; [exact Hwpre| |exact Hfpre]. tauto.
@@ -802,7 +762,7 @@ Section Proof.
     { exact Hregs'. }
     { intros x []. }
     cbn [fst snd].
-    rewrite (eval_nodes_app _ _ _ _ d' ids (i :: post)), bind_bind.
+    rewrite (eval_nodes_app T _ _ _ _ d' ids (i :: post)), bind_bind.
     destruct (eval_aux e fcur objs sp d' P aux (fun x => In x pre) next ne1 st1 Haux Hat')
       as (ne2 & Hae & Hne2).
     { intros a Ha. destruct (Hinv1 a (or_intror Ha)) as (? & ? & _ & -> & _). discriminate. }
@@ -974,7 +934,7 @@ Section Proof.
     assert (Hregs' : regs_ok T d' (s_regs st)) by (eapply regs_from; eauto).
     destruct Hwf' as (_ & Hok2 & _ & Hrd2).
     unfold dag_tree. fold d d'. cbn [d d' d_order d_term].
-    rewrite (eval_nodes_app _ _ _ _ d' order ids), bind_bind.
+    rewrite (eval_nodes_app T _ _ _ _ d' order ids), bind_bind.
     eapply eutt_bind_eutt_gen.
     { apply (eval_nodes_agree e fcur objs sp d' d order (fun _ => False)).
       - eapply wfo_ext; [exact Hw| |exact Hfo]. tauto.

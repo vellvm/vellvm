@@ -2,6 +2,7 @@
 -R sail/riscv Riscv
 -arg -w -arg -notation-overridden,-at-level-200-changed
 rocq/Codegen/Lib/Res.v
+rocq/Codegen/Lib/Lists.v
 rocq/Codegen/Sem/Events.v
 rocq/Codegen/Lib/Refine.v
 rocq/Codegen/Sem/Word.v
@@ -96,10 +97,8 @@ rocq/Codegen/Source/AdequacyBlock.v
 rocq/Codegen/Source/AdequacyFun.v
 rocq/Codegen/RISCV/SailBridge.v
 rocq/Codegen/RISCV/SailExec.v
-rocq/Codegen/RISCV/SailStep.v
 rocq/Codegen/RISCV/SailCorrect.v
 rocq/Codegen/ISel/Buildproof4.v
-rocq/Codegen/Lib/RuttcInter.v
 rocq/Codegen/ISel/Buildproof5.v
 rocq/Codegen/ISel/Buildproof6.v
 rocq/Codegen/ISel/BuildSide.v

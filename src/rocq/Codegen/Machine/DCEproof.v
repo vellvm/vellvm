@@ -4,7 +4,7 @@ From Stdlib Require Import ZArith List String Bool PArith Arith Lia Program.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.FunSem IR.MIR Target.Desc
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.FunSem IR.MIR Target.Desc
   Analysis.Dom Analysis.Domproof Analysis.SSA Analysis.SSAproof RegAlloc.Interface Machine.DCE.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
@@ -77,22 +77,6 @@ Lemma cnt_all {A} (p : A -> bool) (l : list A) j x :
 Proof.
   intros H P. rewrite <- (firstn_all l) at 2. eapply cnt_lt; eauto.
   apply nth_error_Some. congruence.
-Qed.
-
-Lemma combine_seq_nth {A} (l : list A) k i x :
-  In (i, x) (combine (seq k (List.length l)) l) -> exists j, i = k + j /\ nth_error l j = Some x.
-Proof.
-  revert k; induction l as [|a l IH]; intros k; cbn; [intros []|].
-  intros [H|H].
-  - injection H as <- <-. exists 0. split; [lia|auto].
-  - destruct (IH _ H) as (j & -> & Hj). exists (S j). split; [lia|auto].
-Qed.
-
-Lemma nodup_pos_complete l : NoDup l -> nodup_pos l = true.
-Proof.
-  induction 1 as [|x l Hx _ IH]; cbn; auto. rewrite IH, andb_true_r.
-  apply negb_true_iff. destruct (existsb (Pos.eqb x) l) eqn:E; auto.
-  apply existsb_eqb_In in E. contradiction.
 Qed.
 
 Inductive subl {A} : list A -> list A -> Prop :=
@@ -504,18 +488,6 @@ Section WF.
     intros n; induction n as [|n IH]; intros D; cbn; [auto|]. rewrite Hs, He. destruct dom_eq; auto.
   Qed.
 
-  Lemma fst_def_sites (h : mfun opc vreg) : map fst (def_sites h) = mf_params h ++
-    flat_map (fun '(_, blk) => map fst (mb_phis blk) ++ flat_map instr_defs (mb_body blk))
-             (PositiveMap.elements (mf_blocks h)).
-  Proof.
-    unfold def_sites. rewrite List.map_app, List.map_map. cbn. rewrite List.map_id. f_equal.
-    induction (PositiveMap.elements (mf_blocks h)) as [|[b blk] l IH]; cbn; [auto|].
-    rewrite !List.map_app, IH, List.map_map. f_equal. f_equal.
-    - apply List.map_ext. now intros [? ?].
-    - generalize 0. induction (mb_body blk) as [|i body IHb]; intros k; cbn; [auto|].
-      rewrite List.map_app, List.map_map, IHb. cbn. now rewrite List.map_id.
-  Qed.
-
   Lemma nodup_g : NoDup (map fst (def_sites f)) -> NoDup (map fst (def_sites g)).
   Proof.
     apply NoDup_subl. rewrite !fst_def_sites, elements_g, Hp. apply subl_app; [apply subl_refl|].
@@ -589,9 +561,6 @@ Section WF.
     intros HP. rewrite elements_g. induction (PositiveMap.elements (mf_blocks f)) as [|[k v] l IH];
       cbn [map forallb]; [reflexivity|]. now rewrite HP, IH.
   Qed.
-
-  Ltac cond_true E := match goal with |- (if negb ?c then _ else _) = _ =>
-    let X := fresh in assert (X : c = true) by (rewrite <- E; reflexivity); rewrite X; cbn [negb] end.
 
   Theorem wf_rel : check_mssa f = OK tt -> check_mssa g = OK tt.
   Proof.

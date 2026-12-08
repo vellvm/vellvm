@@ -11,7 +11,7 @@ From Vellvm Require Import
   Semantics.LLVMEvents Semantics.DynamicValues Semantics.MemoryBytes
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Refine Sem.Events Source.LMach ISel.Buildproof ISel.Buildproof2.
+From Vellvm.Codegen Require Import Lib.Refine Lib.Lists Sem.Events Source.LMach ISel.Buildproof ISel.Buildproof2.
 Import ListNotations ITreeNotations.
 Import ITree.Eq.Eqit.
 Local Open Scope itree_scope.
@@ -96,14 +96,6 @@ Proof.
     - destruct (f a) as [| | |b] eqn:Hf; try discriminate. destruct (IH _ _ H) as (r' & -> & F).
       exists (b :: r'). split; [reflexivity|constructor; auto]. }
   intros Hl. destruct (H l [] r Hl) as (r' & -> & F). exact F.
-Qed.
-
-Lemma F2_nth {A B} {P : A -> B -> Prop} {l1 l2 i x} : Forall2 P l1 l2 -> nth_error l1 i = Some x ->
-  exists y, nth_error l2 i = Some y /\ P x y.
-Proof.
-  intros F. revert i. induction F as [|a b l1 l2 Hab F IH]; intros [|i] H; cbn in H; try discriminate.
-  - injection H as <-. eauto.
-  - apply IH, H.
 Qed.
 
 Lemma Nlength_h {A} (l : list A) : forall acc, N.length_h l acc = (acc + N.of_nat (length l))%N.
@@ -213,7 +205,7 @@ Section Bytes.
     split; [reflexivity|]. rewrite <- (Forall2_length F). split; [exact Hl|].
     intros i Hi. destruct (nth_error ptrs i) as [q|] eqn:Hq; [|apply nth_error_None in Hq; lia].
     rewrite <- (Hn i q Hq).
-    destruct (F2_nth F Hq) as (mb & Hmb & aid & Hr).
+    destruct (Forall2_nth_l _ _ _ F _ _ Hq) as (mb & Hmb & aid & Hr).
     rewrite (nth_error_nth _ _ _ Hmb). eauto.
   Qed.
 

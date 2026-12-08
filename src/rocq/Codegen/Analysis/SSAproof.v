@@ -2,7 +2,7 @@
 
 From Stdlib Require Import List String Bool PArith Arith Lia SetoidList.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Analysis.Dom Analysis.SSA Analysis.Domproof.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom Analysis.SSA Analysis.Domproof.
 Import ListNotations.
 
 Lemma nodup_pos_NoDup l : nodup_pos l = true -> NoDup l.
@@ -11,14 +11,6 @@ Proof.
   - apply andb_prop in H as [H _]. apply negb_true_iff in H.
     intros Hx. apply existsb_eqb_In in Hx. congruence.
   - apply andb_prop in H as [_ H]. auto.
-Qed.
-
-Lemma In_combine_seq {A} (l : list A) k i x :
-  nth_error l i = Some x -> In (k + i, x) (combine (seq k (List.length l)) l).
-Proof.
-  revert k i; induction l as [|y l IH]; intros k [|i] H; simpl in *; try discriminate.
-  - injection H as ->. left. f_equal. lia.
-  - right. replace (k + S i) with (S k + i) by lia. auto.
 Qed.
 
 Section SSAProof.
@@ -174,13 +166,19 @@ Section SSAProof.
       destruct (dom_use_site _ _ _ _ E6) as [s Hs]. rewrite Hs in E6.
       exists s. split; [auto|]. eapply dom_use_sound; eauto.
   Qed.
-
-  (** The entry block's phis have no arguments. *)
-  Lemma entry_phis_nil : wf_mssa_props ->
-    forall blk d args, PM.find (mf_entry f) blocks = Some blk -> In (d, args) (mb_phis blk) -> args = [].
-  Proof.
-    intros W blk d args B Hd. destruct (ssa_phi_args W _ _ _ _ B Hd) as [_ H].
-    destruct args as [|[p r] args]; [auto|]. exfalso.
-    apply (ssa_entry_preds W p), H. left. reflexivity.
-  Qed.
 End SSAProof.
+
+Lemma fst_def_sites {opc} (h : mfun opc vreg) : map fst (def_sites h) = mf_params h ++
+  flat_map (fun '(_, blk) => map fst (mb_phis blk) ++ flat_map instr_defs (mb_body blk))
+           (PositiveMap.elements (mf_blocks h)).
+Proof.
+  unfold def_sites. rewrite List.map_app, List.map_map. cbn. rewrite List.map_id. f_equal.
+  induction (PositiveMap.elements (mf_blocks h)) as [|[b blk] l IH]; cbn; [auto|].
+  rewrite !List.map_app, IH, List.map_map. f_equal. f_equal.
+  - apply List.map_ext. now intros [? ?].
+  - generalize 0%nat. induction (mb_body blk) as [|i body IHb]; intros k; cbn; [auto|].
+    rewrite List.map_app, List.map_map, IHb. cbn. now rewrite List.map_id.
+Qed.
+
+Ltac cond_true E := match goal with |- (if negb ?c then _ else _) = _ =>
+  let X := fresh in assert (X : c = true) by (rewrite <- E; reflexivity); rewrite X; cbn [negb] end.

@@ -13,27 +13,18 @@ Open Scope Z_scope.
 
 (** ** 64-bit arithmetic *)
 
-Lemma M64 : @modulus 64 = 2 ^ 64.
-Proof. reflexivity. Qed.
-
 Lemma H64 : @half_modulus 64 = 2 ^ 63.
 Proof. reflexivity. Qed.
 
 Lemma sgn64 y : sgn 64 y = if y <? 2 ^ 63 then y else y - 2 ^ 64.
 Proof. reflexivity. Qed.
 
-Lemma ur x : unsigned (repr x : i64) = norm 64 x.
-Proof. now rewrite unsigned_repr_eq, M64. Qed.
-
-Lemma ur_small x : 0 <= x < 2 ^ 64 -> unsigned (repr x : i64) = x.
-Proof. intros. rewrite ur. now apply norm_small. Qed.
-
 Lemma norm64_range x : 0 <= norm 64 x < 2 ^ 64.
 Proof. apply norm_range. lia. Qed.
 
 Lemma sr x : signed (repr x : i64) = sgn 64 (norm 64 x).
 Proof.
-  unfold signed. rewrite ur, H64, M64, sgn64.
+  unfold signed. rewrite unsigned_repr_norm, H64, mod64, sgn64.
   destruct (Z.ltb_spec (norm 64 x) (2 ^ 63));
     match goal with |- context [if ?c then _ else _] => destruct c end; lia.
 Qed.
@@ -43,15 +34,6 @@ Proof. apply norm_small, norm64_range. Qed.
 
 Lemma b64_u b : unsigned (b64 b) = b2z b.
 Proof. destruct b; reflexivity. Qed.
-
-Lemma and63 y : 0 <= y < 2 ^ 64 -> unsigned (and (repr y : i64) (repr 63)) = y mod 64.
-Proof.
-  intros Hy. unfold and. rewrite (ur_small y), (ur_small 63) by first [assumption | split; [lia|reflexivity]].
-  change 63 with (Z.ones 6). rewrite Z.land_ones by lia.
-  pose proof (Z.mod_pos_bound y (2 ^ 6) ltac:(reflexivity)).
-  assert (2 ^ 6 < 2 ^ 64) by reflexivity.
-  rewrite ur_small by lia. reflexivity.
-Qed.
 
 Lemma lt_spec (x y : i64) : lt x y = (signed x <? signed y).
 Proof.
@@ -72,7 +54,7 @@ Proof.
 Qed.
 
 Lemma ur_sgn v : 0 <= v < 2 ^ 64 -> unsigned (repr (sgn 64 v) : i64) = v.
-Proof. intros. rewrite ur, norm_sgn by lia. now apply norm_small. Qed.
+Proof. intros. rewrite unsigned_repr_norm, norm_sgn by lia. now apply norm_small. Qed.
 
 Lemma sr_small v : 0 <= v < 2 ^ 64 -> signed (repr v : i64) = sgn 64 v.
 Proof. intros. now rewrite sr, norm_small. Qed.
@@ -92,14 +74,14 @@ Proof.
 Qed.
 
 Ltac arith_in va vb :=
-  rewrite ?(ur_small va), ?(ur_small vb), ?(sr_small va), ?(sr_small vb) by assumption;
-  rewrite ?ur.
+  rewrite ?(unsigned_repr_small va), ?(unsigned_repr_small vb), ?(sr_small va), ?(sr_small vb) by assumption;
+  rewrite ?unsigned_repr_norm.
 
 Lemma sel_binop_ok o va vb : 0 <= va < 2 ^ 64 -> 0 <= vb < 2 ^ 64 ->
   option_map unsigned (rv_op_sem (sel_binop o) [repr va; repr vb]) = Some (eval_bin o 64 va vb).
 Proof.
   intros Ha Hb. destruct o; cbn [sel_binop rv_op_sem option_map]; f_equal; unfold eval_bin.
-  all: unfold shl, shru, shr; try (rewrite and63 by assumption).
+  all: unfold shl, shru, shr; try (rewrite and63, (unsigned_repr_small vb) by assumption).
   all: unfold add, sub, mul, and, or, xor.
   all: arith_in va vb; reflexivity.
 Qed.
@@ -114,7 +96,7 @@ Proof.
     cbn [rv_op_sem option_map]; f_equal; unfold eval_bin.
   all: unfold add, and, or, xor, shl, shru, shr.
   all: rewrite ?(ur_sgn vb) by assumption.
-  all: rewrite ?(ur_small (sgn 64 vb mod 64)) by apply mod64_range; rewrite ?sgn_mod64.
+  all: rewrite ?(unsigned_repr_small (sgn 64 vb mod 64)) by apply mod64_range; rewrite ?sgn_mod64.
   all: arith_in va vb; try reflexivity.
   (* subtraction by a constant *)
   rewrite norm_sgn, norm_norm64 by lia. unfold norm.
@@ -242,7 +224,7 @@ Lemma xor_eq0 va vb : 0 <= va < 2 ^ 64 -> 0 <= vb < 2 ^ 64 ->
   (norm 64 (Z.lxor va vb) =? 0) = (va =? vb).
 Proof.
   intros Ha Hb. pose proof (xor_is_zero (repr va : i64) (repr vb)) as H.
-  rewrite !eq_spec' in H. unfold xor in H. rewrite (ur_small va), (ur_small vb), ur in H by assumption.
+  rewrite !eq_spec' in H. unfold xor in H. rewrite (unsigned_repr_small va), (unsigned_repr_small vb), unsigned_repr_norm in H by assumption.
   exact H.
 Qed.
 
@@ -448,7 +430,7 @@ Proof.
     cbn in Hargs; subst margs. unfold sval in Hs. cbn in Hs. inversion Hs. reflexivity.
   - destruct o; try discriminate. inversion Hk; subst; clear Hk. specialize (Hs eq_refl).
     unfold sval in Hs. cbn [n_op n_args] in Hs. destruct (opt_all _) as [vs|]; [|discriminate].
-    destruct vs; cbn in Hs; [|discriminate]. inversion Hs. now rewrite <- ur.
+    destruct vs; cbn in Hs; [|discriminate]. inversion Hs. now rewrite <- unsigned_repr_norm.
 Qed.
 
 Lemma addr_mode_spec (look : nid -> option tnode) a b k : addr_mode look a = (b, k) ->
@@ -479,8 +461,8 @@ Proof.
     cbn [option_map] in Hs. change (op_sem T_rv) with rv_op_sem in Hs. cbn [rv_op_sem map] in Hs.
     inversion Hs. reflexivity.
   - exists va. split; [exact Hva|]. unfold add.
-    rewrite (ur_small va), (ur_small 0) by first [assumption | split; [lia|reflexivity]].
-    rewrite Z.add_0_r. now apply ur_small.
+    rewrite (unsigned_repr_small va), (unsigned_repr_small 0) by first [assumption | split; [lia|reflexivity]].
+    rewrite Z.add_0_r. now apply unsigned_repr_small.
 Qed.
 
 Lemma addr_A (look : nid -> option tnode) (A : nid -> Prop) a b k :
@@ -501,7 +483,7 @@ Proof.
     apply sound0; [intros x []|mok|reflexivity|exact HPn|intros r; discriminate|intros r; discriminate|].
     intros e fcur objs sp d ne st Hl Hinv.
     rewrite (eval_mach_pure e fcur objs sp d ne st (RLI c) [] I64 [] (norm 64 c) eq_refl eq_refl)
-      by (cbn [map rv_op_sem option_map]; f_equal; apply ur).
+      by (cbn [map rv_op_sem option_map]; f_equal; apply unsigned_repr_norm).
     rewrite (eval_const_node T_rv). reflexivity.
   - (* binary operation *)
     destruct args as [|a [|b [|]]]; try discriminate.

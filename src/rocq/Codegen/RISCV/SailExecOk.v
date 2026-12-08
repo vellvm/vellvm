@@ -11,7 +11,7 @@ From stdpp Require bitvector.definitions.
 Require SailStdpp.Base.
 Require Riscv.rv64d_types Riscv.rv64d.
 From Vellvm Require Import Numeric.Integers.
-From Vellvm.Codegen Require Import Sem.Word Sem.CMem RISCV.Instr RISCV.Machine Emit.Image
+From Vellvm.Codegen Require Import Sem.Word Sem.CMem RISCV.Target RISCV.Instr RISCV.Machine Emit.Image
   Sail.Run RISCV.SailInst RISCV.SailBridge RISCV.SailExec RISCV.SailRegs.
 Import ListNotations.
 Open Scope Z_scope.
@@ -20,9 +20,6 @@ Module Ops := SailStdpp.Operators_mwords.
 Module MW := SailStdpp.MachineWord.MachineWord.
 
 (** ** Sail values of RVM operations *)
-
-Lemma to_bv_range (x : i64) : 0 <= unsigned x < 2 ^ 64.
-Proof. pose proof (unsigned_range x). now rewrite modulus64 in H. Qed.
 
 Lemma v_add (x y : i64) : @Ops.add_vec 64 (to_bv x) (to_bv y) = to_bv (add x y).
 Proof. symmetry; apply to_bv_add. Qed.
@@ -45,12 +42,6 @@ Qed.
 
 Lemma sub6 (v : SailStdpp.Values.mword 64) : bv_unsigned (@Ops.subrange_vec_dec 64 v (Riscv.rv64d.log2_xlen - 1) 0) = bv_unsigned v mod 64.
 Proof. transitivity (Z.modulo (Z.shiftr (bv_unsigned v) 0) (2 ^ 6)); [reflexivity|]. now rewrite Z.shiftr_0_r. Qed.
-Lemma and63 (y : i64) : unsigned (and y (repr 63)) = unsigned y mod 64.
-Proof.
-  unfold and. rewrite unsigned_repr_eq, modulus64. rewrite (unsigned_repr_eq 63), modulus64.
-  change (63 mod 2 ^ 64) with (Z.ones 6). rewrite Z.land_ones by lia.
-  pose proof (to_bv_range y). apply Z.mod_small. pose proof (Z.mod_pos_bound (unsigned y) (2 ^ 6)). lia.
-Qed.
 
 Lemma v_sll (x : i64) (n : SailStdpp.Values.mword 6) : @riscv_extras.shift_bits_left 64 6 (to_bv x) n = BV.bv_shiftl (to_bv x) (Z_to_bv 64 (bv_unsigned n)).
 Proof. unfold riscv_extras.shift_bits_left, Ops.shiftl, MW.logical_shift_left. now rewrite v_shamt. Qed.
@@ -233,18 +224,10 @@ Proof.
              | apply v_sll_i; lia | apply v_srl_i; lia | apply v_sra_i; lia ].
 Qed.
 
-Lemma x_eq_vec_Z {n} (x y : SailStdpp.Values.mword n) : Ops.eq_vec x y = Z.eqb (bv_unsigned x) (bv_unsigned y).
-Proof.
-  unfold Ops.eq_vec, MW.eqb.
-  destruct (Z.eqb_spec (bv_unsigned x) (bv_unsigned y)) as [E|E].
-  - apply stdpp.decidable.bool_decide_eq_true. now apply stdpp.bitvector.definitions.bv_eq.
-  - apply stdpp.decidable.bool_decide_eq_false. intros ->. now apply E.
-Qed.
-
 Lemma bit0_clear (v : SailStdpp.Values.mword 64) (z : SailStdpp.Values.mword 1) : bv_unsigned z = 0 -> bv_unsigned v mod 2 = 0 ->
   Ops.eq_vec (Ops.access_vec_dec v 0) z = true.
 Proof.
-  intros Hz Hv. rewrite x_eq_vec_Z, Hz. apply Z.eqb_eq.
+  intros Hz Hv. rewrite eq_vec_Z, Hz. apply Z.eqb_eq.
   transitivity (Z.modulo (Z.shiftr (bv_unsigned v) 0) (2 ^ 1)); [reflexivity|]. now rewrite Z.shiftr_0_r.
 Qed.
 
@@ -319,7 +302,7 @@ Proof.
 Qed.
 
 Lemma c_eq (x y : i64) : @Ops.eq_vec 64 (to_bv x) (to_bv y) = eq x y.
-Proof. now rewrite x_eq_vec_Z, eq_bv. Qed.
+Proof. now rewrite eq_vec_Z, eq_bv. Qed.
 Lemma c_ne (x y : i64) : @Ops.neq_vec 64 (to_bv x) (to_bv y) = negb (eq x y).
 Proof. unfold Ops.neq_vec. now rewrite c_eq. Qed.
 Lemma c_ge (x y : i64) : @Riscv.rv64d.zopz0zKzJ_s 64 (to_bv x) (to_bv y) = negb (lt x y).

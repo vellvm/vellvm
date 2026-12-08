@@ -17,17 +17,6 @@ Open Scope Z_scope.
 (** The target's only cut: the out-of-memory stop of [sail_machine]. *)
 Definition cutS : pred1 (ErrorE +' CgE) := sum_pred1 FF1 cut_oom.
 
-Definition rvm_body (img : image) (ms : rvm_state) : itree CgE (rvm_state + i64) :=
-  match rvm_step img ms with
-  | RNext ms' => Ret (inl ms')
-  | RHalt v => Ret (inr v)
-  | ROom => oom "out of stack"
-  | RFail m => fail m
-  end.
-
-Lemma rvm_iter img args : rvm img args = ITree.iter (rvm_body img) (rvm_init img args).
-Proof. reflexivity. Qed.
-
 (** A state whose next RVM step does not fail. *)
 Definition alive (img : image) (ms : rvm_state) : Prop :=
   match rvm_step img ms with RFail _ => False | _ => True end.

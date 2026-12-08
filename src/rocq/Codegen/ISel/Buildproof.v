@@ -27,26 +27,9 @@ Definition brefines {D1 D2 R1 R2} (RCall : prerel D1 D2) (RCall' : postrel D1 D2
   ruttc (sum_pred1 FF1 TT1) (sum_pred1 FF1 cut_oom)
     (sum_prerel RCall FF4) (sum_postrel RCall' FF6) RR src tgt.
 
-Lemma frefines_brefines {D1 D2 R1 R2} RC RC' (RR : R1 -> R2 -> Prop)
-  (t1 : itree (D1 +' CgE) R1) (t2 : itree (D2 +' CgE) R2) :
-  frefines RC RC' RR t1 t2 -> brefines RC RC' RR t1 t2.
-Proof.
-  unfold frefines, brefines. apply ruttc_weaken; auto.
-  - intros A e H. destruct H as [? e' H|? e' H]; [destruct H|constructor; exact I].
-Qed.
-
-Lemma mod64 : @modulus 64 = 2 ^ 64.
-Proof. reflexivity. Qed.
-
-Lemma unsigned_repr_norm (v : Z) : unsigned (repr v : i64) = norm 64 v.
-Proof. now rewrite unsigned_repr_eq, mod64. Qed.
-
 (** [Build] emits constants already reduced modulo [2^64]. *)
 Lemma norm64_mod (x : Z) : norm 64 (x mod 2 ^ 64) = norm 64 x.
 Proof. unfold norm. apply Z.mod_mod. lia. Qed.
-
-Lemma unsigned_range64 (x : i64) : 0 <= unsigned x < 2 ^ 64.
-Proof. pose proof (unsigned_range x). now rewrite mod64 in H. Qed.
 
 Lemma signed_sgn (x : i64) : signed x = sgn 64 (unsigned x).
 Proof.
@@ -148,7 +131,7 @@ Section Rel.
     all: match goal with
          | H : (unsigned ?y >=? 64) = false |- _ =>
              rewrite Z.geb_leb, Z.leb_gt in H;
-             pose proof (unsigned_range64 y) as Hr2;
+             pose proof (unsigned64_range y) as Hr2;
              rewrite (Z.mod_small (unsigned y) 64) by lia
          end; try reflexivity.
     now rewrite signed_sgn.
@@ -222,14 +205,6 @@ Section Cuts.
 End Cuts.
 
 (** ** Names and environments. *)
-Lemma raw_eqb_eq a b : raw_eqb a b = true <-> a = b.
-Proof.
-  destruct a, b; cbn; split; intros H; try discriminate; try congruence;
-    try (apply String.eqb_eq in H; congruence);
-    try (apply Z.eqb_eq in H; congruence);
-    inversion H; subst; try apply String.eqb_refl; apply Z.eqb_refl.
-Qed.
-
 Lemma raw_eqb_neq a b : raw_eqb a b = false <-> a <> b.
 Proof. rewrite <- raw_eqb_eq. destruct (raw_eqb a b); split; congruence. Qed.
 
@@ -250,16 +225,9 @@ Section Struct.
   Definition nodes_le (a b : PositiveMap.tree (snode opc)) : Prop :=
     forall k n, PositiveMap.find k a = Some n -> PositiveMap.find k b = Some n.
 
-  Definition ne_le (a b : PositiveMap.tree Z) : Prop :=
-    forall k z, PositiveMap.find k a = Some z -> PositiveMap.find k b = Some z.
-
   (** Node ids are allocated from [b_next]. *)
   Definition bwf (s : @bst opc) : Prop :=
     forall k, PositiveMap.find k (b_nodes s) <> None -> (k < b_next s)%positive.
-
-  Lemma emit_nodes (s : @bst opc) n :
-    b_nodes (fst (emit s n)) = PositiveMap.add (b_next s) n (b_nodes s).
-  Proof. reflexivity. Qed.
 
   Lemma emit_wf (s : @bst opc) n : bwf s -> bwf (fst (emit s n)).
   Proof.
@@ -275,27 +243,12 @@ Section Struct.
 
   Lemma nodes_le_trans a b c : nodes_le a b -> nodes_le b c -> nodes_le a c.
   Proof. unfold nodes_le; auto. Qed.
-
-  Lemma ne_le_refl a : ne_le a a.
-  Proof. unfold ne_le; auto. Qed.
-
-  Lemma ne_le_trans a b c : ne_le a b -> ne_le b c -> ne_le a c.
-  Proof. unfold ne_le; auto. Qed.
 End Struct.
 
 (** ** Target: evaluating single nodes. *)
 Section Eval.
   Context (T : TargetData) (e : env) (fc : fname) (objs : list fobj) (sp : Z) (d : sdag (opc T)).
   Abbreviation EN := (eval_nodes T e fc objs sp d).
-
-  Lemma eval_nodes_app l1 l2 ne st :
-    EN (l1 ++ l2) ne st ≅ ITree.bind (EN l1 ne st) (fun x => EN l2 (fst x) (snd x)).
-  Proof.
-    revert ne st. induction l1 as [|i l1 IH]; intros ne st; cbn [eval_nodes app].
-    - now rewrite bind_ret_l.
-    - rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros n.
-      rewrite bind_bind. eapply eqit_bind; [reflexivity|]. intros [v st']. apply IH.
-  Qed.
 
   Lemma eval_nodes_cons k l ne st nd :
     PositiveMap.find k (d_nodes d) = Some nd ->
@@ -418,11 +371,6 @@ Section Source.
     intros H. unfold lm_lread, handle_local. rewrite H. unfold ITree.map.
     unfold brefines. rewrite bind_bind. apply br_raise_l.
   Qed.
-
-  Lemma br_lift_l' {R2 A} (RR : A -> R2 -> Prop) (x : EOU A) t :
-    (forall a, x = raise_ret a -> brefines RC RC' RR (Ret a) t) ->
-    brefines RC RC' RR (EOU_to_itree x) t.
-  Proof. intros H. unfold brefines. rewrite <- (bind_ret_r (EOU_to_itree x)). now apply br_lift_l. Qed.
 End Source.
 
 Lemma ok_inj {A} (a b : A) : @OK A a = OK b -> a = b.
@@ -511,12 +459,6 @@ Section Sim.
     intros Hw Hs. split.
     - eapply nodes_le_trans; [apply emit_le; auto | exact Hs].
     - apply Hs. cbn. apply PositiveMap.gss.
-  Qed.
-
-  Lemma reach_emit s nd : reach (fst (emit s nd)) -> reach s.
-  Proof.
-    intros [rem Hp]. exists (b_next s :: rem). unfold pos in *. cbn in Hp.
-    now rewrite <- app_assoc in Hp.
   Qed.
 
   Lemma defs_ok_emit j l ne s nd z :
@@ -663,51 +605,8 @@ Section Sim.
     Maps.lookup y (l_env (lm_lwrite x v s)) = Maps.lookup y (l_env s).
   Proof. apply rm_lookup_add_neq. Qed.
 
-  (** *** Defining a local: the [SCopyToReg] node. *)
-  Lemma def_local_sim j s ne st bs bs' x n v z rem (K1 : itree (CallL +' CgE) R1) :
-    def_local vr bs x n = OK bs' -> inv j s ne st bs -> pos bs rem -> reach bs' -> sub bs' ->
-    PositiveMap.find n ne = Some z -> vrel j v z -> (n < b_next bs)%positive ->
-    (node_ty T D n = I64 \/ find_ty lty x = Some i1t) ->
-    (forall t, find_ty lty x = Some t -> vtyped t v) ->
-    (forall ne' st' rem', pos bs' rem' -> inv j (lm_lwrite x v s) ne' st' bs' ->
-       BR K1 (TGT rem' ne' st')) ->
-    BR K1 (TGT rem ne st).
-  Proof.
-    intros Hdl I Hp Hr Hs Hz Hv Hlt Hnt Hty K.
-    apply def_local_shape in Hdl as (r & Hr0 & ->).
-    destruct (emit_step (s := define bs x n) Hp Hr) as (rem' & -> & Hp').
-    destruct (sub_emit (s := define bs x n) (i_wf I) Hs) as [_ Hf].
-    unfold brefines, TGT. rewrite (@eval_copyto T e fc objs sp D _ rem' _ _ _ _ _ Hf Hz).
-    apply K; auto.
-    destruct I as [IR IT ID IW IM]. constructor; cbn [s_regs s_mem].
-    - intros y v' r' Hl Hr'. destruct (raw_eqb y x) eqn:E.
-      + apply raw_eqb_eq in E; subst y. rewrite lwrite_eq in Hl. injection Hl as <-.
-        rewrite Hr0 in Hr'. injection Hr' as <-. exists z. split; auto. apply PositiveMap.gss.
-      + apply raw_eqb_neq in E. rewrite lwrite_neq in Hl by auto.
-        destruct (IR y v' r' Hl Hr') as (z' & Hz' & Hv'). exists z'. split; auto.
-        rewrite PositiveMap.gso; auto. intros <-. apply E. eapply vr_inj; eauto.
-    - intros y v' t Hl Ht. destruct (raw_eqb y x) eqn:E.
-      + apply raw_eqb_eq in E; subst y. rewrite lwrite_eq in Hl. injection Hl as <-. auto.
-      + apply raw_eqb_neq in E. rewrite lwrite_neq in Hl by auto. eapply IT; eauto.
-    - intros y m Hy. cbn [b_defs b_next fst emit define] in Hy |- *. rewrite lookup_raw_cons in Hy. destruct (raw_eqb y x) eqn:E.
-      + apply raw_eqb_eq in E; subst y. injection Hy as <-. split; [lia|].
-        exists v, z. rewrite lwrite_eq, PositiveMap.gso by lia. auto.
-      + apply raw_eqb_neq in E. destruct (ID y m Hy) as [Hm (v' & z' & Hl & Hz' & Hv' & Hn')].
-        split; [lia|]. exists v', z'. rewrite lwrite_neq, PositiveMap.gso by (auto; lia). auto.
-    - now apply (emit_wf (s := define bs x n)).
-    - exact IM.
-  Qed.
-
-  (** *** Instructions.  [isim i]: one instruction against its segment of the DAG. *)
+  (** *** Instructions. *)
   Context (funs : list (raw_id * fname)).
-
-  Definition isim (i : instr_id * instr dtyp * list (metadata dtyp)) : Prop :=
-    forall j s ne st bs bs' nobj nobj' rem (K1 : lstate -> itree (CallL +' CgE) R1),
-      build_instr funs vr bs nobj i = OK (bs', nobj') -> inv j s ne st bs -> pos bs rem ->
-      reach bs' -> sub bs' ->
-      (forall j' s' ne' st' rem', jincl j j' -> pos bs' rem' -> inv j' s' ne' st' bs' ->
-         BR (K1 s') (TGT rem' ne' st')) ->
-      BR (ITree.bind (lm_instr g i s) K1) (TGT rem ne st).
 
   Definition defs_typed (i : instr_id * instr dtyp * list (metadata dtyp)) : Prop :=
     forall x t, In (x, t) (instr_def i) -> find_ty lty x = Some t.
@@ -724,110 +623,6 @@ Section Sim.
     apply res_bind_ok in H2 as ([bsc nc] & H2 & H3). cbn in H3. apply ok_inj in H3.
     injection H3 as <- <-. eauto 7.
   Qed.
-
-  Lemma i64_vtyped v : vtyped (DTYPE_Base (DTYPE_I 64)) v -> i64v v.
-  Proof. auto. Qed.
-
-  Lemma binop_sim x op t e1 e2 md entry defs :
-    sup_instr defs lty entry ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md) = true ->
-    defs_typed ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md) ->
-    isim ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md).
-  Proof.
-    intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi I Hp Hr Hs K.
-    cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[[_ Ht] Hop1] Hop2].
-    apply is_i64_eq in Ht; subst t.
-    cbn -[emit operands def_local] in Hbi. destruct (binop_of op) as [o|] eqn:Ho; [|discriminate].
-    apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
-    apply operands2 in Hops as (bsa & na & nb & H1 & H2 & ->).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
-    apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
-    pose proof (i_wf I) as W.
-    pose proof (@operand_grows bs bsa e1 na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
-    pose proof (@operand_grows bsa bs1 e2 nb Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit (mkNode (SBin o) [na; nb] I64) W1) as G2.
-    pose proof (emit_wf (mkNode (SBin o) [na; nb] I64) W1) as W2.
-    pose proof (@def_local_grows _ x _ _ W2 Hdl) as G3.
-    cbn [lm_instr lm_exp]. unfold brefines. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    intros v1 z1 ne1 rem1 Hp1 Hz1 Hv1 Ht1 Hlt1 _ Hk1 I1.
-    unfold brefines; cbv beta. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; eauto|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
-    intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 _ Hk2 I2.
-    apply br_lift_l. intros uv Huv.
-    edestruct binop_correct as [Huv1 Huv2]; [exact Ho|exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
-    unfold brefines; cbv beta. rewrite bind_ret_l.
-    destruct (emit_step Hp2 (grows_reach G3 Hr)) as (rem3 & -> & Hp3).
-    destruct (sub_emit W1 (grows_sub G3 Hs)) as [_ Hf].
-    assert (Hz1' : PositiveMap.find na ne2 = Some z1) by (rewrite Hk2; auto).
-    unfold TGT at 1. rewrite (@eval_binnode T e fc objs sp D _ rem3 _ _ _ _ _ _ _ Hf Hz1' Hz2).
-    fold (TGT rem3 (PositiveMap.add (b_next bs1) (eval_bin o 64 z1 z2) ne2) st).
-    eapply def_local_sim; eauto using inv_emit.
-    - apply PositiveMap.gss.
-    - cbn; lia.
-    - left. unfold node_ty. now rewrite Hf.
-    - intros t Hx. rewrite (Hdt x (DTYPE_Base (DTYPE_I 64))) in Hx by (cbn; auto).
-      injection Hx as <-. exact Huv1.
-    - intros ne' st' rem' Hp' I'. apply (K j); auto using jincl_refl.
-  Qed.
-
-  Lemma icmp_sim x ss c t e1 e2 md entry defs :
-    sup_instr defs lty entry ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md) = true ->
-    defs_typed ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md) ->
-    isim ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md).
-  Proof.
-    intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi I Hp Hr Hs K.
-    cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Ht Hop1] Hop2].
-    apply is_i64_eq in Ht; subst t.
-    cbn -[emit operands def_local] in Hbi.
-    apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
-    apply operands2 in Hops as (bsa & na & nb & H1 & H2 & ->).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
-    apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
-    pose proof (i_wf I) as W.
-    pose proof (@operand_grows bs bsa e1 na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
-    pose proof (@operand_grows bsa bs1 e2 nb Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit (mkNode (SSetcc (cmp_of c)) [na; nb] I1) W1) as G2.
-    pose proof (emit_wf (mkNode (SSetcc (cmp_of c)) [na; nb] I1) W1) as W2.
-    pose proof (@def_local_grows _ x _ _ W2 Hdl) as G3.
-    cbn [lm_instr lm_exp]. unfold brefines. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    intros v1 z1 ne1 rem1 Hp1 Hz1 Hv1 Ht1 Hlt1 Hnt1 Hk1 I1.
-    unfold brefines; cbv beta. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; eauto|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
-    intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 _ Hk2 I2.
-    apply br_lift_l. intros uv Huv.
-    edestruct icmp_correct as [Huv1 Huv2]; [exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
-    unfold brefines; cbv beta. rewrite bind_ret_l.
-    destruct (emit_step Hp2 (grows_reach G3 Hr)) as (rem3 & -> & Hp3).
-    destruct (sub_emit W1 (grows_sub G3 Hs)) as [_ Hf].
-    assert (Hz1' : PositiveMap.find na ne2 = Some z1) by (rewrite Hk2; auto).
-    assert (Hna : node_ty T D na = I64) by (destruct Hnt1 as [?|H]; [auto|discriminate]).
-    unfold TGT at 1. rewrite (@eval_setccnode T e fc objs sp D _ rem3 _ _ _ _ _ _ _ Hf Hna Hz1' Hz2).
-    fold (TGT rem3 (PositiveMap.add (b_next bs1) (b2z (eval_cond (cmp_of c) 64 z1 z2)) ne2) st).
-    eapply def_local_sim; eauto using inv_emit.
-    - apply PositiveMap.gss.
-    - cbn; lia.
-    - right. apply Hdt. cbn; auto.
-    - intros t Hx. rewrite (Hdt x i1t) in Hx by (cbn; auto).
-      injection Hx as <-. exact Huv1.
-    - intros ne' st' rem' Hp' I'. apply (K j); auto using jincl_refl.
-  Qed.
-
-  Lemma comment_sim x c md : isim ((IVoid x, INSTR_Comment c), md).
-  Proof.
-    intros j s ne st bs bs' nobj nobj' rem K1 Hbi I Hp Hr Hs K.
-    cbn in Hbi. apply ok_inj in Hbi. injection Hbi as <- <-.
-    cbn [lm_instr]. unfold brefines. rewrite bind_ret_l. apply (K j); auto using jincl_refl.
-  Qed.
-
 
   (** *** Builder steps grow the state. *)
   Lemma operands_grows (bs : @bst (opc T)) es bs' ns : bwf bs -> operands vr bs es = OK (bs', ns) -> grows bs bs'.
@@ -894,30 +689,6 @@ Section Sim.
     - apply res_bind_ok in H as ([b1 n1] & H1 & H).
       pose proof H1 as G. eapply build_instr_grows in G; [|exact W]. eapply grows_trans; [exact G|].
       eapply IH; [exact (proj2 (proj2 (proj2 G)) W)|exact H].
-  Qed.
-
-  (** *** Code: instruction by instruction. *)
-  Lemma code_sim c : Forall isim c ->
-    forall j s ne st bs bs' nobj nobj' rem (K1 : lstate -> itree (CallL +' CgE) R1),
-      build_code funs vr bs nobj c = OK (bs', nobj') -> inv j s ne st bs -> pos bs rem ->
-      reach bs' -> sub bs' ->
-      (forall j' s' ne' st' rem', jincl j j' -> pos bs' rem' -> inv j' s' ne' st' bs' ->
-         BR (K1 s') (TGT rem' ne' st')) ->
-      BR (ITree.bind (lm_code g c s) K1) (TGT rem ne st).
-  Proof.
-    induction 1 as [|i c Hi Hc IH]; intros j s ne st bs bs' nobj nobj' rem K1 Hb I Hp Hr Hs K;
-      cbn -[build_instr] in Hb.
-    - apply ok_inj in Hb. injection Hb as <- <-. cbn [lm_code]. unfold brefines. rewrite bind_ret_l.
-      apply (K j); auto using jincl_refl.
-    - apply res_bind_ok in Hb as ([b1 n1] & H1 & H).
-      pose proof H1 as G0. eapply build_instr_grows in G0; [|exact (i_wf I)].
-      pose proof H as G. eapply build_code_grows in G; [|exact (proj2 (proj2 (proj2 G0)) (i_wf I))].
-      cbn [lm_code]. unfold brefines. rewrite bind_bind.
-      eapply Hi; eauto using grows_reach, grows_sub.
-      intros j1 s1 ne1 st1 rem1 J1 Hp1 I1.
-      eapply IH; eauto.
-      intros j2 s2 ne2 st2 rem2 J2 Hp2 I2. apply (K j2); auto.
-      unfold jincl in *; auto.
   Qed.
 
   (** *** Terminators. *)

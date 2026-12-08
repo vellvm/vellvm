@@ -17,7 +17,7 @@ From Vellvm Require Import
   Interfaces.Memory Implementations.Memory Handlers.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
 From Vellvm Require Syntax.ScopeTheory.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.RuttcInter Sem.Events Sem.Word Sem.CMem
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Lib.Refine Lib.RuttcFacts Sem.Events Sem.Word Sem.CMem
   Sem.FunSem IR.SDag IR.SDagSem Target.Desc Source.Supported Source.LMach ISel.Build
   ISel.Buildproof ISel.Buildproof2 ISel.Buildproof3 ISel.Buildproof4 ISel.Buildproof5
   ISel.Buildproof6 ISel.BuildSide.
@@ -213,26 +213,6 @@ Section Env.
   Qed.
 End Env.
 
-(** ** Counting objects *)
-Lemma build_code_nobj {opc} funs vr : forall c (bs : @bst opc) nobj bs' nobj',
-  build_code funs vr bs nobj c = OK (bs', nobj') -> nobj' = (nobj + count_al c)%nat.
-Proof.
-  induction c as [|i c IH]; intros bs nobj bs' nobj' H; cbn -[build_instr] in H.
-  - apply ok_inj in H. injection H as _ <-. unfold count_al. cbn. lia.
-  - apply res_bind_ok in H as ([b1 n1] & H1 & H). apply build_instr_nobj in H1. apply IH in H.
-    rewrite count_al_cons. subst. destruct (is_alloca i); lia.
-Qed.
-
-Lemma build_block_nobj {opc} funs vr blks consts phis nobj b (sb : sblock opc) nobj' :
-  build_block funs vr blks consts phis nobj b = OK (sb, nobj') -> nobj' = (nobj + count_al (blk_code b))%nat.
-Proof.
-  intros H. unfold build_block in H.
-  apply res_bind_ok in H as (me & _ & H). apply res_bind_ok in H as ([bs1 n1] & Hcd & H).
-  destruct (blk_term b) as [[tid tm] md].
-  apply res_bind_ok in H as ([bs3 t] & _ & H). apply ok_inj in H. injection H as _ <-.
-  eapply build_code_nobj; eauto.
-Qed.
-
 (** ** Generic [brefines] steps *)
 Section BrMisc.
   Context {Pa : Params} {D1 D2 : Type -> Type} (RC : prerel D1 D2) (RC' : postrel D1 D2).
@@ -402,7 +382,7 @@ Section FunSim.
     assert (IR0 : regs_ok (vr_of df) j l0 regs).
     { intros x v r Hl Hr. destruct (env_args _ _ _ Hl) as (k & a & Hk & Ha & <-).
       destruct (Hprm k x Hk) as (r' & Hr' & Hx). pose proof (Logic.eq_trans (Logic.eq_sym Hx) Hr) as Er. injection Er as <-.
-      destruct (F2_nth Hargs Ha) as (w & Hw & Hv). exists (unsigned w). split; [eapply Hreg; eauto|exact Hv]. }
+      destruct (Forall2_nth_l _ _ _ Hargs _ _ Ha) as (w & Hw & Hv). exists (unsigned w). split; [eapply Hreg; eauto|exact Hv]. }
     assert (IT0 : typed_ok (lty_of p df) l0).
     { intros x v ty Hl Hty'. destruct (env_args _ _ _ Hl) as (k & a & Hk & Ha & <-).
       eapply Hty; [eapply build_param_tys; eauto|exact Ha]. }
@@ -480,7 +460,7 @@ Section FunSim.
     unfold cpost. cbn beta iota. cbn [fst snd]. rewrite Evm, of_to_sstate.
     split; [|split; [exact Hi|split; [|split; [|split]]]].
     - destruct rv as [b| |]; try (cbn in Hi; contradiction). destruct b; cbn in Hi, Hv; try exact I; try contradiction. cbn [vrel].
-      subst. rewrite u64_small; [reflexivity|apply unsigned_range64].
+      subst. rewrite u64_small; [reflexivity|apply unsigned64_range].
     - intros a b i Ha Hi8.
       assert (Hb8 : byte_rel0 (l_mem s') (s_mem st') (a + i) (b + i))
         by (eapply (x_mem X'); [eapply (x_incl X'); exact Ha|exact Hi8]).

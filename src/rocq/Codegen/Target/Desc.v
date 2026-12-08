@@ -25,5 +25,8 @@ Record TargetData := {
 Definition preg_eqb (T : TargetData) (a b : preg T) : bool :=
   if preg_eq T a b then true else false.
 
+Lemma preg_eqb_spec T (a b : preg T) : preg_eqb T a b = true <-> a = b.
+Proof. unfold preg_eqb; destruct (preg_eq T a b); split; congruence. Qed.
+
 Definition pure_mach (T : TargetData) (o : opc T) : bool :=
   match ld_spec T o, st_spec T o with None, None => true | _, _ => false end.

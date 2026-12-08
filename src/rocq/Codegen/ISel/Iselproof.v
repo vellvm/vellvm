@@ -4,7 +4,7 @@ From Stdlib Require Import ZArith List String Bool PArith Program Lia SetoidList
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Props.Leaf.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.SDag IR.SDagSem ISel.Rewrite ISel.Combine ISel.LegalizeTypes ISel.LegalizeOps ISel.Selection
   ISel.Build Target.Desc Target.Proofs ISel.Rewriteproof ISel.Combineproof.
 From Vellvm.Codegen Require ISel.LegalizeTypesproof Correctness.Middle RISCV.Lowering RISCV.Targetproof.
@@ -327,16 +327,7 @@ End Rw.
 
 (** ** The block map [isel] rebuilds *)
 
-Lemma fold_add_notin {B} (bs : list (positive * B)) k : forall m,
-  (forall b, ~ In (k, b) bs) ->
-  PositiveMap.find k (fold_left (fun m '(k, b) => PositiveMap.add k b m) bs m) = PositiveMap.find k m.
-Proof.
-  induction bs as [|[k' b'] bs IH]; cbn; intros m H; auto.
-  rewrite IH by (intros b Hb; eapply H; right; eauto).
-  rewrite PositiveMap.gso; auto. intros ->. eapply H. now left.
-Qed.
-
-Lemma fold_add_find {A B} (R : A -> B -> Prop) (l : list (positive * A)) bs :
+Lemma fold_add_rel {A B} (R : A -> B -> Prop) (l : list (positive * A)) bs :
   Forall2 (fun x y => fst y = fst x /\ R (snd x) (snd y)) l bs ->
   NoDupA (@PositiveMap.eq_key A) l ->
   forall m k a, In (k, a) l ->
@@ -347,7 +338,8 @@ Proof.
   cbn [fold_left]. destruct Hin as [Heq|Hin].
   - inversion Heq; subst. exists by_. split; auto.
     rewrite fold_add_notin, PositiveMap.gss; auto.
-    intros b Hb. apply Hnot. clear -Hb HF. revert Hb.
+    intros Hb. apply in_map_iff in Hb as ([k' b] & Hk' & Hb). cbn in Hk'. subst k'.
+    apply Hnot. clear -Hb HF. revert Hb.
     induction HF as [|[kx' ax'] [ky' by'] l bs [Hk' _] _ IHf]; intros Hb; [easy|].
     cbn in Hk'. subst ky'. destruct Hb as [Hb|Hb].
     + inversion Hb; subst. apply InA_cons_hd. reflexivity.
@@ -411,7 +403,7 @@ Section Isel.
                    (PositiveMap.elements (sf_blocks lf)) bs).
     { eapply Forall2_impl; [|exact Hbs]. intros [k x] y Hy.
       apply res_bind_ok in Hy as (d' & Hd' & Hy). inversion Hy; subst. cbn. eauto. }
-    destruct (fold_add_find (fun a b' => exists d', isel_dag T (sb_dag a) = OK d' /\ b' = mkSBlock (sb_phis a) d')
+    destruct (fold_add_rel (fun a b' => exists d', isel_dag T (sb_dag a) = OK d' /\ b' = mkSBlock (sb_phis a) d')
                 _ _ H2 (PositiveMap.elements_3w _) (PositiveMap.empty _) cur b
                 (PositiveMap.elements_correct _ _ Hb)) as (b' & Hb' & d' & Hd' & ->).
     exists (mkSBlock (sb_phis b) d'). cbn [sf_blocks sb_phis sb_dag]. split; [exact Hb'|split; [reflexivity|]].

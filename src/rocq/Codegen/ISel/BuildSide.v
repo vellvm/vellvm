@@ -5,15 +5,11 @@ From Stdlib Require Import ZArith List String Bool PArith Lia Permutation.
 From Stdlib Require Import FSets.FMapPositive.
 From Vellvm Require Import Syntax.LLVMAst Syntax.AstLib Syntax.CFG Syntax.DynamicTypes
   Syntax.RawIdMaps Syntax.ScopeTheory.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.SDag Source.Supported ISel.Build
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.SDag Source.Supported ISel.Build
   ISel.Buildproof ISel.Buildproof2.
 Import ListNotations.
 
 (** ** Generic facts *)
-
-Ltac andb := repeat match goal with
-  | H : (_ && _)%bool = true |- _ => apply andb_true_iff in H; destruct H
-  end.
 
 Lemma mem_raw_in a l : mem_raw a l = true <-> In a l.
 Proof.
@@ -58,9 +54,6 @@ Proof.
   induction l as [|x l IH]; intros n acc; cbn [fold_left]; [now rewrite app_nil_r|].
   rewrite IH, (IH _ [(x, n)]). cbn [fst snd]. now rewrite app_assoc.
 Qed.
-
-Lemma number_nil {A} s : number s (@nil A) = [].
-Proof. reflexivity. Qed.
 
 Lemma number_cons {A} s (x : A) l : number s (x :: l) = (x, s) :: number (Pos.succ s) l.
 Proof. unfold number. cbn [fold_left]. rewrite number_fold. reflexivity. Qed.
@@ -114,14 +107,6 @@ Proof.
     + apply (IH (pre ++ [x]) a1); auto.
       * now rewrite <- app_assoc.
       * eapply Hs; eauto.
-Qed.
-
-Lemma nth_error_combine {A B} (a : list A) (b : list B) : forall k,
-  nth_error (combine a b) k =
-  match nth_error a k, nth_error b k with Some x, Some y => Some (x, y) | _, _ => None end.
-Proof.
-  revert b. induction a as [|x a IH]; intros [|y b] [|k]; cbn; auto.
-  destruct (nth_error a k); auto.
 Qed.
 
 Lemma fst_combine_prefix {A B} (a : list A) (b : list B) :
@@ -482,14 +467,6 @@ Proof.
       * constructor; [|constructor]. cbn. repeat split; auto.
     + exact HC'.
   - split; [constructor|]. now rewrite app_nil_r.
-Qed.
-
-Lemma Forall2_nth_l {A B} (R : A -> B -> Prop) l1 l2 : Forall2 R l1 l2 ->
-  forall k x, nth_error l1 k = Some x -> exists y, nth_error l2 k = Some y /\ R x y.
-Proof.
-  induction 1 as [|a b l1 l2 Hab _ IH]; intros [|k] x H; cbn in H; try discriminate.
-  - injection H as <-. eauto.
-  - cbn. eauto.
 Qed.
 
 Lemma call_same_tys p df b iid t f args anns md :

@@ -58,16 +58,6 @@ Section Proof.
     - rewrite eqb_neq; auto. intros ->; apply H2; eapply in_fst; eauto.
   Qed.
 
-  Lemma nodup_in_fst (ms : list (R * R)) d s s' :
-    NoDup (map fst ms) -> In (d, s) ms -> In (d, s') ms -> s = s'.
-  Proof.
-    induction ms as [|[a b] ms IH]; cbn; [tauto|]; intros Hnd H1 H2; inversion Hnd; subst.
-    destruct H1 as [H1|H1], H2 as [H2|H2]; try congruence.
-    - inversion H1; subst; exfalso; eapply H3, in_fst; eauto.
-    - inversion H2; subst; exfalso; eapply H3, in_fst; eauto.
-    - eauto.
-  Qed.
-
   (** ** Facts about the three list operations of [pm_loop]. *)
   Definition nontriv : R * R -> bool := fun '(d, s) => negb (eqb d s).
 

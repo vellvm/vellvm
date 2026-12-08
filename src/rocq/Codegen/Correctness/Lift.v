@@ -86,21 +86,6 @@ Section Programs.
   Context (T : TargetData) (e : env).
   Abbreviation mf := (mfun (opc T) (preg T)).
 
-  Lemma sd_prog_refines (p1 p2 : sprog (opc T)) :
-    (forall fn args m s, frefines_id (sd_fun T e p1 fn args m s) (sd_fun T e p2 fn args m s)) ->
-    forall fn args m s, refines eq (sd_prog T e p1 _ (CCall fn args m s)) (sd_prog T e p2 _ (CCall fn args m s)).
-  Proof. apply link_refines. Qed.
-
-  Lemma mir_prog_refines {R1 R2} eqb1 eqb2 (p1 : mprog (opc T) R1) (p2 : mprog (opc T) R2) :
-    (forall fn f1, PositiveMap.find fn p1 = Some f1 -> exists f2, PositiveMap.find fn p2 = Some f2 /\
-       forall args m s, frefines_id (mir_fun T e eqb1 fn f1 args m s) (mir_fun T e eqb2 fn f2 args m s)) ->
-    forall fn args m s,
-      refines eq (mir_prog T e eqb1 p1 _ (CCall fn args m s)) (mir_prog T e eqb2 p2 _ (CCall fn args m s)).
-  Proof.
-    intros H. apply link_refines. intros fn args m s. apply lf_lookup.
-    intros f1 Hf1. destruct (H _ _ Hf1) as (f2 & Hf2 & Hr). exists f2. split; [exact Hf2 | apply Hr].
-  Qed.
-
   Lemma mir_abi_prog_refines {R} eqb (p1 : mprog (opc T) R) (p2 : PositiveMap.tree mf)
     (RC : prerel CallC (CallA T)) (RC' : postrel CallC (CallA T)) :
     (forall fn args m s fn' rs m' f1, RC _ _ (CCall fn args m s) (AbiCall T fn' rs m') ->

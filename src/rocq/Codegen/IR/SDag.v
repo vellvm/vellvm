@@ -64,12 +64,6 @@ Definition term_args {opc} (t : sterm opc) : list nid :=
   | STBrCC _ a b _ _ => [a; b] | STMach _ args _ _ => args
   end.
 
-Definition term_succs {opc} (t : sterm opc) : list bid :=
-  match t with
-  | STRet _ => [] | STBr b => [b] | STBrCond _ bt bf | STBrCC _ _ _ bt bf
-  | STMach _ _ bt bf => [bt; bf]
-  end.
-
 (** Well-formedness: nodes listed once, operands before users, ids below [d_next]. *)
 Fixpoint wf_order {opc} (ns : PositiveMap.tree (snode opc)) (seen : PositiveSet.t) (l : list nid)
   : option PositiveSet.t :=

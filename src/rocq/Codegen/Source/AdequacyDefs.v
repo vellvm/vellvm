@@ -213,6 +213,12 @@ Section LBT.
   Qed.
 End LBT.
 
+Ltac vh := cbv [interp_vellvm_h resum case_ Case_sum1 case_sum1 ReSum_inr ReSum_inl ReSum_id cat
+  Cat_IFun inr_ inl_ Inr_sum1 Inl_sum1 id_ Id_IFun fused_trigger fused_memory fused_local fused_global
+  fused_stack on_mem on_ls on_genv].
+
+Ltac mnorm := unfold ExtLib.Structures.Monad.bind, ExtLib.Structures.Monad.ret; cbn [Monad_itree].
+
 (** ** Simulation combinators *)
 Section Sim.
   Context {Pa : Params}.
@@ -255,10 +261,6 @@ Section Sim.
   Proof.
     unfold fsim. intros -> He. step. cbn. constructor. now constructor.
   Qed.
-
-  Ltac vh := cbv [interp_vellvm_h resum case_ Case_sum1 case_sum1 ReSum_inr ReSum_inl ReSum_id cat
-    Cat_IFun inr_ inl_ Inr_sum1 Inl_sum1 id_ Id_IFun fused_trigger fused_memory fused_local fused_global
-    fused_stack on_mem on_ls on_genv].
 
   Ltac cut_tac c :=
     unfold trigger_cast'; eapply fsim_cut with (k := fun v : void => match v with end); [| apply c];

@@ -14,10 +14,6 @@ From Vellvm.Codegen Require Import Sem.Events Lib.StateMrec Source.AdequacyLib S
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 
-Ltac vh := cbv [interp_vellvm_h resum case_ Case_sum1 case_sum1 ReSum_inr ReSum_inl ReSum_id cat
-  Cat_IFun inr_ inl_ Inr_sum1 Inl_sum1 id_ Id_IFun fused_trigger fused_memory fused_local fused_global
-  fused_stack on_mem on_ls on_genv].
-
 (** The left tree performs a cut ([raise], [raiseUB], [raiseOOM], [raiseLLVM]) first. *)
 Ltac cutl :=
   unfold raise, raiseUB, raiseOOM, raiseLLVM, trigger_cast', trigger;
@@ -61,9 +57,6 @@ Section Exp.
   Qed.
 
   (** ** [run_mem] *)
-  Lemma run_mem_ret {A} (a : A) m : run_mem (E := LE) (Ret a) m ≅ Ret (m, a).
-  Proof. unfold run_mem. now rewrite interp_state_ret. Qed.
-
   Lemma run_mem_bind {A B} (t : itree (MemoryE +' LE) A) (k : A -> itree (MemoryE +' LE) B) m :
     run_mem (t >>= k) m ≅ run_mem t m >>= fun '(m', a) => run_mem (k a) m'.
   Proof. unfold run_mem. rewrite interp_state_bind. eapply eqit_bind; [reflexivity |]. now intros []. Qed.

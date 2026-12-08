@@ -4,7 +4,7 @@ From Stdlib Require Import ZArith NArith List String Bool PArith Arith Lia Canto
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive SetoidList.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Numeric.Integers Utils.rutt_cutoff.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.MIR Target.Desc Analysis.Dom Analysis.Live Analysis.SSA RegAlloc.Interface RegAlloc.Spill.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
@@ -38,10 +38,6 @@ Qed.
 Lemma fr_refl {A} (t : itree E A) : FR Logic.eq t t.
 Proof. exact (frefines_id_refl t). Qed.
 
-Lemma fr_bind_same {A B C} (RR : B -> C -> Prop) (t : itree E A) k1 k2 :
-  (forall x, FR RR (k1 x) (k2 x)) -> FR RR (ITree.bind t k1) (ITree.bind t k2).
-Proof. intros H. eapply ruttc_bind; [apply fr_refl|]. intros ? ? <-. apply H. Qed.
-
 Lemma Fails_eutt {A} (t u : itree E A) : t ≈ u -> Fails u -> Fails t.
 Proof. intros H (ev & k & Hc & Hu). exists ev, k; split; auto. now rewrite H. Qed.
 
@@ -56,14 +52,6 @@ Section MIRFacts.
   Abbreviation mi := (minstr (opc T) vreg).
   Abbreviation xb := (exec_body T e (R := vreg) Pos.eqb fn).
   Abbreviation xi := (exec_instr T e (R := vreg) Pos.eqb fn).
-
-  Lemma exec_body_app f (s : ms) l1 l2 :
-    xb f sp s (l1 ++ l2) ≈ ITree.bind (xb f sp s l1) (fun s' => xb f sp s' l2).
-  Proof.
-    revert s; induction l1 as [|i l1 IH]; intros s; cbn.
-    - now rewrite bind_ret_l.
-    - rewrite bind_bind. setoid_rewrite IH. reflexivity.
-  Qed.
 
   Lemma rd_ext (s1 s2 : ms) r1 r2 : ms_regs s1 r1 = ms_regs s2 r2 -> rd s1 r1 = rd s2 r2.
   Proof. unfold rd. now intros ->. Qed.
@@ -86,9 +74,6 @@ Section MIRFacts.
       + apply Fails_bind_ret, Fails_bind, IH. eauto.
       + apply Fails_bind, Fails_fail.
   Qed.
-
-  Lemma rd_some (s : ms) r x : ms_regs s r = Some x -> rd s r = Ret x.
-  Proof. unfold rd. now intros ->. Qed.
 
   Lemma exec_instr_fails f (s : ms) (i : mi) :
     (exists u, In u (instr_uses i) /\ ms_regs s u = None) -> Fails (xi f sp s i).
@@ -170,24 +155,6 @@ Section MIRFacts.
 End MIRFacts.
 
 (** ** Facts on the fresh names and slots *)
-
-Lemma fold_max_ge l : forall a, (a <= fold_left Pos.max l a)%positive.
-Proof. induction l as [|x l IH]; intros a; cbn; [lia|]. etransitivity; [|apply IH]. lia. Qed.
-
-Lemma fold_max_in l : forall a r, In r l -> (r <= fold_left Pos.max l a)%positive.
-Proof.
-  induction l as [|x l IH]; intros a r H; [destruct H|]. cbn. destruct H as [<-|H]; auto.
-  etransitivity; [|apply fold_max_ge]. lia.
-Qed.
-
-Lemma fold_nmax_ge l : forall a, (a <= fold_left Nat.max l a)%nat.
-Proof. induction l as [|x l IH]; intros a; cbn; [lia|]. etransitivity; [|apply IH]. lia. Qed.
-
-Lemma fold_nmax_in l : forall a r, In r l -> (r <= fold_left Nat.max l a)%nat.
-Proof.
-  induction l as [|x l IH]; intros a r H; [destruct H|]. cbn. destruct H as [<-|H]; auto.
-  etransitivity; [|apply fold_nmax_ge]. lia.
-Qed.
 
 Lemma index_of_inj u v l : In u l -> In v l -> index_of u l = index_of v l -> u = v.
 Proof.
@@ -576,21 +543,21 @@ Section Sim.
     pose proof H0 as (H1 & H2 & Hm).
     destruct ins as [o d ss | d x | d k | o d bb | o x bb | d k | x k | d g args | g site];
       cbn [ren_uses instr_uses instr_defs exec_instr] in HU, Hd |- *.
-    - rewrite (rds_ext t1 s _ _ HU). apply fr_bind_same; intros vs. apply fr_bind_same; intros v.
+    - rewrite (rds_ext t1 s _ _ HU). apply frefines_same; intros vs. apply frefines_same; intros v.
       apply ruttc_ret, post_set; auto; apply Hd; now left.
-    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply fr_bind_same; intros v.
+    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply frefines_same; intros v.
       apply ruttc_ret, post_set; auto; apply Hd; now left.
     - apply ruttc_ret, post_set; auto; apply Hd; now left.
-    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply fr_bind_same; intros a.
+    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply frefines_same; intros a.
       destruct (ld_spec T o) as [[[n sx] off]|]; [|apply Fails_l, Fails_fail].
-      rewrite Hm. apply fr_bind_same; intros v. apply ruttc_ret, post_set; auto; apply Hd; now left.
+      rewrite Hm. apply frefines_same; intros v. apply ruttc_ret, post_set; auto; apply Hd; now left.
     - injection HU as HU1 HU2. rewrite (rd_ext t1 s _ _ HU1), (rd_ext t1 s _ _ HU2).
-      apply fr_bind_same; intros v. apply fr_bind_same; intros a.
+      apply frefines_same; intros v. apply frefines_same; intros a.
       destruct (st_spec T o) as [[n off]|]; [|apply Fails_l, Fails_fail].
-      rewrite Hm. apply fr_bind_same; intros m'. apply ruttc_ret, post_nodef; auto. split; [|split]; auto.
+      rewrite Hm. apply frefines_same; intros m'. apply ruttc_ret, post_nodef; auto. split; [|split]; auto.
     - assert (Hk : (k < sbase f)%nat) by (eapply sbase_gt; eauto; now left).
-      rewrite (H2 k Hk). apply fr_bind_same; intros v. apply ruttc_ret, post_set; auto; apply Hd; now left.
-    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply fr_bind_same; intros v.
+      rewrite (H2 k Hk). apply frefines_same; intros v. apply ruttc_ret, post_set; auto; apply Hd; now left.
+    - injection HU as HU. rewrite (rd_ext t1 s _ _ HU). apply frefines_same; intros v.
       assert (Hk : (k < sbase f)%nat) by (eapply sbase_gt; eauto; now left).
       apply ruttc_ret, post_nodef.
       + split; [|split]; auto. intros k' Hk'. cbn. destruct (Nat.eqb k' k); auto.
@@ -598,8 +565,8 @@ Section Sim.
         destruct (Nat.eqb_spec (slot S f u) k); [lia|]. exact (H3 u y Hs Hy).
       + intros u Hu. cbn. pose proof (slot_ge S f u).
         destruct (Nat.eqb_spec (slot S f u) k); [lia|]. exact (H4 u Hu).
-    - rewrite (rds_ext t1 s _ _ HU). apply fr_bind_same; intros vs. rewrite Hm.
-      apply fr_bind_same; intros [rv m'].
+    - rewrite (rds_ext t1 s _ _ HU). apply frefines_same; intros vs. rewrite Hm.
+      apply frefines_same; intros [rv m'].
       apply ruttc_ret, post_set; [apply Hd; now left | split; [|split]; auto | exact H3 | exact H4].
     - apply Fails_l, Fails_fail.
   Qed.
@@ -935,7 +902,7 @@ Section Sim.
       destruct (term_loads c blk s3 t3 _ Hb eq_refl HM3) as (t4 & Hx4 & HM4 & HE4 & HU4).
       { rewrite ?Hterm', ?Hterm''. intros u [<-|[]]. congruence. }
       try rewrite Hterm' in Hx4; try rewrite Hterm'' in Hx4; try rewrite Hterm' in HE4; try rewrite Hterm' in HU4. cbn in HU4. rewrite Hx4, bind_ret_l.
-      injection HU4 as HU4. change (@rd positive) with (@rd vreg). rewrite (rd_ext t4 s3 _ _ HU4). apply fr_bind_same; intros v.
+      injection HU4 as HU4. change (@rd positive) with (@rd vreg). rewrite (rd_ext t4 s3 _ _ HU4). apply frefines_same; intros v.
       apply ruttc_ret. constructor. destruct HM4 as ((_ & _ & Hm4) & _). change (@ms_mem positive t4) with (@ms_mem vreg t4). rewrite Hm4. reflexivity.
     - destruct (term_loads c blk s3 t3 _ Hb eq_refl HM3) as (t4 & Hx4 & HM4 & HE4 & HU4).
       { rewrite ?Hterm', ?Hterm''. intros u []. }
@@ -949,7 +916,7 @@ Section Sim.
         assert (existsb (fun u => match ms_regs s3 u with None => true | Some _ => false end) ss = true)
           by (apply existsb_exists; exists u; rewrite Hn; auto). congruence. }
       try rewrite Hterm' in Hx4; try rewrite Hterm'' in Hx4; try rewrite Hterm' in HE4; try rewrite Hterm' in HU4. rewrite Hx4, bind_ret_l.
-      cbn [term_uses] in HU4. change (@rds positive) with (@rds vreg). rewrite (rds_ext t4 s3 _ _ HU4). apply fr_bind_same; intros vs'. apply fr_bind_same; intros b.
+      cbn [term_uses] in HU4. change (@rds positive) with (@rds vreg). rewrite (rds_ext t4 s3 _ _ HU4). apply frefines_same; intros vs'. apply frefines_same; intros b.
       apply ruttc_ret. constructor. cbn. split; auto. apply HPre; auto. destruct b; cbn; auto.
     - apply Fails_l, Fails_fail.
     - apply Fails_l, Fails_fail.
@@ -961,7 +928,7 @@ Lemma spill_set_correct_sem T e name S f args m sp :
 Proof.
   intros Hwf. pose proof (wf_entry f Hwf) as Hent.
   unfold mir_v, mir_fun. cbn [mf_objs mf_params mf_entry spill_set].
-  apply fr_bind_same; intros m1. unfold vreg in *.
+  apply frefines_same; intros m1. unfold vreg in *.
   match goal with |- context [of_opt _ ?o] => destruct o as [rs|] eqn:Hbr end;
     cbn [of_opt].
   2: { apply Fails_l, Fails_bind, Fails_fail. }

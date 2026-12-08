@@ -144,19 +144,11 @@ Section Lin.
   Definition cont (x : nat * fstate T) : itree (CallA T +' CgE) RES :=
     if Plab x then Ret (inl x) else iter_until Plab step x.
 
-  Lemma iter_until_unfold x : iter_until Plab step x ≈
-    ITree.bind (step x) (fun r => match r with inl i => cont i | inr r => Ret (inr r) end).
-  Proof.
-    unfold iter_until at 1. rewrite unfold_iter, bind_bind.
-    apply eutt_eq_bind. intros [i|r]; cbn; [unfold cont; destruct (Plab i)|];
-      rewrite ?bind_ret_l; try reflexivity. now rewrite tau_eutt.
-  Qed.
-
   Lemma cont_nl j st a : nth_error code j = Some a -> nl a ->
     cont (j, st) ≈ ITree.bind (step (j, st)) (fun r => match r with inl i => cont i | inr r => Ret (inr r) end).
   Proof.
     intros H Hn. unfold cont at 1. unfold Plab at 1; cbn [fst]. rewrite H.
-    destruct a; try contradiction; cbn [is_label]; apply iter_until_unfold.
+    destruct a; try contradiction; cbn [is_label]; rewrite iter_until_unfold; reflexivity.
   Qed.
 
   Context {X : Type} (RR : X -> RES -> Prop).
@@ -206,7 +198,7 @@ Section Main.
     apply lin_blocks_cons in Hat as (blk & body & t & tl' & Hfind & Hsucc & Hbody & Ht & Htl & Hs).
     assert (Hk : nth_error code k = Some (ALabel c))
       by (rewrite <- (Nat.add_0_r k), <- nth_error_skipn', Hs; reflexivity).
-    unfold frefines. rewrite iter_until_unfold. unfold asm_step at 1; cbn [fst snd]. rewrite Hk; cbn.
+    unfold frefines. rewrite iter_until_unfold. cbn [af_code]. unfold asm_step at 1; cbn [fst snd]. rewrite Hk; cbn.
     rewrite !bind_ret_l.
     unfold frm_block. rewrite bind_bind. rewrite Hfind; cbn. rewrite bind_ret_l.
     destruct (mb_phis blk); [|rewrite !bind_bind; fail_l].

@@ -5,7 +5,7 @@ From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations Core.KTreeFacts.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Events Sem.Word Sem.FunSem Sem.CMem IR.MIR IR.MAbi
-  Target.Desc Target.Proofs Lib.Refine Lib.Res Machine.Expand ISel.LegalizeTypesproof
+  Target.Desc Target.Proofs Lib.Refine Lib.Res Lib.Lists Machine.Expand ISel.LegalizeTypesproof
   RISCV.Target RISCV.Lowering.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
@@ -40,9 +40,6 @@ Section Expand.
   Lemma rd_zero rs : rd T rs (zero T) = repr 0.
   Proof. unfold rd, preg_eqb. destruct (preg_eq T _ _); congruence. Qed.
 
-  Lemma rd_nz rs d : d <> zero T -> rd T rs d = rs d.
-  Proof. unfold rd, preg_eqb. destruct (preg_eq T _ _); congruence. Qed.
-
   Lemma rd_upd rs d v : d <> zero T -> rd T (rupd T rs d v) d = v.
   Proof.
     intros H. rewrite rd_nz by auto. unfold rupd, preg_eqb. destruct (preg_eq T d d); congruence.
@@ -55,14 +52,6 @@ Section Expand.
   Proof.
     apply functional_extensionality; intros x. unfold rupd, preg_eqb.
     destruct (preg_eq T x d); now subst.
-  Qed.
-
-  Lemma frm_body_app st l1 l2 :
-    frm_body T e fn st (l1 ++ l2) ≈ ITree.bind (frm_body T e fn st l1) (fun st' => frm_body T e fn st' l2).
-  Proof.
-    revert st; induction l1 as [|i l1 IH]; intros st; cbn [frm_body app].
-    - now rewrite bind_ret_l.
-    - rewrite bind_bind. apply eutt_eq_bind. intros st'. apply IH.
   Qed.
 
   Lemma frm_body_one st i : frm_body T e fn st [i] ≈ frm_instr T e fn st i.
@@ -143,30 +132,6 @@ Section Expand.
 
   Abbreviation mf := (mfun (opc T) (preg T)).
 
-  Lemma fold_add_notin {A} (l : list (positive * A)) m0 b : ~ In b (map fst l) ->
-    PositiveMap.find b (fold_left (fun m '(k, x) => PositiveMap.add k x m) l m0) = PositiveMap.find b m0.
-  Proof.
-    revert m0; induction l as [|[k x] l IH]; intros m0 H; cbn in *; auto.
-    rewrite IH by tauto. rewrite PositiveMap.gso; auto.
-  Qed.
-
-  Lemma fold_add_in {A} (l : list (positive * A)) m0 b x : NoDup (map fst l) -> In (b, x) l ->
-    PositiveMap.find b (fold_left (fun m '(k, x) => PositiveMap.add k x m) l m0) = Some x.
-  Proof.
-    revert m0; induction l as [|[k y] l IH]; intros m0 Hn H; [contradiction|]. inversion Hn; subst.
-    cbn. destruct H as [H|H].
-    - inversion H; subst. rewrite fold_add_notin by auto. apply PositiveMap.gss.
-    - now apply IH.
-  Qed.
-
-  Lemma nodup_elements {A} (m : PositiveMap.tree A) : NoDup (map fst (PositiveMap.elements m)).
-  Proof.
-    pose proof (PositiveMap.elements_3w m) as H. induction H as [|[k x] l Hn _ IH]; constructor; auto.
-    intros Hin. apply Hn. apply in_map_iff in Hin as ([k' y] & Hk & Hin). cbn in Hk; subst.
-    clear -Hin. induction l as [|p l IHl]; [contradiction|].
-    destruct Hin as [->|Hin]; [now left | right; auto].
-  Qed.
-
   Lemma expand_blocks f f' : expand T f = OK f' ->
     mf_entry f' = mf_entry f /\
     (forall b, PositiveMap.find b (mf_blocks f) = None -> PositiveMap.find b (mf_blocks f') = None) /\
@@ -184,10 +149,10 @@ Section Expand.
       intros Hin. apply in_map_iff in Hin as ([b' blk] & Hb' & Hin). cbn in Hb'; subst b'.
       apply PositiveMap.elements_complete in Hin. congruence.
     - intros b blk Hb. apply PositiveMap.elements_correct in Hb. fold (fun_blocks f) in Hb.
-      assert (Hnd : NoDup (map fst bs)) by (rewrite Hk; apply nodup_elements).
+      assert (Hnd : NoDup (map fst bs)) by (rewrite Hk; apply elements_nodup).
       enough (exists body, res_map (expand_instr T) (mb_body blk) = OK body /\
                 In (b, mkMBlock (mb_phis blk) (List.concat body) (mb_term blk)) bs)
-        as (body & Hbody & Hin) by (exists body; split; [exact Hbody | now apply fold_add_in]).
+        as (body & Hbody & Hin) by (exists body; split; [exact Hbody | now apply fold_add_find]).
       clear Hk Hnd. induction Hbs as [|[b' blk'] y l l' Hy _ IH]; [contradiction|].
       apply res_bind_ok in Hy as (body & Hbody & Hy). inversion Hy; subst; clear Hy.
       destruct Hb as [Hb|Hb].

@@ -61,12 +61,6 @@ Section Mem.
     eapply Forall2_impl; [|exact Hb]. apply bit_rel0_rel.
   Qed.
 
-  Lemma jdisj_inj j : jdisj j -> jinj j.
-  Proof.
-    intros H a1 a2 b H1 H2. destruct (Z.eq_dec a1 a2); auto.
-    destruct (H _ _ _ _ H1 H2 n) as [_ [?|?]]; lia.
-  Qed.
-
   Definition objaddr (objs : list fobj) (sp : Z) (k : nat) : Z := sp - fo_off objs k.
 
   (** Objects [k] with [fr k] are not allocated yet: they lie in the frame, away from [j].

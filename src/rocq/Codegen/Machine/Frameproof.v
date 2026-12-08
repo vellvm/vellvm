@@ -4,136 +4,11 @@ From Stdlib Require Import ZArith String List Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
 From ITree Require Import ITree Eq HeterogeneousRelations.
 From Vellvm Require Import Utils.rutt_cutoff Numeric.Integers Numeric.Rocqlib.
-From Vellvm.Codegen Require Import Lib.Res Lib.Refine Sem.Events Sem.Word Sem.CMem Sem.FunSem
+From Vellvm.Codegen Require Import Lib.Res Lib.Refine Lib.Lists Sem.Events Sem.Word Sem.CMem Sem.FunSem
   IR.MIR IR.MAbi Target.Desc Machine.Frame Machine.CallConvproof.
 Import ListNotations ITreeNotations.
 Local Open Scope itree_scope.
 Open Scope Z_scope.
-
-(** ** Bytes and accessibility of [cmem]. *)
-Definition zb : i8 := repr 0.
-Definition inr8 (a : Z) (n : nat) (b : Z) : bool := (a <=? b) && (b <? a + Z.of_nat n).
-
-Lemma inr8_spec a n b : inr8 a n b = true <-> a <= b < a + Z.of_nat n.
-Proof. unfold inr8. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. tauto. Qed.
-
-Lemma inr8_false a n b : inr8 a n b = false <-> ~ (a <= b < a + Z.of_nat n).
-Proof. rewrite <- inr8_spec. destruct (inr8 a n b); split; congruence. Qed.
-
-Lemma zkey_inj a b : zkey a = zkey b -> a = b.
-Proof. destruct a, b; cbn; intros H; try discriminate; inversion H; auto. Qed.
-
-Lemma find_poke_bytes l : forall bs a b,
-  PositiveMap.find (zkey b) (poke_bytes bs a l) =
-  if inr8 a (length l) b then nth_error l (Z.to_nat (b - a)) else PositiveMap.find (zkey b) bs.
-Proof.
-  induction l as [|x l IH]; intros bs a b; cbn [poke_bytes length].
-  - destruct (inr8 a 0 b) eqn:E; auto. apply inr8_spec in E. lia.
-  - rewrite IH. destruct (inr8 (a + 1) (length l) b) eqn:E1.
-    + apply inr8_spec in E1. replace (inr8 a (S (length l)) b) with true by (symmetry; apply inr8_spec; lia).
-      replace (Z.to_nat (b - a)) with (S (Z.to_nat (b - (a + 1)))) by lia. reflexivity.
-    + apply inr8_false in E1. destruct (Z.eq_dec b a) as [->|Hne].
-      * rewrite PositiveMap.gss. replace (inr8 a (S (length l)) a) with true by (symmetry; apply inr8_spec; lia).
-        rewrite Z.sub_diag. reflexivity.
-      * rewrite PositiveMap.gso by (intros H; apply zkey_inj in H; auto).
-        replace (inr8 a (S (length l)) b) with false by (symmetry; apply inr8_false; lia). reflexivity.
-Qed.
-
-Lemma byte_poke_out m a n x b : ~ (a <= b < a + Z.of_nat n) -> byte_at (poke m a n x) b = byte_at m b.
-Proof.
-  intros H. unfold byte_at, poke. cbn [cm_bytes]. rewrite find_poke_bytes, encode_le_length.
-  replace (inr8 a n b) with false by (symmetry; apply inr8_false; auto). reflexivity.
-Qed.
-
-Lemma byte_poke_in m a n x b : a <= b < a + Z.of_nat n ->
-  byte_at (poke m a n x) b = nth (Z.to_nat (b - a)) (encode_le n x) zb.
-Proof.
-  intros H. unfold byte_at, poke. cbn [cm_bytes]. rewrite find_poke_bytes, encode_le_length.
-  replace (inr8 a n b) with true by (symmetry; apply inr8_spec; auto).
-  rewrite (nth_error_nth' _ zb) by (rewrite encode_le_length; lia). reflexivity.
-Qed.
-
-Lemma encode_le_zero n : encode_le n 0 = repeat zb n.
-Proof. induction n; cbn; auto. rewrite IHn. reflexivity. Qed.
-
-Lemma byte_poke_zero m a n b :
-  byte_at (poke m a n 0) b = if inr8 a n b then zb else byte_at m b.
-Proof.
-  destruct (inr8 a n b) eqn:E.
-  - apply inr8_spec in E. rewrite byte_poke_in by auto. rewrite encode_le_zero. apply nth_repeat.
-  - apply inr8_false in E. apply byte_poke_out; auto.
-Qed.
-
-Lemma peek_ext m m' a n : (forall b, a <= b < a + Z.of_nat n -> byte_at m b = byte_at m' b) ->
-  peek m a n = peek m' a n.
-Proof.
-  intros H. unfold peek, range. rewrite !List.map_map. f_equal. apply map_ext_in.
-  intros i Hi. apply in_seq in Hi. apply H. lia.
-Qed.
-
-Lemma map_nth_seq' {A} (l : list A) d : map (fun i => nth i l d) (seq 0 (length l)) = l.
-Proof.
-  induction l as [|x l IH]; cbn; auto. f_equal. rewrite <- seq_shift, List.map_map. cbn. exact IH.
-Qed.
-
-Lemma peek_poke m a n x : peek (poke m a n x) a n = x mod 2 ^ (8 * Z.of_nat n).
-Proof.
-  unfold peek, range. rewrite List.map_map.
-  rewrite (map_ext_in _ (fun i => nth i (encode_le n x) zb)).
-  - replace (seq 0 n) with (seq 0 (length (encode_le n x))) by (rewrite encode_le_length; auto).
-    rewrite map_nth_seq'. apply decode_encode_le.
-  - intros i Hi. apply in_seq in Hi. rewrite byte_poke_in by lia. f_equal. lia.
-Qed.
-
-Lemma peek_poke_out m a n x b k : (b + Z.of_nat k <= a \/ a + Z.of_nat n <= b) ->
-  peek (poke m a n x) b k = peek m b k.
-Proof. intros H. apply peek_ext. intros c Hc. apply byte_poke_out. lia. Qed.
-
-Lemma mem_fold_add l : forall acc b,
-  PositiveMap.mem (zkey b) (fold_left (fun acc x => PositiveMap.add (zkey x) tt acc) l acc) =
-  existsb (Z.eqb b) l || PositiveMap.mem (zkey b) acc.
-Proof.
-  induction l as [|x l IH]; intros acc b; cbn; auto.
-  rewrite IH, !(@PositiveMap.mem_find unit). destruct (Z.eqb_spec b x) as [->|Hne].
-  - rewrite PositiveMap.gss. destruct (existsb _ _); auto.
-  - rewrite PositiveMap.gso by (intros H; apply zkey_inj in H; auto). reflexivity.
-Qed.
-
-Lemma mem_fold_remove l : forall (acc : PositiveMap.tree unit) b,
-  PositiveMap.mem (zkey b) (fold_left (fun acc x => PositiveMap.remove (zkey x) acc) l acc) =
-  negb (existsb (Z.eqb b) l) && PositiveMap.mem (zkey b) acc.
-Proof.
-  induction l as [|x l IH]; intros acc b; cbn; auto.
-  rewrite IH, !(@PositiveMap.mem_find unit). destruct (Z.eqb_spec b x) as [->|Hne].
-  - rewrite PositiveMap.grs. destruct (existsb _ _); auto.
-  - rewrite PositiveMap.gro by (intros H; apply zkey_inj in H; auto). reflexivity.
-Qed.
-
-Lemma existsb_range a n b : existsb (Z.eqb b) (range a n) = inr8 a n b.
-Proof.
-  destruct (existsb _ _) eqn:E; symmetry.
-  - apply existsb_exists in E as (x & Hx & Hb). apply Z.eqb_eq in Hb; subst.
-    unfold range in Hx. apply in_map_iff in Hx as (i & <- & Hi). apply in_seq in Hi. apply inr8_spec. lia.
-  - apply inr8_false. intros Hb. assert (Hin : In b (range a n)).
-    { unfold range. apply in_map_iff. exists (Z.to_nat (b - a)). split; [lia|]. apply in_seq. lia. }
-    assert (existsb (Z.eqb b) (range a n) = true) by (apply existsb_exists; exists b; split; auto; apply Z.eqb_refl).
-    congruence.
-Qed.
-
-Lemma acc_mark m a n b : accessible (mark m a n) b = inr8 a n b || accessible m b.
-Proof. unfold accessible, mark. cbn [cm_acc]. rewrite mem_fold_add, existsb_range. reflexivity. Qed.
-
-Lemma acc_unmark m a n b : accessible (unmark m a n) b = negb (inr8 a n b) && accessible m b.
-Proof. unfold accessible, unmark. cbn [cm_acc]. rewrite mem_fold_remove, existsb_range. reflexivity. Qed.
-
-Lemma acc_poke m a n x b : accessible (poke m a n x) b = accessible m b.
-Proof. reflexivity. Qed.
-
-Lemma all_acc_spec m a n : all_acc m a n = true -> forall b, a <= b < a + Z.of_nat n -> accessible m b = true.
-Proof.
-  unfold all_acc. rewrite forallb_forall. intros H b Hb. apply H.
-  unfold range. apply in_map_iff. exists (Z.to_nat (b - a)). split; [lia|]. apply in_seq. lia.
-Qed.
 
 (** Objects of a frame, as [(object, offset)] pairs. *)
 Definition objl (objs : list fobj) := combine objs (fo_offs 0 objs).
@@ -171,12 +46,6 @@ Proof.
 Qed.
 
 (** ** Frame offsets. *)
-Lemma align_up_ge x a : x <= align_up x a.
-Proof.
-  unfold align_up. destruct (a <=? 0) eqn:E; [lia|]. apply Z.leb_gt in E.
-  pose proof (Z.div_mod (x + a - 1) a ltac:(lia)). pose proof (Z.mod_pos_bound (x + a - 1) a E). nia.
-Qed.
-
 Lemma last_cons_d {A} l : forall (x d : A), last (x :: l) d = last l x.
 Proof.
   induction l as [|y l IH]; intros x d; [reflexivity|].
@@ -257,35 +126,14 @@ Proof.
   destruct (Rocqlib.zlt a b); symmetry; [apply Z.ltb_lt | apply Z.ltb_ge]; lia.
 Qed.
 
-Lemma max64 : @max_unsigned 64 = 2 ^ 64 - 1.
-Proof. reflexivity. Qed.
-    Lemma in_combine_seq {X} (l : list X) : forall s j x, In (j, x) (combine (seq s (length l)) l) ->
-      (s <= j)%nat /\ nth_error l (j - s) = Some x.
-    Proof.
-      induction l as [|y l IH]; intros s j x Hin; cbn in Hin; [contradiction|].
-      destruct Hin as [Heq | Hin].
-      - inversion Heq; subst. rewrite Nat.sub_diag. auto.
-      - destruct (IH _ _ _ Hin) as [H1 H2]. split; [lia|].
-        replace (j - s)%nat with (S (j - S s)) by lia. auto.
-    Qed.
+Lemma map_snd_combine_seq {X} (l : list X) : forall s, map snd (combine (seq s (length l)) l) = l.
+Proof. induction l as [|y l IH]; intros s; cbn; f_equal; auto. Qed.
 
-    Lemma nth_in_combine_seq {X} (l : list X) : forall s j x, nth_error l j = Some x ->
-      In (s + j, x)%nat (combine (seq s (length l)) l).
-    Proof.
-      induction l as [|y l IH]; intros s j x Hj; [destruct j; discriminate|].
-      destruct j as [|j]; cbn in Hj |- *.
-      - inversion Hj; subst. left. f_equal. lia.
-      - right. replace (s + S j)%nat with (S s + j)%nat by lia. auto.
-    Qed.
+Lemma res_map_map {A B C} (g : B -> res C) (h : A -> B) l : res_map g (map h l) = res_map (fun x => g (h x)) l.
+Proof. induction l as [|x l IH]; cbn; auto. rewrite IH. reflexivity. Qed.
 
-    Lemma map_snd_combine_seq {X} (l : list X) : forall s, map snd (combine (seq s (length l)) l) = l.
-    Proof. induction l as [|y l IH]; intros s; cbn; f_equal; auto. Qed.
-
-    Lemma res_map_map {A B C} (g : B -> res C) (h : A -> B) l : res_map g (map h l) = res_map (fun x => g (h x)) l.
-    Proof. induction l as [|x l IH]; cbn; auto. rewrite IH. reflexivity. Qed.
-
-    Lemma res_map_ext {A B} (g h : A -> res B) l : (forall x, g x = h x) -> res_map g l = res_map h l.
-    Proof. intros H. induction l as [|x l IH]; cbn; auto. rewrite H, IH. reflexivity. Qed.
+Lemma res_map_ext {A B} (g h : A -> res B) l : (forall x, g x = h x) -> res_map g l = res_map h l.
+Proof. intros H. induction l as [|x l IH]; cbn; auto. rewrite H, IH. reflexivity. Qed.
 
 Lemma fop_seq {X} (g : nat * X -> Z * Z) (h : nat -> Z) (Hg : forall j x, fst (g (j, x)) = h j)
   (Hh : forall i j, (i < j)%nat -> h j + 8 <= h i) :
@@ -293,7 +141,7 @@ Lemma fop_seq {X} (g : nat * X -> Z * Z) (h : nat -> Z) (Hg : forall j x, fst (g
 Proof.
   induction l as [|x l IH]; intros s; cbn [length seq combine map]; constructor; auto.
   apply Forall_forall. intros y Hy. apply in_map_iff in Hy as ([j x'] & <- & Hin).
-  apply in_combine_seq in Hin as [Hj _]. unfold disj8. rewrite !Hg. specialize (Hh s j ltac:(lia)). lia.
+  apply combine_seq_nth in Hin as (j' & -> & _). unfold disj8. rewrite !Hg. specialize (Hh s (S s + j')%nat ltac:(lia)). lia.
 Qed.
 
 Lemma iter_step {E A R} (body : A -> itree E (A + R)) a :
@@ -568,7 +416,7 @@ Section FR.
         rewrite (rget_eqv _ _ ss Hi Hu).
         destruct (op_sem T o (rget_all T (fs_regs T t) ss)); cbn [of_opt].
         + rewrite !bind_ret_l. apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
-        + apply fr_fail_l.
+        + apply frefines_fail_bind_l.
       - inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (rd_eqv _ _ s0 Hi (Hu _ (or_introl eq_refl))).
         apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
       - destruct (mk_addi T (F - fo_off objs k)) as [o|] eqn:Ho; cbn in Hl; [|discriminate].
@@ -579,24 +427,24 @@ Section FR.
         apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
       - inversion Hl; subst i'. cbn [abi_instr frm_instr].
         rewrite (rd_eqv _ _ b Hi (Hu _ (or_introl eq_refl))).
-        destruct (ld_spec T o) as [[[n sx] off]|] eqn:Hld; [|apply fr_fail_l0].
+        destruct (ld_spec T o) as [[[n sx] off]|] eqn:Hld; [|apply frefines_fail_l].
         pose proof (ft_ld_pos Ht _ _ _ _ Hld) as Hn.
         unfold load. set (a := unsigned (add (MAbi.rd T (fs_regs T t) b) (repr off))).
-        destruct (all_acc (as_mem T s) a n) eqn:Hall; cbn [of_opt_ub]; [|apply fr_ub_l].
+        destruct (all_acc (as_mem T s) a n) eqn:Hall; cbn [of_opt_ub]; [|apply frefines_ub_bind_l].
         rewrite (in_stack_acc _ _ _ _ Hi Hn Hall), (peek_acc _ _ _ _ Hi Hall), bind_ret_l.
         apply frefines_ret. apply inv_set; [exact Hi | apply Hd; left; auto | apply Hdef; left; auto].
       - inversion Hl; subst i'. cbn [abi_instr frm_instr].
         rewrite (rd_eqv _ _ b Hi (Hu _ (or_intror (or_introl eq_refl)))),
                 (rd_eqv _ _ s0 Hi (Hu _ (or_introl eq_refl))).
-        destruct (st_spec T o) as [[n off]|] eqn:Hst; [|apply fr_fail_l0].
+        destruct (st_spec T o) as [[n off]|] eqn:Hst; [|apply frefines_fail_l].
         pose proof (ft_st_pos Ht _ _ _ Hst) as Hn.
         unfold store. set (a := unsigned (add (MAbi.rd T (fs_regs T t) b) (repr off))).
-        destruct (all_acc (as_mem T s) a n) eqn:Hall; cbn [of_opt_ub]; [|apply fr_ub_l].
+        destruct (all_acc (as_mem T s) a n) eqn:Hall; cbn [of_opt_ub]; [|apply frefines_ub_bind_l].
         rewrite (in_stack_acc _ _ _ _ Hi Hn Hall), bind_ret_l.
         apply frefines_ret. apply inv_store; auto.
       - unfold ld_at in Hl. destruct (mk_ld T (F - slot_off objs k)) as [o|] eqn:Ho; cbn in Hl; [|discriminate].
         inversion Hl; subst i'. cbn [abi_instr frm_instr]. rewrite (ft_ld Ht _ _ Ho).
-        destruct (as_slots T s k) as [v|] eqn:Hk; cbn [of_opt]; [|apply fr_fail_l].
+        destruct (as_slots T s k) as [v|] eqn:Hk; cbn [of_opt]; [|apply frefines_fail_bind_l].
         rewrite bind_ret_l. destruct (i_slots _ _ Hi _ _ Hk) as [Hk' Hp].
         pose proof (sa_range k Hk') as Hsa. pose proof osz0.
         rewrite (addr_sp _ _ (i_sp _ _ Hi)) by (unfold sa, slot_off in *; lia).
@@ -613,12 +461,12 @@ Section FR.
         apply frefines_ret. apply inv_slot; auto.
       - discriminate.
       - inversion Hl; subst i'. cbn [abi_instr frm_instr].
-        apply fr_call.
+        apply frefines_call.
         + cbn. split; [auto|]. split; [|split; [|split]].
           * intros r Hr1' Hr2'. unfold rupd.
             destruct (preg_eqb T r (ra T)) eqn:Er; auto.
             destruct (preg_eqb T r (sp T)) eqn:Es.
-            -- apply peqb_true in Es; subst r. rewrite (i_sp _ _ Hi), (ff_fsz _ _ Hf), <- HF. reflexivity.
+            -- apply (preg_eqb_spec T) in Es; subst r. rewrite (i_sp _ _ Hi), (ff_fsz _ _ Hf), <- HF. reflexivity.
             -- apply (i_regs _ _ Hi). cbn. intros [H|[H|[H|[H|[]]]]]; subst r;
                  try rewrite peqb_refl in *; congruence.
           * apply (i_mem _ _ Hi).
@@ -667,14 +515,6 @@ Section FR.
     Qed.
 
     (** Straight-line stores and loads relative to [sp = sp0 - F]. *)
-    Lemma frm_body_app l1 l2 t :
-      frm_body T e fn t (l1 ++ l2) ≅ ITree.bind (frm_body T e fn t l1) (fun t' => frm_body T e fn t' l2).
-    Proof.
-      revert t; induction l1 as [|i l1 IH]; intros t; cbn [frm_body app].
-      - rewrite bind_ret_l. reflexivity.
-      - rewrite bind_bind. apply eq_itree_bind with (UU := Logic.eq); [reflexivity|]. intros ? ? ->. apply IH.
-    Qed.
-
     Definition st_list (rs : RF) (l : list (preg T * Z)) : list (Z * Z) :=
       map (fun '(r, off) => (sp0 - F + off, unsigned (MAbi.rd T rs r))) l.
 
@@ -722,7 +562,7 @@ Section FR.
       unfold ld_regs. revert rs; induction l as [|[r off] l IH]; intros rs H; cbn [fold_left map existsb fst]; auto.
       rewrite IH by (intros; eapply H; right; eauto).
       destruct (preg_eqb T x r) eqn:E; cbn [orb].
-      - apply peqb_true in E; subst. destruct (existsb _ (map fst l)); [reflexivity|].
+      - apply (preg_eqb_spec T) in E; subst. destruct (existsb _ (map fst l)); [reflexivity|].
         rewrite rupd_eq. apply (H r off). left; auto.
       - destruct (existsb _ (map fst l)); auto. rewrite rupd_neq; auto.
         intros ->. rewrite peqb_refl in E. discriminate.
@@ -770,14 +610,14 @@ Section FR.
     Lemma in_rl r off : In (r, off) rl -> exists j, nth_error svd j = Some r /\ off = F - save_off objs ns j.
     Proof.
       unfold rl. intros Hin. apply in_map_iff in Hin as ([j r'] & Heq & Hin). inversion Heq; subst.
-      apply in_combine_seq in Hin as [_ Hj]. rewrite Nat.sub_0_r in Hj. eauto.
+      apply combine_seq_nth in Hin as (j' & -> & Hj). eauto.
     Qed.
 
     Lemma in_svd r : In r svd <-> r = ra T \/ (In r (callee_saved T) /\ In r (defined_regs T f)).
     Proof.
       unfold saved_regs. cbn [In]. rewrite filter_In, existsb_exists.
       split; intros [H | H]; auto; right.
-      - destruct H as [H1 (x & Hx & Hb)]. apply peqb_true in Hb; subst. auto.
+      - destruct H as [H1 (x & Hx & Hb)]. apply (preg_eqb_spec T) in Hb; subst. auto.
       - destruct H as [H1 H2]. split; auto. exists r. split; auto. apply peqb_refl.
     Qed.
 
@@ -791,15 +631,15 @@ Section FR.
     Lemma existsb_svd x : existsb (preg_eqb T x) svd = true <-> In x svd.
     Proof.
       rewrite existsb_exists. split.
-      - intros (y & Hy & E). apply peqb_true in E; subst; auto.
+      - intros (y & Hy & E). apply (preg_eqb_spec T) in E; subst; auto.
       - intros H. exists x. split; auto. apply peqb_refl.
     Qed.
 
     Lemma is_cs_inv r : is_callee_saved T r = true -> r = sp T \/ In r (callee_saved T).
     Proof.
       unfold is_callee_saved. intros H. apply orb_true_iff in H as [H | H].
-      - apply peqb_true in H. auto.
-      - apply existsb_exists in H as (y & Hy & E). apply peqb_true in E; subst. auto.
+      - apply (preg_eqb_spec T) in H. auto.
+      - apply existsb_exists in H as (y & Hy & E). apply (preg_eqb_spec T) in E; subst. auto.
     Qed.
 
     Definition R1 (t : FS) : RF := ld_regs (fs_mem T t) (fs_regs T t) rl.
@@ -845,7 +685,7 @@ Section FR.
       assert (Hok' : Forall (fun i => regs_ok (instr_defs i ++ instr_uses i) /\ slot_ok ns i /\ defs_ok i) (mb_body blk)).
       { rewrite Forall_forall in *. intros i Hin. destruct (Hok i Hin). split; auto. split; auto. eapply defs_in; eauto. }
       unfold abi_block, frm_block. rewrite Hfb, Hfb'. cbn [of_opt]. rewrite !bind_ret_l. rewrite Hph'.
-      destruct (mb_phis blk) eqn:Hph; [|apply fr_fail_l]. rewrite !bind_ret_l.
+      destruct (mb_phis blk) eqn:Hph; [|apply frefines_fail_bind_l]. rewrite !bind_ret_l.
       destruct (mb_term blk) as [r | b | o ss bt bf | | ] eqn:Htm; [contradiction| | | |];
         destruct Hterm as [Hb' Ht']; rewrite Hb', Ht'.
       - eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hst.
@@ -854,7 +694,7 @@ Section FR.
         cbn [branch]. rewrite !bind_bind. cbn in Htok. rewrite (rget_eqv _ _ ss Hst Htok).
         destruct (br_sem T o (rget_all T (fs_regs T t') ss)) as [cb|]; cbn [of_opt].
         + rewrite !bind_ret_l. apply frefines_ret. constructor. split; auto.
-        + apply fr_fail_l.
+        + apply frefines_fail_bind_l.
       - rewrite frm_body_app, bind_bind. eapply frefines_bind; [eapply body_sim; eauto|]. intros s' t' Hst.
         rewrite (epilogue _ _ Hst), bind_ret_l. cbn [fs_regs fs_mem].
         pose proof (special_facts Ht) as (Hzs & Hzr & Hz1 & Hz2 & Hsr & Hs1 & Hs2 & Hr1 & Hr2 & H12).
@@ -990,7 +830,7 @@ Section FR.
             intros i j' Hij. unfold save_off. lia.
           + unfold ssl, st_list, rl. rewrite List.map_map. apply in_map_iff. exists (j, r). split.
             * f_equal. unfold va. lia.
-            * apply (nth_in_combine_seq svd 0 j r Hj).
+            * apply (In_combine_seq svd 0 j r Hj).
         - intros a Ha. destruct (mark_objs_spec objs sp0 m0 a) as [Hacc _]. rewrite Hacc in Ha.
           apply orb_true_iff in Ha as [H | H]; auto.
         - intros a Ha Ha0. apply Hout; auto.
@@ -1019,7 +859,7 @@ Section FR.
             change (frm_block T e fn f' (rt0 (ra T)) (rt0 (sp T)) p1 c t)
               with (frm_block T e fn f' (rt0 (ra T)) (rt0 (sp T)) p c t).
             eapply block_sim; eauto.
-          * unfold abi_block. rewrite Hfb. cbn [of_opt]. apply fr_fail_l.
+          * unfold abi_block. rewrite Hfb. cbn [of_opt]. apply frefines_fail_bind_l.
         + intros r1 r2 Hr. destruct Hr as [[n s'] [n' t'] [<- Hst] | x y H];
             apply frefines_ret; constructor; auto.
       - split; auto. apply inv_init; auto.
@@ -1059,15 +899,6 @@ Section FR.
 End FR.
 
 (** ** Main theorem. *)
-Lemma fold_max_acc l : forall acc, (acc <= fold_left Pos.max l acc)%positive.
-Proof. induction l as [|y l IH]; intros acc; cbn; [lia|]. etransitivity; [|apply IH]. lia. Qed.
-
-Lemma fold_max_in l : forall acc x, In x l -> (x <= fold_left Pos.max l acc)%positive.
-Proof.
-  induction l as [|y l IH]; intros acc x H; cbn in *; [contradiction|].
-  destruct H as [-> | H]; auto. etransitivity; [|apply fold_max_acc]. lia.
-Qed.
-
 Lemma forall2_keys {X Y} (P : bid -> X -> Y -> Prop) (l : list (bid * X)) (bs : list (bid * Y)) :
   Forall2 (fun '(b, x) y => exists y', y = (b, y') /\ P b x y') l bs ->
   map fst bs = map fst l /\ forall b x, In (b, x) l -> exists y, In (b, y) bs /\ P b x y.
@@ -1113,14 +944,14 @@ Section Main.
         (split; [reflexivity|]); (split; [reflexivity|]); exists body; (split; [exact Eb|]); rewrite Et;
         cbn; auto. }
     destruct (forall2_keys (fun _ blk blk' => lowered T f F' rsl up blk blk') _ _ Ebs') as [Hkeys Hlow0].
-    set (e' := Pos.succ (max_bid T f)) in *. set (k' := Pos.succ e') in *. set (o' := Pos.succ k') in *.
-    assert (Hmax : forall b, In b (map fst (fun_blocks f)) -> (b <= max_bid T f)%positive)
+    set (e' := Pos.succ (max_bid f)) in *. set (k' := Pos.succ e') in *. set (o' := Pos.succ k') in *.
+    assert (Hmax : forall b, In b (map fst (fun_blocks f)) -> (b <= max_bid f)%positive)
       by (intros b Hb; apply fold_max_in; auto).
     assert (Hnd : NoDup (map fst ((e', mkMBlock [] [MOp down (tmp1 T) [sp T]; MOp (mk_li T limit) (tmp2 T) []]
                                     (MBr (mk_bltu T) [tmp1 T; tmp2 T] o' k'))
          :: (k', mkMBlock [] (MOp keep (sp T) [tmp1 T] :: zs ++ sv) (MJmp (mf_entry f)))
          :: (o', mkMBlock [] [] MOom) :: bs))).
-    { assert (Hbs : forall b, In b (map fst bs) -> (b <= max_bid T f)%positive)
+    { assert (Hbs : forall b, In b (map fst bs) -> (b <= max_bid f)%positive)
         by (intros b Hb; rewrite Hkeys in Hb; apply fold_max_in; auto).
       assert (Hn' : NoDup (map fst bs)) by (rewrite Hkeys; apply elements_nodup).
       cbn [map fst]. repeat constructor; auto; cbn [In]; intros H;

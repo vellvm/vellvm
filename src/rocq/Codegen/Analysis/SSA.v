@@ -2,7 +2,7 @@
 
 From Stdlib Require Import List String Bool PArith Arith.
 From Stdlib Require Import FSets.FMapPositive MSets.MSetPositive.
-From Vellvm.Codegen Require Import Lib.Res Sem.FunSem IR.MIR Analysis.Dom.
+From Vellvm.Codegen Require Import Lib.Res Lib.Lists Sem.FunSem IR.MIR Analysis.Dom.
 Import ListNotations.
 Open Scope bool_scope.
 
@@ -19,9 +19,6 @@ Section SSA.
       map (fun '(d, _) => (d, DPhi b)) (mb_phis blk) ++
       flat_map (fun '(i, ins) => map (fun d => (d, DInstr b i)) (instr_defs ins))
                (combine (seq 0 (List.length (mb_body blk))) (mb_body blk))) (PositiveMap.elements (mf_blocks f)).
-
-  Fixpoint nodup_pos (l : list positive) : bool :=
-    match l with [] => true | x :: l => negb (existsb (Pos.eqb x) l) && nodup_pos l end.
 
   Fixpoint reach (fuel : nat) (f : mf) (seen : PositiveSet.t) (work : list bid) : PositiveSet.t :=
     match fuel with
