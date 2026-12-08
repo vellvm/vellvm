@@ -8,6 +8,7 @@ if [ -x "$root/src/vellvm" ]; then
   rocqflags() { echo "-R $root/src/rocq Vellvm${1:+ -R $root/src/sail/$1 $2}"; }
 else
   VELLVM=vellvm
-  rocqflags() { :; } # installed in user-contrib, on Rocq's default load path
+  # Vellvm is a findlib package; Vellvm.Codegen and the Sail models are in user-contrib
+  rocqflags() { echo "-package rocq-vellvm"; }
 fi
 need() { for t in "$@"; do command -v "$t" > /dev/null || { echo "$0: $t not found" >&2; exit 2; }; done; }
