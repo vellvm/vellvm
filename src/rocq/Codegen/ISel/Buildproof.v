@@ -195,13 +195,15 @@ Section Init.
       apply N2Z.inj_le in P; rewrite ?N2Z.inj_add in P; lia.
   Qed.
 
-  (** Every global is an allocated, non-null pointer; distinct names, distinct addresses. *)
+  (** Every global is an allocated, non-null pointer; distinct names, distinct addresses; every
+      allocated byte carries the id of an allocation made so far. *)
   Definition ginv (s : FusedS) : Prop :=
     rdm (fst s) 0 = None /\
     (forall f v, RM.find f (snd (snd s)) = Some v ->
        exists a, v = DVALUE_Base (DVALUE_Pointer a) /\ rdm (fst s) (ptr_to_int a) <> None) /\
     (forall f f' a a', RM.find f (snd (snd s)) = Some (DVALUE_Base (DVALUE_Pointer a)) ->
-       RM.find f' (snd (snd s)) = Some (DVALUE_Base (DVALUE_Pointer a')) -> ptr_to_int a = ptr_to_int a' -> f = f').
+       RM.find f' (snd (snd s)) = Some (DVALUE_Base (DVALUE_Pointer a')) -> ptr_to_int a = ptr_to_int a' -> f = f') /\
+    aids_ok (fst s).
 
   Lemma rdm_in σ k : rdm σ k <> None -> IM.In k (mem_of σ).
   Proof. unfold rdm, read_byte_raw_mem. intros H. apply IP.F.in_find_iff. exact H. Qed.
@@ -212,18 +214,20 @@ Section Init.
       (0 < ptr_to_int a)%Z /\ (forall k, rdm (fst s0) k <> None -> (k < ptr_to_int a)%Z) /\
       rdm (fst (fst sx)) (ptr_to_int a) <> None /\
       (forall k, rdm (fst s0) k <> None -> rdm (fst (fst sx)) k <> None) /\
-      rdm (fst (fst sx)) 0 = rdm (fst s0) 0.
+      rdm (fst (fst sx)) 0 = rdm (fst s0) 0 /\
+      (aids_ok (fst s0) -> aids_ok (fst (fst sx))).
 
   Lemma hfsafe_alloca_ptr s : hfsafe (fresh s) (alloca (DTYPE_Base DTYPE_Pointer) 1 None) s.
   Proof.
     apply hfsafe_alloca. intros r Hr.
-    destruct (mexec_alloca sz_b8 (DTYPE_Base DTYPE_Pointer) None (fst s) sz_ptr ltac:(reflexivity) Hr)
-      as (p & al' & aid & ptrs & Hp & Ha & Hrd & _ & _).
+    destruct (mexec_alloca (n := 8%nat) sz_b8 (DTYPE_Base DTYPE_Pointer) None (fst s) ltac:(cbn; tauto) sz_ptr
+                ltac:(reflexivity) Hr) as (p & al' & ptrs & Hp & Ha & _ & Hst & Hrd & _ & _).
+    change (Z.of_nat 8) with 8%Z in Hrd.
     split; [reflexivity|]. exists p. cbn [fst snd]. split; [exact Hp|].
     pose proof (nkwa_pos (mem_of (fst s)) al') as Hpos. rewrite <- Ha in Hpos.
     assert (Hlt : forall k, rdm (fst s) k <> None -> (k < ptr_to_int p)%Z).
     { intros k Hk. rewrite Ha. apply nkwa_gt, rdm_in, Hk. }
-    split; [exact Hpos|]. split; [exact Hlt|]. split; [|split].
+    split; [exact Hpos|]. split; [exact Hlt|]. split; [|split; [|split]].
     - rewrite Hrd. replace ((ptr_to_int p <=? ptr_to_int p)%Z && (ptr_to_int p <? ptr_to_int p + 8)%Z) with true
         by (symmetry; apply andb_true_iff; split; [apply Z.leb_le | apply Z.ltb_lt]; lia). discriminate.
     - intros k Hk. rewrite Hrd. pose proof (Hlt k Hk).
@@ -231,6 +235,10 @@ Section Init.
       exact Hk.
     - rewrite Hrd. replace ((ptr_to_int p <=? 0)%Z && _) with false by (symmetry; apply andb_false_iff; left; apply Z.leb_gt; lia).
       reflexivity.
+    - intros HA. eapply aids_step; [right; exact Hst| |exact HA].
+      intros k mb aid Hk. change (rdm (fst r) k = Some (mb, aid)) in Hk. rewrite Hrd in Hk.
+      destruct (_ && _); [injection Hk as _ <-; left; rewrite Hst; reflexivity|].
+      right. eauto.
   Qed.
 
   Lemma hfsafe_alloc_decls' N ds s : ginv s -> dom_in (snd (snd s)) N -> incl (map dc_name ds) N ->
@@ -241,9 +249,9 @@ Section Init.
     - eapply hfsafe_bind with (P := fun sx => ginv (fst sx) /\ dom_in (snd (snd (fst sx))) N).
       + unfold allocate_declaration. destruct (is_intrinsic _); [now apply hfsafe_ret |].
         eapply hfsafe_bind; [apply hfsafe_alloca_ptr |].
-        intros s' v (Hs & a & Hv & Hpos & Hlt & Ha & Hold & H0). cbn [snd] in Hv. subst v. apply hfsafe_gwrite.
-        destruct Hg as (G0 & G1 & G2). cbn [fst snd] in *. rewrite Hs.
-        split; [split; [|split]|].
+        intros s' v (Hs & a & Hv & Hpos & Hlt & Ha & Hold & H0 & HA). cbn [snd] in Hv. subst v. apply hfsafe_gwrite.
+        destruct Hg as (G0 & G1 & G2 & G3). cbn [fst snd] in *. rewrite Hs.
+        split; [split; [|split; [|split]]|].
         * cbn [fst]. rewrite H0. exact G0.
         * intros f w. cbn -[RM.find RM.add]. rewrite RMF.F.add_o. destruct RawIDOrd.eq_dec as [_ | _].
           -- intros [= <-]. eauto.
@@ -254,6 +262,7 @@ Section Init.
           -- intros [= <-] Hb' E. destruct (G1 _ _ Hb') as (c & [= <-] & Hc). apply Hlt in Hc. lia.
           -- intros Hb [= <-] E. destruct (G1 _ _ Hb) as (c & [= <-] & Hc). apply Hlt in Hc. lia.
           -- apply G2.
+        * exact (HA G3).
         * intros f w. cbn -[RM.find RM.add] in *. rewrite RMF.F.add_o.
           destruct RawIDOrd.eq_dec as [<- | _].
           -- intros _. apply Hi. now left.
@@ -261,13 +270,14 @@ Section Init.
       + intros s' u [Hg' Hd']. apply IH; auto. intros f Hf. apply Hi. now right.
   Qed.
 
-  Lemma hfsafe_build p s : supported p = true -> snd (snd s) = Maps.empty -> rdm (fst s) 0 = None ->
+  Lemma hfsafe_build p s : supported p = true -> snd (snd s) = Maps.empty -> rdm (fst s) 0 = None -> aids_ok (fst s) ->
     hfsafe (fun sx => ginv (fst sx) /\ dom_in (snd (snd (fst sx))) (dnames p)) (build_global_environment p) s.
   Proof.
-    intros Hs Hg H0. apply supported_globals in Hs as (Hgl & Hd & Hb).
+    intros Hs Hg H0 HA. apply supported_globals in Hs as (Hgl & Hd & Hb).
     unfold build_global_environment. rewrite Hgl, Hd, Hb. cbn.
     eapply hfsafe_bind; [apply hfsafe_alloc_decls' |].
-    - split; [exact H0|]. rewrite Hg. split; intros f; cbn -[RM.find RM.empty]; intros ?; rewrite RMF.F.empty_o; discriminate.
+    - split; [exact H0|]. rewrite Hg. split; [|split; [|exact HA]];
+        intros f; cbn -[RM.find RM.empty]; intros ?; rewrite RMF.F.empty_o; discriminate.
     - rewrite Hg. intros f v. cbn -[RM.find RM.empty]. now rewrite RMF.F.empty_o.
     - unfold dnames. rewrite map_map. apply incl_refl.
     - intros s' u H. cbn. rewrite !Eqit.bind_ret_l. now apply hfsafe_ret.
@@ -293,9 +303,10 @@ Section Init.
   Qed.
 
   Lemma hfsafe_init p entry s : supported p = true -> snd (snd s) = Maps.empty -> rdm (fst s) 0 = None ->
+    aids_ok (fst s) ->
     hfsafe (fun sx => Qinit p entry sx /\ ginv (fst sx)) (lm_init p entry) s.
   Proof.
-    intros Hs Hg H0. pose proof (supported_globals p Hs) as (_ & Hd & _). unfold lm_init.
+    intros Hs Hg H0 HA. pose proof (supported_globals p Hs) as (_ & Hd & _). unfold lm_init.
     eapply hfsafe_bind; [now apply hfsafe_build |]. intros s1 u [Hgi Hdom].
     eapply hfsafe_bind; [apply hfsafe_aof |]. intros s2 defns (-> & Hm & Ha).
     rewrite Hd. cbn. rewrite Eqit.bind_ret_l.
@@ -325,7 +336,7 @@ Section Table.
   Lemma lookup_name f fv df : RM.find f (snd (snd s)) = Some fv ->
     lm_lookup fv (IP.of_list defns) = Some df -> dc_name (df_prototype df) = f.
   Proof.
-    intros Hf Hl. destruct HG as (_ & G1 & G2). destruct (G1 _ _ Hf) as (a & -> & _).
+    intros Hf Hl. destruct HG as (_ & G1 & G2 & _). destruct (G1 _ _ Hf) as (a & -> & _).
     cbn in Hl. apply lookup_of_list_in in Hl.
     destruct HQ as (_ & Ha & _). destruct (Ha _ _ Hl) as (a' & Hf' & E).
     exact (G2 _ _ _ _ Hf' Hf E).
@@ -428,11 +439,11 @@ Section Args.
   Lemma ion_typed a : int_or_null a ->
     pv (snd a) /\ forall t, is_int t = true -> same_ty t (fst a) = true -> vtyped t (snd a).
   Proof.
-    intros H. destruct (ion_cases a H) as [(w & x & -> & Hw) | (q & -> & _)]; cbn [fst snd]; split.
+    intros H. destruct (ion_cases a H) as [(w & x & -> & Hw) | (q & -> & Hq)]; cbn [fst snd]; split.
     - exact Hw.
     - intros t _ Hs. eapply vtyped_same; [exact Hs|].
       destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
-    - exact I.
+    - now left.
     - intros t Ht Hs. unfold is_int in Ht. unfold same_ty in Hs.
       destruct (int_bits t); discriminate.
   Qed.
@@ -452,9 +463,11 @@ Section Prog.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   Hypothesis sz_b8 : alloc_size_dtyp (DTYPE_B 8) = 1%N.
-  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
+  Hypothesis sz_int : forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8).
   Hypothesis sz_ptr : store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N.
   Hypothesis sz_empty : store_size_dtyp (DTYPE_Struct true []) = 0%N.
+  Hypothesis prov_single : forall pr pr' : provenance,
+    access_allowed (provenance_to_prov pr) (provenance_to_allocation_id pr') = true -> pr = pr'.
   Context (T : TargetData).
 
   Theorem build_correct (e : env) p entry rt args sdp nm main :
@@ -473,14 +486,14 @@ Section Prog.
     destruct (build_ok_funs _ _ _ Hb) as [Hs _].
     unfold lm_prog.
     eapply fin_ruttc with (Q := fun sx => Qinit p entry sx /\ ginv (fst sx)).
-    { apply hfsafe_init; auto. }
+    { apply hfsafe_init; auto. intros k mb aid Hk. discriminate Hk. }
     intros [[m [ls g]] [defns addr]] [HQ HG]. cbn beta iota.
     set (tbl := IP.of_list defns).
     set (j0 := fun _ : Z => @Datatypes.None Z).
     assert (Hpre : cpre e tbl (funs_of p) (call_sites p) j0 (LCall rt CC_Ccc addr args m)
                      (CCall main (map arg_word args) cmem_empty (stk_top e))).
     { pose proof HQ as (_ & _ & He & _). cbn [snd] in He.
-      unfold cpre. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
+      unfold cpre. split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]].
       - intros df Hl.
         assert (En : dc_name (df_prototype df) = entry) by (eapply lookup_name; eauto).
         assert (Hd : In df (m_definitions p)) by (eapply lm_lookup_in; eauto).
@@ -494,8 +507,9 @@ Section Prog.
         + apply Hint; [exact Hw|]. eapply entry_tys_ok_sound; eauto.
         + apply is_ptr_eq in Hw. subst t. exact Hpv.
       - clear -Hargs. induction Hargs; constructor; auto. now apply ion_vrel.
-      - intros a b i Hj. discriminate.
+      - intros a b Hj. discriminate.
       - intros a a' b b' Hj. discriminate.
+      - exact (proj2 (proj2 (proj2 HG))).
       - intros a b Hj. discriminate.
       - exact (proj1 HG).
       - intros b Hb'. unfold accessible in Hb'. cbn in Hb'. destruct (zkey b); discriminate.

@@ -78,7 +78,9 @@ Section Instrs.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   Hypothesis sz_b8 : alloc_size_dtyp (DTYPE_B 8) = 1%N.
-  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
+  Hypothesis sz_int : forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8).
+  Hypothesis prov_single : forall pr pr' : provenance,
+    access_allowed (provenance_to_prov pr) (provenance_to_allocation_id pr') = true -> pr = pr'.
   Hypothesis sz_ptr : store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N.
   Context (tbl : IntMap (definition dtyp (cfg dtyp))) (sites : list (function_id * list dtyp)).
   Context (T : TargetData) (e : env) (fc : fname) (objs : list fobj) (sp : Z) (D : sdag (opc T)).
@@ -268,7 +270,9 @@ Section FunSim.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   Hypothesis sz_b8 : alloc_size_dtyp (DTYPE_B 8) = 1%N.
-  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
+  Hypothesis sz_int : forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8).
+  Hypothesis prov_single : forall pr pr' : provenance,
+    access_allowed (provenance_to_prov pr) (provenance_to_allocation_id pr') = true -> pr = pr'.
   Hypothesis sz_ptr : store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N.
   Hypothesis sz_empty : store_size_dtyp (DTYPE_Struct true []) = 0%N.
   Context (T : TargetData) (e : env) (p : CFG.mcfg dtyp) (sdp : sprog (opc T)) (nm : names).
@@ -309,7 +313,7 @@ Section FunSim.
     brefines RC RC' (fun a b => cpost j (LCall t cc fv args m) a (CCall f ws cm sp) b)
       (lm_call g tbl (LCall t cc fv args m)) (sd_fun T e sdp f ws cm sp).
   Proof.
-    intros (Hcal & Hargs & Hm & Hdisj & Hrng & Hz0 & Hacc & Hsp).
+    intros (Hcal & Hargs & Hm & Hdisj & Hai & Hrng & Hz0 & Hacc & Hsp).
     unfold lm_call. apply br_lift_l. intros _ _.
     destruct (lm_lookup fv tbl) as [df|] eqn:Hdf; [|apply br_raise_l0].
     destruct (Hcal df eq_refl) as (Hcf & Hlen & Hty & Hit & Hrt).
@@ -345,16 +349,17 @@ Section FunSim.
     rewrite (combine_varargs_eq (df_args df) args Hlen).
     apply br_lift_l. intros [bs vs] Hc. cbn in Hc. injection Hc as <- <-.
     cbn [List.map].
-    apply br_lm_mem. intros [m1 []] H1. destruct (mexec_push H1) as [M1 F1]. cbn [fst] in M1, F1.
-    apply br_lm_mem. intros [m2 va] H2. destruct (mexec_alloca0 sz_empty _ H2) as (M2 & F2 & pa & Hva).
-    cbn [fst snd] in M2, F2, Hva. subst va.
+    apply br_lm_mem. intros [m1 []] H1. destruct (mexec_push H1) as (M1 & F1 & P1). cbn [fst] in M1, F1, P1.
+    apply br_lm_mem. intros [m2 va] H2. destruct (mexec_alloca0 sz_empty _ H2) as (M2 & F2 & P2 & pa & Hva).
+    cbn [fst snd] in M2, F2, P2, Hva. subst va.
     apply br_lm_mem. intros [m3 []] H3. pose proof (mexec_store0 _ _ H3 eq_refl) as E3. cbn [fst] in E3. subst m3.
     cbn beta iota.
     set (l0 := List.fold_right _ _ _).
     assert (Hmx : @max_unsigned 64 < 2 ^ 64) by (vm_compute; reflexivity).
     assert (Hsc : sp - fsz e f <= stk_top e) by lia.
     assert (Hb_sp : forall a b, j a = Some b -> sp <= b).
-    { intros a b Ha. destruct (Hm a b 0 Ha ltac:(lia)) as [Hac _]. rewrite Z.add_0_r in Hac. now apply Hacc. }
+    { intros a b Ha. destruct (Hm a b Ha) as (mb0 & aid0 & Hr0 & Hblk & _).
+      destruct (Hblk a mb0 Hr0) as [_ [Hac _]]. rewrite Z.sub_diag, Z.add_0_r in Hac. now apply Hacc. }
     assert (X0 : xinv (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (frs (sf_objs sf) true 0) j
                    {| l_env := l0; l_mem := m2 |} cm1).
     { constructor; cbn [l_mem].
@@ -362,12 +367,15 @@ Section FunSim.
       - exact Hrng.
       - apply jincl_refl.
       - exact Hb_sp.
-      - intros a b i Ha Hi. destruct (Hm a b i Ha Hi) as [Hac (mb & aid & Hr & Hbits)].
-        assert (Hle : sp <= b + i) by (apply Hacc; exact Hac).
-        split.
-        + unfold cm1. rewrite Hobjs, mark_objs_acc, Hac. reflexivity.
-        + exists mb, aid. rewrite M2, M1. split; [exact Hr|].
-          unfold cm1. rewrite Hobjs, mark_objs_byte by lia. exact Hbits.
+      - intros a b Ha. destruct (Hm a b Ha) as (mb0 & aid0 & Hr0 & Hblk & Ho).
+        exists mb0, aid0. rewrite M2, M1. split; [exact Hr0|]. split; [|exact Ho].
+        intros k mb Hk. destruct (Hblk k mb Hk) as [Hrg [Hac (mb' & aid & Hr & Hbits)]]. split; [exact Hrg|].
+        assert (Hle : sp <= b + (k - a)) by (apply Hacc; exact Hac).
+        split; [unfold cm1; rewrite Hobjs, mark_objs_acc, Hac; reflexivity|].
+        exists mb', aid. rewrite M2, M1. split; [exact Hr|].
+        unfold cm1. rewrite Hobjs, mark_objs_byte by lia. exact Hbits.
+      - apply (@aids_step _ m); [right; rewrite P2, P1; reflexivity| |exact Hai].
+        intros k mb aid Hk. right. exists k, mb. unfold rdm in *. rewrite M2, M1 in Hk. exact Hk.
       - rewrite M2, M1. exact Hz0.
       - reflexivity.
       - intros b. unfold cm1. rewrite Hobjs, mark_objs_acc. destruct (accessible cm b) eqn:Ea; rewrite ?orb_true_l, ?orb_false_l.
@@ -457,25 +465,34 @@ Section FunSim.
     (* epilogue *)
     intros [s' rv] o (j' & st' & x & -> & Hv & Hi & X'). cbn [fst snd] in *. cbn beta iota.
     destruct (x_frame X') as (fr & Hfs & Hfrm).
-    apply br_lm_mem. intros [m4 []] H4. destruct (mexec_pop _ Hfs H4) as [F4 M4]. cbn [fst] in F4, M4.
+    apply br_lm_mem. intros [m4 []] H4. destruct (mexec_pop _ Hfs H4) as (F4 & M4 & P4). cbn [fst] in F4, M4, P4.
     eapply ruttc_eutt_l.
     { rewrite Hda. rewrite (run_mem_eutt _ (call_return_nil _ _ _ _ _)), bind_ret_l. reflexivity. }
     cbn beta iota. apply ruttc_ret.
     assert (Evm : forall dt, value_metadata_range None dt rv = rv) by (intros; destruct rv as [[]| |]; reflexivity).
     unfold cpost. cbn beta iota. cbn [fst snd]. rewrite Evm, of_to_sstate.
     assert (Hvt : vtyped t rv) by (eapply vtyped_same; [exact Hrt|exact Hi]).
-    split; [|split; [exact Hvt|split; [|split; [|split]]]].
+    split; [|split; [exact Hvt|split; [|split; [|split; [|split]]]]].
     - eapply vrel_u64_int; [exact Hit|exact Hvt|exact Hv].
-    - intros a b i Ha Hi8.
-      assert (Hb8 : byte_rel0 (l_mem s') (s_mem st') (a + i) (b + i))
-        by (eapply (x_mem X'); [eapply (x_incl X'); exact Ha|exact Hi8]).
-      destruct Hb8 as [Hac' (mb & aid & Hrd & Hbits)].
+    - intros a b Ha.
+      assert (Ha' : j' a = Some b) by (eapply (x_incl X'); exact Ha).
       assert (Hb : sp <= b) by (eapply (x_j0 X'); exact Ha).
-      split.
-      + rewrite Hobjs, unmark_objs_acc, Hac'. unfold inrb.
-        replace (b + i <? sp) with false by (symmetry; apply Z.ltb_ge; lia). now rewrite andb_false_r.
-      + exists mb, aid. rewrite M4, free_frame_out; [split; [exact Hrd|]|intros p0 Hp0; eapply Hfrm; eauto].
-        rewrite Hobjs, unmark_objs_byte. exact Hbits.
+      destruct (x_mem X' a Ha') as (mb0 & aid0 & Hr0 & HBL & Ho).
+      assert (Hsub : forall k mb, read_byte_raw_mem (mem_of m4) k = Some (mb, aid0) ->
+                       read_byte_raw_mem (mem_of (l_mem s')) k = Some (mb, aid0))
+        by (intros k mb; rewrite M4; apply free_frame_sub).
+      exists mb0, aid0. split; [|split].
+      + rewrite M4, free_frame_out; [exact Hr0|]. intros p0 Hp0. eapply Hfrm; eauto.
+      + intros k mb Hk. pose proof (Hsub k mb Hk) as Hk'.
+        destruct (HBL k mb Hk') as [Hrg [Hac' (mb' & aid & Hrd & Hbits)]]. split; [exact Hrg|].
+        split.
+        * rewrite Hobjs, unmark_objs_acc, Hac'. unfold inrb.
+          replace (b + (k - a) <? sp) with false by (symmetry; apply Z.ltb_ge; lia). now rewrite andb_false_r.
+        * exists mb', aid. rewrite Hk' in Hrd. injection Hrd as <- <-. split; [exact Hk|].
+          rewrite Hobjs, unmark_objs_byte. exact Hbits.
+      + intros a' b' mb Hb' Hr'. apply (Ho a' b' mb); [eapply (x_incl X'); exact Hb'|exact (Hsub _ _ Hr')].
+    - apply (@aids_step _ (l_mem s')); [left; exact P4| |exact (x_aids X')].
+      intros k mb aid Hk. right. exists k, mb. unfold rdm in *. rewrite M4 in Hk. eapply free_frame_sub. exact Hk.
     - rewrite M4. apply free_frame_none. exact (x_zero X').
     - exact F4.
     - intros b. rewrite Hobjs, unmark_objs_acc, (x_acc X'). unfold cm1. rewrite Hobjs, mark_objs_acc.

@@ -400,13 +400,6 @@ Section Eval.
 End Eval.
 
 (** ** Types of locals. *)
-Lemma is_i64_eq t : is_i64 t = true -> t = DTYPE_Base (DTYPE_I 64).
-Proof.
-  destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn; intros H;
-    repeat match type of H with context [match ?p with _ => _ end] => destruct p; try discriminate end;
-    reflexivity.
-Qed.
-
 Lemma is_i1_eq t : is_i1 t = true -> t = DTYPE_Base (DTYPE_I 1).
 Proof.
   destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn; intros H;
@@ -446,10 +439,12 @@ Qed.
 Section Typed.
   Context {Pa : Params}.
 
-  (** Values of a [ptr] local: pointers, poison, or (entry arguments only) integers of a supported width. *)
+  (** Values of a [ptr] local: null or a pointer with the provenance of one allocation, poison,
+      or (entry arguments only) integers of a supported width. *)
   Definition pv (v : dvalue) : Prop :=
     match v with
-    | DVALUE_Base (DVALUE_Pointer _) | DVALUE_Base DVALUE_Poison => True
+    | DVALUE_Base (DVALUE_Pointer p) => ptr_to_int p = 0 \/ exists pr, ptr_provenance p = provenance_to_prov pr
+    | DVALUE_Base DVALUE_Poison => True
     | DVALUE_Base (DVALUE_I sz _) => In sz [8; 16; 32; 64]%positive
     | _ => False
     end.

@@ -42,7 +42,7 @@ Section Calls.
     | LCall t _ fv args m, CCall f ws cm sp =>
         (forall df, lm_lookup fv tbl = Some df -> callee_ok df f t args) /\
         Forall2 (fun a w => vrel j (snd a) (unsigned w)) args ws /\
-        mrel8 j m cm /\ jdisj j /\ (forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64) /\
+        mrelb j m cm /\ jdisj j /\ aids_ok m /\ (forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64) /\
         read_byte_raw_mem (mem_of m) 0 = None /\
         (forall b, accessible cm b = true -> sp <= b) /\ sp <= stk_top e
     end.
@@ -50,7 +50,7 @@ Section Calls.
   Definition cpost (j : Z -> option Z) {A B} (c1 : CallL A) (a : A) (c2 : CallC B) (b : B) : Prop :=
     match c1 in CallL A, c2 in CallC B return A -> B -> Prop with
     | LCall t _ _ _ m, CCall _ _ cm _ => fun '(v, sm) '(w, cm') =>
-        vrel j v (unsigned w) /\ vtyped t v /\ mrel8 j (of_sstate sm) cm' /\
+        vrel j v (unsigned w) /\ vtyped t v /\ mrelb j (of_sstate sm) cm' /\ aids_ok (of_sstate sm) /\
         read_byte_raw_mem (mem_of (of_sstate sm)) 0 = None /\ fs_of (of_sstate sm) = fs_of m /\
         (forall b, accessible cm' b = accessible cm b)
     end a b.
@@ -115,11 +115,11 @@ Section Facts.
   Qed.
 
   Lemma xinv_call objs sp spc j0 fs0 cm1 fr j s cm m' cm' :
-    xinv objs sp spc j0 fs0 cm1 fr j s cm -> mrel8 j m' cm' -> read_byte_raw_mem (mem_of m') 0 = None ->
+    xinv objs sp spc j0 fs0 cm1 fr j s cm -> mrelb j m' cm' -> aids_ok m' -> read_byte_raw_mem (mem_of m') 0 = None ->
     fs_of m' = fs_of (l_mem s) -> (forall b, accessible cm' b = accessible cm b) ->
     xinv objs sp spc j0 fs0 cm1 fr j {| l_env := l_env s; l_mem := m' |} cm'.
   Proof.
-    intros [] Hm Hz Hf Ha. constructor; cbn [l_mem]; auto.
+    intros [] Hm Hai Hz Hf Ha. constructor; cbn [l_mem]; auto.
     - intros b. rewrite Ha. auto.
     - rewrite Hf. auto.
   Qed.
@@ -315,8 +315,8 @@ Section CallSim.
     unfold TGT. erewrite eval_callnode; [|exact Hnd|exact Hzs]. rewrite !bind_bind.
     assert (Hpre : cpre e tbl funs sites j (LCall t (anns_cconv anns) fv vs (l_mem s))
                      (CCall fn (map u64 zs) (s_mem st) (sp - fsz e fc))).
-    { pose proof HX as [Xd Xr _ _ Xm Xz Xa Xg _ _ _].
-      cbn. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]; auto.
+    { pose proof HX as [Xd Xr _ _ Xm Xai Xz Xa Xg _ _ _].
+      cbn. split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]]; auto.
       - intros df Hl. destruct (Hdf df Hl) as (E1 & E2 & E3). split; [|split; [|split; [|split]]].
         + now rewrite E1.
         + rewrite E2, Har. symmetry. now apply Forall2_length in Hts.
@@ -335,7 +335,7 @@ Section CallSim.
     { apply ruttc_trigger.
       - apply sum_prerel_inl. exists j. exact Hpre.
       - intros a b Hab. apply sum_postrel_inv in Hab. exact Hab. }
-    intros [v sm] [w cm'] Hq. destruct (Hq j Hpre) as (Hv & Hi & Hm & Hz & Hf & Hacc).
+    intros [v sm] [w cm'] Hq. destruct (Hq j Hpre) as (Hv & Hi & Hm & Hai & Hz & Hf & Hacc).
     rewrite Ha1, Ha2.
     eapply ruttc_eutt_l.
     { erewrite run_mem_eutt; [|apply call_return_nil]. rewrite !bind_ret_l. reflexivity. }
@@ -346,7 +346,7 @@ Section CallSim.
     apply (vtyped_int _ _ Hb0) in Hi.
     assert (Hpz : pz v rv) by (apply (range_int wi); exact Hi).
     assert (I1 : INV j s1 (PositiveMap.add (b_next bs1) (unsigned w) ne') st1 (fst (emit bs1 nd))).
-    { eapply inv_mem'; [apply inv_emit; exact I'|reflexivity|reflexivity|]. now apply mrel8_mrel. }
+    { eapply inv_mem'; [apply inv_emit; exact I'|reflexivity|reflexivity|]. now apply mrelb_mrel. }
     assert (X1 : X (FR nobj) j s1 (s_mem st1)) by (eapply xinv_call; eauto).
     destruct iid as [x|x].
     - cbn -[emit def_local] in Hbi.

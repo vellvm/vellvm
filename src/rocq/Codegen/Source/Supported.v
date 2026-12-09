@@ -26,8 +26,6 @@ Qed.
 Definition dnames (p : CFG.mcfg dtyp) : list function_id :=
   map (fun d => dc_name (df_prototype d)) (m_definitions p).
 
-Definition is_i64 (t : dtyp) : bool :=
-  match t with DTYPE_Base (DTYPE_I 64) => true | _ => false end.
 Definition is_i1 (t : dtyp) : bool :=
   match t with DTYPE_Base (DTYPE_I 1) => true | _ => false end.
 Definition is_ptr (t : dtyp) : bool :=
@@ -42,8 +40,6 @@ Definition int_bits (t : dtyp) : option Z :=
 Definition is_int (t : dtyp) : bool := match int_bits t with Some _ => true | None => false end.
 (** Fits a register. *)
 Definition is_word (t : dtyp) : bool := is_int t || is_ptr t.
-(** What [alloca] allocates. *)
-Definition is_slot (t : dtyp) : bool := is_i64 t || is_ptr t.
 
 (** Locals are typed [i8]..[i64], [i1] or [ptr], and every operand has the type its use needs:
     pointers are only addresses (never computed with, compared, stored or returned), [i1]s
@@ -170,11 +166,11 @@ Section Sup.
         is_int t && op_is lty t e1 && op_is lty t e2
     | (IId _, INSTR_Op (OP_ICmp _ _ t e1 e2), _) => is_int t && op_is lty t e1 && op_is lty t e2
     | (IId _, INSTR_Op (OP_Conversion (CONV_Pure c) t1 e t2), _) => sup_conv c t1 t2 && op_is lty t1 e
-    | (IId _, INSTR_Alloca t anns, _) => entry && is_slot t && sup_align anns
+    | (IId _, INSTR_Alloca t anns, _) => entry && is_word t && sup_align anns
     | (IId _, INSTR_Load t (tp, p) anns, _) =>
-        is_i64 t && is_ptr tp && op_is lty tp p && sup_align anns
+        is_int t && is_ptr tp && op_is lty tp p && sup_align anns
     | (IVoid _, INSTR_Store (t, v) (tp, p) anns, _) =>
-        is_i64 t && is_ptr tp && op_is lty t v && op_is lty tp p && sup_align anns
+        is_int t && is_ptr tp && op_is lty t v && op_is lty tp p && sup_align anns
     | (IVoid _, INSTR_Comment _, _) => true
     | (_, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns [], _) =>
         is_int t && match find_ty rets f with Some rt => same_ty t rt | None => false end &&

@@ -54,6 +54,10 @@ Definition bin_ext (o : sbinop) : bool * bool :=
 Definition cond_signed (c : scond) : bool :=
   match c with CSlt | CSle | CSgt | CSge => true | _ => false end.
 
+(** Width of a memory access of type [t]. *)
+Definition mvt_of (t : dtyp) : mvt :=
+  match int_bits t with Some 8%Z => I8 | Some 16%Z => I16 | Some 32%Z => I32 | _ => I64 end.
+
 Section Build.
   Context {opc : Type}.
   Context (funs : list (raw_id * fname)) (vr : list (raw_id * vreg)) (blks : list (raw_id * bid)).
@@ -141,13 +145,13 @@ Section Build.
     | (IId x, INSTR_Alloca _ _, _) =>
         let '(s, n) := emit s (mkNode (SFrameIndex nobj) [] I64) in
         do s <- def_local s x n; OK (s, S nobj)
-    | (IId x, INSTR_Load _ (_, p) _, _) =>
+    | (IId x, INSTR_Load t (_, p) _, _) =>
         do '(s, a) <- operand s 64 p;
-        let '(s, n) := emit s (mkNode (SLoad I64) [a] I64) in
+        let '(s, n) := emit s (mkNode (SLoad (mvt_of t)) [a] I64) in
         do s <- def_local s x n; OK (s, nobj)
     | (IVoid _, INSTR_Store (t, v) (_, p) _, _) =>
         do '(s, ns) <- operands s [(wbits t, v); (64%Z, p)];
-        let '(s, _) := emit s (mkNode (SStore I64) ns I64) in OK (s, nobj)
+        let '(s, _) := emit s (mkNode (SStore (mvt_of t)) ns I64) in OK (s, nobj)
     | (IVoid _, INSTR_Comment _, _) => OK (s, nobj)
     | (iid, INSTR_Call (_, EXP_Ident (ID_Global f)) args _ _, _) =>
         match lookup_raw f funs with

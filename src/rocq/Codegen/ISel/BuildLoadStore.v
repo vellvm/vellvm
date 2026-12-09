@@ -107,22 +107,32 @@ Proof.
   rewrite Z.testbit_spec' by lia. reflexivity.
 Qed.
 
-Lemma ebyte (x : @bit_int 64) (k : N) : (k < 8)%N ->
+Lemma ebyte (w : positive) (x : @bit_int w) (k : N) : In w [8; 16; 32; 64]%positive -> (8 * k < Npos w)%N ->
   unsigned (repr (extract_byte_vint x k) : @bit_int 8) = (unsigned x / 2 ^ (8 * Z.of_N k)) mod 256.
 Proof.
-  intros Hk. unfold extract_byte_vint. cbn [VellvmIntegers.unsigned VellvmIntegers.modu
+  intros Hw Hk. unfold extract_byte_vint. cbn [VellvmIntegers.unsigned VellvmIntegers.modu
     VellvmIntegers.shru VellvmIntegers.repr VInt_Bounded].
-  unfold modu, shru. rewrite !unsigned_repr_eq. change (@modulus 8) with 256. rewrite mod64.
-  rewrite (Z.mod_small (Z.of_N k * 8) (2 ^ 64)) by lia. change (256 mod 2 ^ 64) with 256.
-  pose proof (unsigned64_range x).
+  unfold modu, shru. rewrite !unsigned_repr_eq. change (@modulus 8) with 256.
+  pose proof (unsigned_range x) as Hx.
+  assert (HM : @modulus w = 2 ^ Zpos w) by (destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; reflexivity).
+  rewrite HM in *.
+  assert (H8 : 8 <= Zpos w) by (destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; lia).
+  assert (Hpw : Zpos w < 2 ^ Zpos w) by (apply Z.pow_gt_lin_r; lia).
+  rewrite (Z.mod_small (Z.of_N k * 8) (2 ^ Zpos w)) by lia.
   rewrite Z.shiftr_div_pow2 by lia.
   assert (Hp : 0 < 2 ^ (Z.of_N k * 8)) by (apply Z.pow_pos_nonneg; lia).
-  assert (0 <= unsigned x / 2 ^ (Z.of_N k * 8) < 2 ^ 64)
+  assert (0 <= unsigned x / 2 ^ (Z.of_N k * 8) < 2 ^ Zpos w)
     by (split; [apply Z.div_pos; lia|apply Z.div_lt_upper_bound; nia]).
-  rewrite (Z.mod_small (_ / _) (2 ^ 64)) by lia.
-  pose proof (Z.mod_pos_bound (unsigned x / 2 ^ (Z.of_N k * 8)) 256 ltac:(lia)).
-  rewrite (Z.mod_small (_ mod 256) (2 ^ 64)) by lia. rewrite Z.mod_mod by lia.
-  now rewrite Z.mul_comm.
+  rewrite (Z.mod_small (_ / _) (2 ^ Zpos w)) by lia.
+  rewrite (Z.mul_comm 8 (Z.of_N k)).
+  destruct Hw as [<-|Hw].
+  - assert (k = 0%N) as -> by lia. change (256 mod 2 ^ 8) with 0. rewrite Z.mod_0_r.
+    change (2 ^ (Z.of_N 0 * 8)) with 1 in *. rewrite Z.div_1_r in *. now rewrite !Z.mod_mod by lia.
+  - assert (H16 : 16 <= Zpos w) by (destruct Hw as [<-|[<-|[<-|[]]]]; lia).
+    assert (H256 : 256 < 2 ^ Zpos w) by (apply Z.le_lt_trans with (2 ^ 8); [lia|apply Z.pow_lt_mono_r; lia]).
+    rewrite (Z.mod_small 256 (2 ^ Zpos w)) by lia.
+    pose proof (Z.mod_pos_bound (unsigned x / 2 ^ (Z.of_N k * 8)) 256 ltac:(lia)).
+    rewrite (Z.mod_small (_ mod 256) (2 ^ Zpos w)) by lia. now rewrite Z.mod_mod by lia.
 Qed.
 
 Lemma odd_b2z b : Z.odd (Z.b2z b) = b.
@@ -213,22 +223,7 @@ Section Bytes4.
     rewrite IH, Z.shiftl_mul_pow2 by lia. change (2 ^ 8) with 256. lia.
   Qed.
 
-  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
-
-  (** Load: eight related bytes read as [i64] give poison or the target's [decode_le]. *)
-  Lemma load_bytes_i64 dbs ts v : Forall2 brel0 dbs ts -> length ts = 8%nat ->
-    memory_bytes_to_dvalue dbs (DTYPE_Base (DTYPE_I 64)) = raise_ret v ->
-    v = DVALUE_Base DVALUE_Poison \/ v = DVALUE_Base (DVALUE_I 64 (repr (decode_le ts))).
-  Proof.
-    intros F Hl. cbn. rewrite sz_i64.
-    assert (Ht : take 8 dbs = dbs).
-    { pose proof (Forall2_length F) as Hd. rewrite Hl in Hd. do 8 (destruct dbs as [|? dbs]; [discriminate|]). destruct dbs; [reflexivity|discriminate]. }
-    cbn -[memory_byte_to_Z]. rewrite Ht.
-    destruct (bytes_toZ F) as [-> | ->]; cbn; intros H; injection H as <-; auto.
-    right. now rewrite concat_bytes_decode.
-  Qed.
-
-  (** Store: the bytes of an [i64] (or of poison) against [encode_le]. *)
+  (** Store: the bytes of an integer (or of poison) against [encode_le]. *)
   Lemma encode_le_nth n : forall x k, (k < n)%nat ->
     nth k (encode_le n x) zb = repr (x / 2 ^ (8 * Z.of_nat k)).
   Proof.
@@ -238,29 +233,51 @@ Section Bytes4.
       f_equal. rewrite Nat2Z.inj_succ, <- Z.add_1_r, Z.mul_add_distr_l, Z.pow_add_r by lia. lia.
   Qed.
 
-  Lemma store_bytes_i64 (x : @bit_int 64) bs :
-    dvalue_to_memory_bytes (DTYPE_Base (DTYPE_I 64)) (DVALUE_Base (DVALUE_I 64 x)) None = raise_ret bs ->
-    Forall2 brel0 bs (encode_le 8 (unsigned x)).
+  Hypothesis sz_int : forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8).
+
+  (** Load: related bytes read as an integer of their width give poison or the target's [decode_le]. *)
+  Lemma load_bytes_int (w : positive) dbs ts v : In w [8; 16; 32; 64]%positive ->
+    Forall2 brel0 dbs ts -> 8 * Z.of_nat (length ts) = Zpos w ->
+    memory_bytes_to_dvalue dbs (DTYPE_Base (DTYPE_I w)) = raise_ret v ->
+    v = DVALUE_Base DVALUE_Poison \/ v = DVALUE_Base (DVALUE_I w (repr (decode_le ts))).
   Proof.
-    intros H. unfold dvalue_to_memory_bytes in H. cbn in H.
-    unfold acc_memory_bytes_of_dvalue_base in H. rewrite sz_i64 in H.
-    cbn -[extract_byte_vint repr unsigned] in H. apply rr_inj in H. subst bs.
-    apply F2_of_nth with (d1 := poison_memory_byte) (d2 := zb); [now rewrite encode_le_length|].
-    intros i Hi. cbn [length] in Hi. rewrite encode_le_nth by lia.
-    match goal with |- brel0 (nth i ?l _) _ =>
-      assert (E : nth i l poison_memory_byte = BYTE_I (repr (extract_byte_vint x (N.of_nat i))))
-        by (do 8 (destruct i as [|i]; [reflexivity|]); lia) end.
-    rewrite E. apply brel0_int. rewrite ebyte by lia. rewrite unsigned_repr_eq, nat_N_Z.
-    change (@modulus 8) with 256. reflexivity.
+    intros Hw F Hl.
+    assert (Hs : store_size_dtyp (DTYPE_Base (DTYPE_I w)) = N.of_nat (length ts)).
+    { rewrite (@sz_int (DTYPE_Base (DTYPE_I w)) (Zpos w)) by (destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; reflexivity).
+      rewrite <- Hl. rewrite Z.mul_comm, Z.div_mul by lia. lia. }
+    assert (Ht : take (N.of_nat (length ts)) dbs = dbs) by (apply take_all; rewrite (Forall2_length F); lia).
+    cbn. rewrite Hs.
+    destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; cbn -[memory_byte_to_Z take]; rewrite Ht;
+      (destruct (bytes_toZ F) as [-> | ->]; cbn; intros H; injection H as <-; auto);
+      right; now rewrite concat_bytes_decode.
   Qed.
 
-  Lemma store_bytes_poison z bs :
-    dvalue_to_memory_bytes (DTYPE_Base (DTYPE_I 64)) (DVALUE_Base DVALUE_Poison) None = raise_ret bs ->
-    Forall2 brel0 bs (encode_le 8 z).
+  Lemma store_bytes_int (w : positive) (x : @bit_int w) bs : In w [8; 16; 32; 64]%positive ->
+    dvalue_to_memory_bytes (DTYPE_Base (DTYPE_I w)) (DVALUE_Base (DVALUE_I w x)) None = raise_ret bs ->
+    Forall2 brel0 bs (encode_le (Z.to_nat (Zpos w / 8)) (unsigned x)).
   Proof.
-    unfold dvalue_to_memory_bytes. cbn. unfold acc_memory_bytes_of_dvalue_base. rewrite sz_i64.
-    cbn -[encode_le]. intros H. apply rr_inj in H. subst bs.
-    cbn -[byte_bits]. repeat constructor.
+    intros Hw H. pose proof Hw as Hw'. unfold dvalue_to_memory_bytes in H. cbn in H.
+    unfold acc_memory_bytes_of_dvalue_base in H.
+    destruct Hw as [<-|[<-|[<-|[<-|[]]]]];
+      match type of H with context [store_size_dtyp ?t] => rewrite (@sz_int t _ eq_refl) in H end;
+      cbn -[extract_byte_vint repr unsigned] in H; apply rr_inj in H; subst bs;
+      (apply F2_of_nth with (d1 := poison_memory_byte) (d2 := zb); [now rewrite encode_le_length|]);
+      intros i Hi; cbn [length] in Hi; rewrite encode_le_nth by (cbn; lia);
+      match goal with |- brel0 (nth i ?l _) _ =>
+        assert (E : nth i l poison_memory_byte = BYTE_I (repr (extract_byte_vint x (N.of_nat i))))
+          by (repeat (destruct i as [|i]; [reflexivity|]); lia) end;
+      rewrite E; apply brel0_int; rewrite ebyte by (auto; lia); rewrite unsigned_repr_eq, nat_N_Z;
+      change (@modulus 8) with 256; reflexivity.
+  Qed.
+
+  Lemma store_bytes_poison (w : positive) z bs : In w [8; 16; 32; 64]%positive ->
+    dvalue_to_memory_bytes (DTYPE_Base (DTYPE_I w)) (DVALUE_Base DVALUE_Poison) None = raise_ret bs ->
+    Forall2 brel0 bs (encode_le (Z.to_nat (Zpos w / 8)) z).
+  Proof.
+    unfold dvalue_to_memory_bytes. cbn. unfold acc_memory_bytes_of_dvalue_base.
+    intros Hw. destruct Hw as [<-|[<-|[<-|[<-|[]]]]];
+      match goal with |- context [store_size_dtyp ?t] => rewrite (@sz_int t _ eq_refl) end;
+      cbn -[encode_le]; intros H; apply rr_inj in H; subst bs; cbn -[byte_bits]; repeat constructor.
   Qed.
 
   Lemma brel0_poison t : brel0 poison_memory_byte t.
@@ -278,7 +295,8 @@ Section Exec4.
     fst r = σ /\ exists bytes, length bytes = N.to_nat (store_size_dtyp t) /\
       memory_bytes_to_dvalue bytes t = raise_ret (snd r) /\
       forall i, (i < N.to_nat (store_size_dtyp t))%nat -> exists aid,
-        rdm σ (ptr_to_int p + Z.of_nat i) = Some (nth i bytes poison_memory_byte, aid).
+        rdm σ (ptr_to_int p + Z.of_nat i) = Some (nth i bytes poison_memory_byte, aid) /\
+        access_allowed (ptr_provenance p) aid = true.
   Proof.
     cbn [handle_memoryM]. unfold read_dvalue. intros H.
     apply mexec_bind_some in H as (σ1 & bytes & H1 & H2).
@@ -371,25 +389,25 @@ Section Eval4.
     cbn [of_opt opt_all]. rewrite bind_ret_l, bind_ret_l. reflexivity.
   Qed.
 
-  Lemma eval_loadnode k l ne st a za v :
-    PositiveMap.find k (d_nodes d) = Some (mkNode (SLoad I64) [a] I64) ->
-    PositiveMap.find a ne = Some za -> load (s_mem st) za 8 = Some v ->
+  Lemma eval_loadnode k l ne st a za v m :
+    PositiveMap.find k (d_nodes d) = Some (mkNode (SLoad m) [a] I64) ->
+    PositiveMap.find a ne = Some za -> load (s_mem st) za (mvt_bytes m) = Some v ->
     EN (k :: l) ne st ≅ EN l (PositiveMap.add k v ne) st.
   Proof.
     intros H Ha Hl. rewrite eval_nodes_cons by exact H. unfold eval_node. cbn [n_op n_args n_ty map].
     rewrite Ha. cbn [of_opt opt_all Datatypes.option_map]. rewrite bind_ret_l, bind_bind.
-    cbn [mvt_bytes]. rewrite Hl. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
+    rewrite Hl. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
   Qed.
 
-  Lemma eval_storenode k l ne st nv na zv za m' :
-    PositiveMap.find k (d_nodes d) = Some (mkNode (SStore I64) [nv; na] I64) ->
+  Lemma eval_storenode k l ne st nv na zv za m' m :
+    PositiveMap.find k (d_nodes d) = Some (mkNode (SStore m) [nv; na] I64) ->
     PositiveMap.find nv ne = Some zv -> PositiveMap.find na ne = Some za ->
-    store (s_mem st) za 8 zv = Some m' ->
+    store (s_mem st) za (mvt_bytes m) zv = Some m' ->
     EN (k :: l) ne st ≅ EN l (PositiveMap.add k 0 ne) (mkSt (s_regs st) m').
   Proof.
     intros H Hv Ha Hs. rewrite eval_nodes_cons by exact H. unfold eval_node. cbn [n_op n_args n_ty map hd].
     rewrite Hv, Ha. cbn [of_opt opt_all Datatypes.option_map]. rewrite bind_ret_l, bind_bind.
-    cbn [mvt_bytes]. rewrite Hs. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
+    rewrite Hs. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
   Qed.
 End Eval4.
 
@@ -399,13 +417,25 @@ Proof.
   rewrite map_nth, seq_nth by lia. reflexivity.
 Qed.
 
+(** A supported integer type: its width, and the bytes of an access. *)
+Lemma int_bits_w t z : int_bits t = Some z -> exists w, t = DTYPE_Base (DTYPE_I w) /\ z = Zpos w /\
+  In w [8; 16; 32; 64]%positive /\ mvt_bytes (mvt_of t) = Z.to_nat (Zpos w / 8) /\
+  (0 < Z.to_nat (Zpos w / 8) <= 8)%nat /\ 8 * Z.of_nat (Z.to_nat (Zpos w / 8)) = Zpos w.
+Proof.
+  destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn; intros H;
+    repeat match type of H with context [match ?p with _ => _ end] => destruct p; try discriminate end;
+    injection H as <-; eexists; (split; [reflexivity|]); cbn; repeat split; auto 6; lia.
+Qed.
+
 (** ** The three memory instructions. *)
 Section Sim4.
   Context {Pa : Params}.
   Existing Instance MemoryModelPrimitivesV.
   Hypothesis sz_b8 : alloc_size_dtyp (DTYPE_B 8) = 1%N.
-  Hypothesis sz_i64 : store_size_dtyp (DTYPE_Base (DTYPE_I 64)) = 8%N.
+  Hypothesis sz_int : forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8).
   Hypothesis sz_ptr : store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N.
+  Hypothesis prov_single : forall pr pr' : provenance,
+    access_allowed (provenance_to_prov pr) (provenance_to_allocation_id pr') = true -> pr = pr'.
   Context (RC : prerel CallL CallC) (RC' : postrel CallL CallC).
   Context (T : TargetData) (e : env) (fc : fname) (objs : list fobj) (sp : Z) (D : sdag (opc T)).
   Context (g : global_env) (lty : list (raw_id * dtyp)) (vr : list (raw_id * vreg)).
@@ -429,12 +459,6 @@ Section Sim4.
       exists v, z. eauto 6 using vrel_mono.
   Qed.
 
-  Lemma j_below j m cm al a b : mrel8 j m cm -> j a = Some b -> a + 8 <= next_key_with_alignment (mem_of m) al.
-  Proof.
-    intros H Hj. destruct (H a b 7 Hj ltac:(lia)) as [_ (mb & aid & Hr & _)].
-    pose proof (next_key_gt (mem_of m) al _ Hr). lia.
-  Qed.
-
   Lemma alloca_sim2 x t anns md defs rets :
     sup_instr defs rets lty entry ((IId x, INSTR_Alloca t anns), md) = true ->
     defs_typed lty ((IId x, INSTR_Alloca t anns), md) ->
@@ -443,9 +467,15 @@ Section Sim4.
     intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi Hno IV HX Hp Hr Hs K.
     specialize (Hno eq_refl).
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Hen Hw] _].
-    assert (Hsz : store_size_dtyp t = 8%N /\ dtyp_eqb t DTYPE_Void = false).
-    { unfold is_slot in Hw. apply orb_true_iff in Hw as [Hw|Hw];
-        [apply is_i64_eq in Hw|apply is_ptr_eq in Hw]; subst t; split; auto. }
+    assert (Hsz : exists nb, In nb [1; 2; 4; 8]%nat /\ store_size_dtyp t = N.of_nat nb /\
+                             dtyp_eqb t DTYPE_Void = false).
+    { unfold is_word, is_int in Hw. apply orb_true_iff in Hw as [Hw|Hw].
+      - destruct (int_bits t) as [z|] eqn:E; [|discriminate].
+        pose proof (sz_int _ E) as Hs8. apply int_bits_w in E as (w & -> & -> & Hin & _).
+        rewrite Hs8. destruct Hin as [<-|[<-|[<-|[<-|[]]]]];
+          [exists 1%nat|exists 2%nat|exists 4%nat|exists 8%nat]; split; cbn; auto 6.
+      - apply is_ptr_eq in Hw; subst t. exists 8%nat. split; [cbn; auto 6|split; [exact sz_ptr|reflexivity]]. }
+    destruct Hsz as (nb & Hnb & Hsz & Hvoid).
     cbn -[emit def_local] in Hbi.
     destruct (emit bs _) as [bs1 n] eqn:Hem. apply emit_eq in Hem as [-> ->].
     apply res_bind_ok in Hbi as (bs2 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
@@ -456,47 +486,77 @@ Section Sim4.
     destruct (sub_emit W (grows_sub G2 Hs)) as [_ Hf].
     cbn [lm_instr]. destruct (find_option ann_num_elements anns) as [?|]; [apply br_raise_l|].
     unfold brefines. rewrite bind_bind. apply br_lm_mem. intros [σ' v] Hex.
-    destruct (mexec_alloca sz_b8 t _ _ (proj1 Hsz) (proj2 Hsz) Hex)
-      as (p & al' & aid & ptrs & Hv & HP & Hrd & Hfs & Hptrs).
-    cbn [fst snd] in Hv, HP, Hrd, Hfs. subst v. unfold brefines; cbv beta iota. rewrite bind_ret_l.
-    remember (ptr_to_int p) as P eqn:EP.
+    destruct (mexec_alloca sz_b8 t _ _ Hnb Hsz Hvoid Hex)
+      as (p & al' & ptrs & Hv & HP & Hpp & Hprov & Hrd & Hfs & Hptrs).
+    cbn [fst snd] in Hv, HP, Hpp, Hprov, Hrd, Hfs. subst v. unfold brefines; cbv beta iota. rewrite bind_ret_l.
+    remember (ptr_to_int p) as P eqn:EP in *.
+    set (aidn := provenance_to_allocation_id (next_provenance (state_provenance (l_mem s)))) in *.
+    pose proof (fun k mb => @aids_fresh _ (l_mem s) k mb (x_aids HX)) as Hfr0. fold aidn in Hfr0.
     destruct (x_objs HX Hno) as (Hfo & Hb0 & Hb8 & Hacc).
     remember (objaddr objs sp nobj) as b eqn:Eb.
     assert (HP1 : 1 <= P) by (rewrite HP; apply next_key_pos).
-    assert (Hbelow : forall a b', j a = Some b' -> a + 8 <= P).
-    { intros a b' Hj. rewrite HP. eapply j_below; [exact (x_mem HX)|exact Hj]. }
+    assert (Hn8 : (0 < nb <= 8)%nat) by (destruct Hnb as [<-|[<-|[<-|[<-|[]]]]]; lia).
+    assert (Hcase : forall k, (P <= k < P + Z.of_nat nb /\ rdm σ' k = Some (poison_memory_byte, aidn)) \/
+                              (~ (P <= k < P + Z.of_nat nb) /\ rdm σ' k = rdm (l_mem s) k)).
+    { intros k. rewrite Hrd. destruct (Z.leb_spec P k), (Z.ltb_spec k (P + Z.of_nat nb)); cbn;
+        [left|right..]; split; auto; lia. }
+    assert (Hbelow : forall a b', j a = Some b' -> a < P).
+    { intros a b' Hj. destruct (x_mem HX a Hj) as (mb0 & aid0 & Hr0 & _).
+      rewrite HP. exact (next_key_gt _ al' _ Hr0). }
+    assert (Hrdo : forall k, k < P -> rdm σ' k = rdm (l_mem s) k).
+    { intros k Hk. destruct (Hcase k) as [[? _]|[_ E]]; [lia|exact E]. }
     assert (Hfr : forall a b', j a = Some b' -> b + 8 <= b' \/ b' + 8 <= b).
     { intros a b' Hj. subst b. exact (x_fresh HX nobj (conj Hen (conj (Nat.le_refl _) Hno)) a Hj). }
     set (j' := fun a => if a =? P then Some b else j a).
     assert (J : jincl j j').
     { intros a b' Hj. unfold j'. destruct (Z.eqb_spec a P); [specialize (Hbelow _ _ Hj); lia|exact Hj]. }
-    assert (Hrd_old : forall k, k < P -> rdm σ' k = rdm (l_mem s) k).
-    { intros k Hk. rewrite Hrd. destruct (Z.leb_spec P k); [lia|reflexivity]. }
-    assert (Hrd_new : forall i, 0 <= i < 8 -> rdm σ' (P + i) = Some (poison_memory_byte, aid)).
-    { intros i Hi. rewrite Hrd. destruct (Z.leb_spec P (P + i)); [|lia].
-      destruct (Z.ltb_spec (P + i) (P + 8)); [|lia]. reflexivity. }
-    assert (M : mrel8 j' σ' (s_mem st)).
-    { intros a b' i Hj Hi. unfold j' in Hj. destruct (Z.eqb_spec a P) as [->|Hne].
-      - injection Hj as <-. split.
-        + rewrite (x_acc HX). apply Hacc; lia.
-        + exists poison_memory_byte, aid. split; [exact (Hrd_new i Hi)|apply brel0_poison].
-      - pose proof (x_mem HX) as HM. destruct (HM a b' i Hj Hi) as [Ha (mb & aid' & Hr' & Hb')]. split; auto.
-        exists mb, aid'. split; auto. change (rdm σ' (a + i) = Some (mb, aid')).
-        rewrite Hrd_old; [exact Hr'|]. specialize (Hbelow _ _ Hj). lia. }
+    assert (Hacc' : forall i, 0 <= i < 8 -> accessible (s_mem st) (b + i) = true).
+    { intros i Hi. rewrite (x_acc HX). subst b. apply Hacc; lia. }
+    assert (M : mrelb j' σ' (s_mem st)).
+    { intros a c Ha. unfold j' in Ha. destruct (Z.eqb_spec a P) as [->|Hne].
+      - injection Ha as <-. exists poison_memory_byte, aidn. split; [|split].
+        + destruct (Hcase P) as [[_ E]|[H _]]; [exact E|lia].
+        + intros k mb Hk. change (rdm σ' k = Some (mb, aidn)) in Hk.
+          destruct (Hcase k) as [[Hin E]|[_ E]].
+          * split; [lia|]. split; [apply Hacc'; lia|]. exists poison_memory_byte, aidn.
+            split; [exact E|apply brel0_poison].
+          * rewrite E in Hk. exfalso. exact (Hfr0 _ _ Hk).
+        + intros a' c' mb Ha' Hr'. change (rdm σ' a' = Some (mb, aidn)) in Hr'. unfold j' in Ha'.
+          destruct (Z.eqb_spec a' P) as [->|Hne']; [reflexivity|].
+          rewrite Hrdo in Hr' by exact (Hbelow _ _ Ha'). exfalso. exact (Hfr0 _ _ Hr').
+      - destruct (x_mem HX a Ha) as (mb0 & aid0 & Hr0 & Hblk & Ho). exists mb0, aid0.
+        assert (Hn0 : aid0 <> aidn) by (intros ->; exact (Hfr0 _ _ Hr0)).
+        split; [|split].
+        + change (rdm σ' a = Some (mb0, aid0)). rewrite Hrdo by exact (Hbelow _ _ Ha). exact Hr0.
+        + intros k mb Hk. change (rdm σ' k = Some (mb, aid0)) in Hk.
+          destruct (Hcase k) as [[_ E]|[_ E]]; rewrite E in Hk; [injection Hk as _ E2; congruence|].
+          destruct (Hblk k mb Hk) as [Hrg Hrel]. split; [exact Hrg|].
+          eapply byte_rel0_eq; [exact Hrel|exact E].
+        + intros a' c' mb Ha' Hr'. change (rdm σ' a' = Some (mb, aid0)) in Hr'. unfold j' in Ha'.
+          destruct (Z.eqb_spec a' P) as [->|Hne'].
+          * exfalso. destruct (Hcase P) as [[_ E]|[H _]]; [|lia]. rewrite E in Hr'.
+            injection Hr' as _ E2. congruence.
+          * rewrite Hrdo in Hr' by exact (Hbelow _ _ Ha'). exact (Ho a' c' mb Ha' Hr'). }
+    assert (A1 : aids_ok σ').
+    { apply (@aids_step _ (l_mem s)); [right; exact Hprov| |exact (x_aids HX)].
+      intros k mb aid Hk. destruct (Hcase k) as [[_ E]|[_ E]]; rewrite E in Hk.
+      - injection Hk as _ <-. left. rewrite Hprov. reflexivity.
+      - right. eauto. }
     set (s1 := {| l_env := l_env s; l_mem := σ' |}).
     assert (X1 : X (FR (S nobj)) j' s1 (s_mem st)).
-    { destruct HX as [Hd Hrg Hi0 Hj0 Hm Hz Hac Hag Hob Hfresh Hfrm]. constructor; cbn [l_mem s1].
+    { destruct HX as [Hd Hrg Hi0 Hj0 Hm Ha0 Hz Hac Hag Hob Hfresh Hfrm]. constructor; cbn [l_mem s1].
       - intros a a' c c' Ha Ha' Hne. unfold j' in Ha, Ha'.
         destruct (Z.eqb_spec a P) as [->|E1], (Z.eqb_spec a' P) as [->|E2].
         + congruence.
-        + injection Ha as <-. specialize (Hbelow _ _ Ha'). specialize (Hfr _ _ Ha'). lia.
-        + injection Ha' as <-. specialize (Hbelow _ _ Ha). specialize (Hfr _ _ Ha). lia.
+        + injection Ha as <-. specialize (Hfr _ _ Ha'). lia.
+        + injection Ha' as <-. specialize (Hfr _ _ Ha). lia.
         + exact (Hd a a' c c' Ha Ha' Hne).
       - intros a c Ha. unfold j' in Ha. destruct (Z.eqb_spec a P); [injection Ha as <-; lia|eauto].
       - intros a c Ha. apply J, Hi0, Ha.
       - exact Hj0.
       - exact M.
-      - change (rdm σ' 0 = None). rewrite Hrd_old by lia. exact Hz.
+      - exact A1.
+      - change (rdm σ' 0 = None). rewrite Hrdo by lia. exact Hz.
       - exact Hac.
       - exact Hag.
       - exact Hob.
@@ -506,14 +566,14 @@ Section Sim4.
         + exact (Hfresh k (conj Hk1 (conj (Nat.le_trans _ _ _ (Nat.le_succ_diag_r nobj) Hk2) Hk3)) a c Ha).
       - destruct Hfrm as (f & Hfs0 & Hf'). exists (ptrs ++ f). split.
         + rewrite Hfs, Hfs0. reflexivity.
-        + intros q Hq a c i Ha Hi. apply in_app_or in Hq as [Hq|Hq].
+        + intros q Hq a c Ha. apply in_app_or in Hq as [Hq|Hq].
           * specialize (Hptrs q Hq). specialize (Hbelow _ _ (Hi0 _ _ Ha)). lia.
-          * exact (Hf' q Hq a c i Ha Hi). }
+          * exact (Hf' q Hq a c Ha). }
     assert (I1 : INV j' s1 ne st bs).
-    { eapply inv_upd; [exact IV|exact J|reflexivity|reflexivity|apply mrel8_mrel; exact M]. }
-    assert (Hnb : norm 64 (sp - fo_off objs nobj) = b).
+    { eapply inv_upd; [exact IV|exact J|reflexivity|reflexivity|apply mrelb_mrel; exact M]. }
+    assert (Hnrm : norm 64 (sp - fo_off objs nobj) = b).
     { unfold norm. subst b. unfold objaddr in *. apply Z.mod_small. lia. }
-    unfold TGT at 1. rewrite eval_frameidx by exact Hf. rewrite Hnb.
+    unfold TGT at 1. rewrite eval_frameidx by exact Hf. rewrite Hnrm.
     fold (TGT T e fc objs sp D rem1 (PositiveMap.add (b_next bs) b ne) st).
     eapply (def_local_sim2 e fc objs sp vr_inj (j := j') (s := s1) (v := DVALUE_Base (DVALUE_Pointer p)) (z := b)).
     - exact Hdl.
@@ -526,7 +586,7 @@ Section Sim4.
     - cbn; lia.
     - left. unfold node_ty. now rewrite Hf.
     - intros t' Ht'. rewrite (Hdt x (DTYPE_Base DTYPE_Pointer)) in Ht' by (cbn; auto).
-      injection Ht' as <-. exact Logic.I.
+      injection Ht' as <-. change (pv (DVALUE_Base (DVALUE_Pointer p))). right. eauto.
     - intros r ne' rem' _ Hp' I'. apply (K j'); auto. eapply xinv_mem; [|exact X1]; reflexivity.
   Qed.
 
@@ -537,60 +597,72 @@ Section Sim4.
   Proof.
     intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi _ IV HX Hp Hr Hs K.
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[[Ht Htp] Hop] _].
-    apply is_i64_eq in Ht; subst t. apply is_ptr_eq in Htp; subst tp.
-    cbn -[emit operand def_local] in Hbi.
+    unfold is_int in Ht. destruct (int_bits t) as [z|] eqn:Ez; [|discriminate].
+    pose proof (sz_int _ Ez) as Hsz.
+    destruct (@int_bits_w _ _ Ez) as (w & -> & -> & Hw & Hmb & Hn0 & Hn8).
+    apply is_ptr_eq in Htp; subst tp.
+    set (n := Z.to_nat (Zpos w / 8)) in *.
+    cbn -[emit operand def_local mvt_of] in Hbi.
     apply res_bind_ok in Hbi as ([bs1 na] & Hop1 & Hbi).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
+    destruct (emit bs1 _) as [bs2 n'] eqn:He. apply emit_eq in He as [-> ->].
     apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
+    set (nd := mkNode (SLoad (mvt_of (DTYPE_Base (DTYPE_I w)))) [na] I64) in *.
     pose proof (i_wf IV) as W.
     pose proof (@operand_grows T vr bs bs1 _ p na W Hop1) as G1. pose proof (proj2 (proj2 (proj2 G1)) W) as W1.
-    pose proof (grows_emit T (mkNode (SLoad I64) [na] I64) W1) as G2.
-    pose proof (emit_wf (mkNode (SLoad I64) [na] I64) W1) as W2.
+    pose proof (grows_emit T nd W1) as G2.
+    pose proof (emit_wf nd W1) as W2.
     pose proof (@def_local_grows T vr _ x _ _ W2 Hdl) as G3.
     cbn [lm_instr]. unfold brefines. rewrite !bind_bind.
     eapply operand_sim; eauto.
     { eapply grows_reach; [eapply grows_trans; eauto|]; eauto. }
     { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
-    intros a za ne1 rem1 Hp1 Hza Hva _ Hlt1 _ Hk1 I1.
+    intros a za ne1 rem1 Hp1 Hza Hva Hta Hlt1 _ Hk1 I1.
     unfold brefines; cbv beta. rewrite ?bind_bind.
     apply br_lift_l. intros u _. unfold brefines; cbv beta. rewrite ?bind_bind.
     apply br_lm_mem. intros [σ' v] Hex.
     destruct a as [ab| |]; try contradiction. destruct ab as [ap| | | | | | |]; try contradiction;
       try (cbn in Hex; discriminate).
     destruct (mexec_load sz_b8 _ _ _ Hex) as (E & bytes & Hlb & Hdv & Hbytes).
-    cbn [fst snd] in E, Hdv. subst σ'. rewrite sz_i64 in Hlb, Hbytes. cbn in Hlb, Hbytes.
-    pose proof (x_mem HX) as HM.
+    cbn [fst snd] in E, Hdv. subst σ'. rewrite Hsz, Z_N_nat in Hlb, Hbytes. fold n in Hlb, Hbytes.
+    pose proof (x_zero HX) as Hz. change (rdm (l_mem s) 0 = None) in Hz.
+    assert (Hnz : ptr_to_int ap <> 0).
+    { intros E0. destruct (Hbytes 0%nat ltac:(lia)) as (aid & Hr0 & _).
+      replace (ptr_to_int ap + Z.of_nat 0) with 0 in Hr0 by lia. congruence. }
     assert (Hja : j (ptr_to_int ap) = Some za).
-    { cbn [vrel] in Hva. unfold pimg in Hva. destruct (Z.eqb_spec (ptr_to_int ap) 0) as [E0|E0]; [|exact Hva].
-      exfalso. destruct (Hbytes 0%nat ltac:(lia)) as [aid Hr0]. rewrite E0 in Hr0.
-      pose proof (x_zero HX) as Hz. change (rdm (l_mem s) 0 = None) in Hz. cbn in Hr0. congruence. }
-    set (ts := map (fun i => byte_at (s_mem st) (za + Z.of_nat i)) (seq 0 8)).
-    assert (Hlts : length ts = 8%nat) by (unfold ts; now rewrite length_map, length_seq).
+    { cbn [vrel] in Hva. unfold pimg in Hva. rewrite (proj2 (Z.eqb_neq _ _) Hnz) in Hva. exact Hva. }
+    assert (Hpr : exists pr, ptr_provenance ap = provenance_to_prov pr).
+    { change (pv (DVALUE_Base (DVALUE_Pointer ap))) in Hta. destruct Hta as [E0|H]; [contradiction|exact H]. }
+    destruct (@block_bytes _ prov_single j (l_mem s) (s_mem st) ap za n (x_mem HX) (x_aids HX) Hpr Hja ltac:(lia))
+      as (aid0 & Hbb).
+    { intros i Hi. destruct (Hbytes i Hi) as (aid & Hr' & Ha'). eauto. }
+    set (ts := map (fun i => byte_at (s_mem st) (za + Z.of_nat i)) (seq 0 n)).
+    assert (Hlts : length ts = n) by (unfold ts; now rewrite length_map, length_seq).
     assert (F : Forall2 brel0 bytes ts).
     { apply F2_of_nth with (d1 := poison_memory_byte) (d2 := zb); [rewrite Hlts; exact Hlb|].
       intros i Hi. rewrite Hlb in Hi.
-      destruct (HM _ _ (Z.of_nat i) Hja ltac:(lia)) as [_ (mb & aid & Hr' & Hb')].
-      destruct (Hbytes i Hi) as [aid' Hr''].
+      destruct (Hbb i Hi) as (_ & (_ & mb & aid & Hr' & Hb') & _).
+      destruct (Hbytes i Hi) as (aid' & Hr'' & _).
       change (rdm (l_mem s) (ptr_to_int ap + Z.of_nat i) = Some (mb, aid)) in Hr'.
       rewrite Hr'' in Hr'. injection Hr' as Emb _. subst mb.
       unfold ts. rewrite nth_map_seq by lia. exact Hb'. }
-    assert (Hld : load (s_mem st) za 8 = Some (decode_le ts)).
-    { unfold load. rewrite all_acc_true; [now rewrite peek_eq|].
-      intros i Hi. destruct (HM _ _ (Z.of_nat i) Hja ltac:(lia)) as [Ha _]. exact Ha. }
-    clearbody ts. assert (Hv : intv 64 v /\ vrel j v (decode_le ts)).
-    { destruct (load_bytes_i64 sz_i64 F Hlts Hdv) as [-> | ->]; cbn [vrel intv]; split; auto.
-      pose proof (decode_le_range ts) as Hrg. rewrite Hlts in Hrg. change (2 ^ (8 * Z.of_nat 8)) with (2 ^ 64) in Hrg.
-      rewrite unsigned_repr_eq, mod64, Z.mod_small by lia. reflexivity. }
+    assert (Hld : load (s_mem st) za (mvt_bytes (mvt_of (DTYPE_Base (DTYPE_I w)))) = Some (decode_le ts)).
+    { rewrite Hmb. unfold load. rewrite all_acc_true; [now rewrite peek_eq|].
+      intros i Hi. exact (proj1 (proj1 (proj2 (Hbb i Hi)))). }
+    clearbody ts. assert (Hv : intv w v /\ vrel j v (decode_le ts)).
+    { destruct (@load_bytes_int _ sz_int w _ _ _ Hw F ltac:(rewrite Hlts; exact Hn8) Hdv) as [-> | ->];
+        cbn [vrel intv]; split; auto.
+      pose proof (decode_le_range ts) as Hrg. rewrite Hlts, Hn8 in Hrg.
+      rewrite unsigned_repr_eq, modulus_w, Z.mod_small by lia. reflexivity. }
     destruct Hv as [Hiv Hvz].
     unfold brefines; cbv beta iota. rewrite ?bind_bind.
-    apply br_lift_l. intros w Hw.
-    assert (Hpw : pz v w).
-    { eapply pz_trans; [apply (range_int 64); exact Hiv|]. eapply (apply_attrs_int 64); [|exact Hw].
-      eapply pz_intv; [exact Hiv|]. apply (range_int 64); exact Hiv. }
-    assert (Hiw : intv 64 w) by (eapply pz_intv; eauto).
+    apply br_lift_l. intros u' Hu.
+    assert (Hpu : pz v u').
+    { eapply pz_trans; [apply (range_int w); exact Hiv|]. eapply (apply_attrs_int w); [|exact Hu].
+      eapply pz_intv; [exact Hiv|]. apply (range_int w); exact Hiv. }
+    assert (Hiu : intv w u') by (eapply pz_intv; eauto).
     unfold brefines; cbv beta. rewrite ?bind_bind.
     unfold assert_load_dereferenceable. destruct (load_metadata_dereferenceable md) as [[on nb]|].
-    { destruct w as [wb| |]; try contradiction. destruct wb as [wp| | | | | | |]; try contradiction;
+    { destruct u' as [ub| |]; try contradiction. destruct ub as [up| | | | | | |]; try contradiction;
         cbn [assert_dereferenceable]; first [apply br_run_mem_raise | apply br_run_mem_ub]. }
     unfold brefines. cbn [ret Monad_itree]. rewrite run_mem_ret, bind_ret_l. cbv beta iota. rewrite bind_ret_l.
     destruct (emit_step Hp1 (grows_reach G3 Hr)) as (rem2 & -> & Hp2).
@@ -600,7 +672,7 @@ Section Sim4.
     set (s1 := {| l_env := l_env s; l_mem := l_mem s |}).
     assert (I2 : INV j s1 ne1 st bs1).
     { eapply inv_upd; [exact I1|apply jincl_refl|reflexivity|reflexivity|exact (i_mem I1)]. }
-    eapply (def_local_sim2 e fc objs sp vr_inj (j := j) (s := s1) (v := w) (z := decode_le ts)).
+    eapply (def_local_sim2 e fc objs sp vr_inj (j := j) (s := s1) (v := u') (z := decode_le ts)).
     - exact Hdl.
     - apply inv_emit. exact I2.
     - exact Hp2.
@@ -610,8 +682,8 @@ Section Sim4.
     - eapply pz_vrel; eauto.
     - cbn; lia.
     - left. unfold node_ty. now rewrite Hf.
-    - intros t' Ht'. rewrite (Hdt x (DTYPE_Base (DTYPE_I 64))) in Ht' by (cbn; auto).
-      injection Ht' as <-. exact Hiw.
+    - intros t' Ht'. rewrite (Hdt x (DTYPE_Base (DTYPE_I w))) in Ht' by (cbn; auto).
+      injection Ht' as <-. apply (@vtyped_int _ _ w _ Ez). exact Hiu.
     - intros r ne' rem' _ Hp' I'. apply (K j); auto using jincl_refl. eapply xinv_mem; [|exact HX]; reflexivity.
   Qed.
 
@@ -621,16 +693,20 @@ Section Sim4.
   Proof.
     intros Hsup j s ne st bs bs' nobj nobj' rem K1 Hbi _ IV HX Hp Hr Hs K.
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[[[Ht Htp] Hop1] Hop2] _].
-    apply is_i64_eq in Ht; subst t. apply is_ptr_eq in Htp; subst tp.
-    cbn -[emit operands] in Hbi.
+    unfold is_int in Ht. destruct (int_bits t) as [z|] eqn:Ez; [|discriminate].
+    destruct (@int_bits_w _ _ Ez) as (w & -> & -> & Hw & Hmb & Hn0 & Hn8).
+    apply is_ptr_eq in Htp; subst tp.
+    set (n := Z.to_nat (Zpos w / 8)) in *.
+    cbn -[emit operands mvt_of wbits] in Hbi.
     apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
     apply operands2 in Hops as (bsa & nv & na & H1 & H2 & ->).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
+    destruct (emit bs1 _) as [bs2 n'] eqn:He. apply emit_eq in He as [-> ->].
     apply ok_inj in Hbi. injection Hbi as <- <-.
+    set (nd := mkNode (SStore (mvt_of (DTYPE_Base (DTYPE_I w)))) [nv; na] I64) in *.
     pose proof (i_wf IV) as W.
     pose proof (@operand_grows T vr bs bsa _ v nv W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
     pose proof (@operand_grows T vr bsa bs1 _ p na Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit T (mkNode (SStore I64) [nv; na] I64) W1) as G2.
+    pose proof (grows_emit T nd W1) as G2.
     cbn [lm_instr]. unfold brefines. rewrite !bind_bind.
     eapply operand_sim; eauto.
     { eapply grows_reach; [eapply grows_trans; [exact G1|exact G2]|]; eauto. }
@@ -640,7 +716,7 @@ Section Sim4.
     eapply operand_sim; eauto.
     { eapply grows_reach; [exact G2|]; eauto. }
     { eapply grows_sub; [exact G2|]; eauto. }
-    intros a za ne2 rem2 Hp2 Hza Hva _ Hlta _ Hk2 I2.
+    intros a za ne2 rem2 Hp2 Hza Hva Hta Hlta _ Hk2 I2.
     unfold brefines; cbv beta. rewrite ?bind_bind.
     apply br_lift_l. intros u _. unfold brefines; cbv beta.
     destruct a as [ab| |]; try contradiction. destruct ab as [ap| | | | | | |]; try contradiction;
@@ -648,54 +724,97 @@ Section Sim4.
       try (rewrite bind_bind; apply br_lm_mem; intros ? Hex; cbn in Hex; discriminate).
     rewrite bind_bind. apply br_lm_mem. intros [σ' u'] Hex.
     destruct (mexec_store _ _ _ _ Hex) as (bytes & Hby & Hwr).
-    destruct (mexec_write_bytes sz_b8 _ _ _ Hwr) as (Hfs & Hout & Hin). cbn [fst] in Hfs, Hout, Hin.
-    assert (Fb : Forall2 brel0 bytes (encode_le 8 zv)).
-    { cbn in Htv. destruct vv as [vb| |]; try contradiction. destruct vb; try contradiction; cbn in Hvv, Htv; subst;
-        first [exact (store_bytes_poison sz_i64 _ Hby) | exact (store_bytes_i64 sz_i64 Hby)]. }
-    assert (Hlb : length bytes = 8%nat) by (rewrite (Forall2_length Fb); apply encode_le_length).
-    rewrite Hlb in Hout, Hin. cbn [Z.of_nat Pos.of_succ_nat Pos.succ] in Hout.
-    pose proof (x_mem HX) as HM.
+    destruct (mexec_write_bytes sz_b8 _ _ _ Hwr) as (Hfs & Hprov & Hout & Hin).
+    cbn [fst] in Hfs, Hprov, Hout, Hin.
+    assert (Fb : Forall2 brel0 bytes (encode_le n zv)).
+    { apply (@vtyped_int _ _ w _ Ez) in Htv. destruct vv as [vb| |]; try contradiction.
+      destruct vb; try contradiction; cbn in Hvv, Htv.
+      - subst sz zv. exact (@store_bytes_int _ sz_int _ _ _ Hw Hby).
+      - exact (@store_bytes_poison _ sz_int _ _ _ Hw Hby). }
+    assert (Hlb : length bytes = n) by (rewrite (Forall2_length Fb); apply encode_le_length).
+    rewrite Hlb in Hout, Hin.
     pose proof (x_zero HX) as Hz. change (rdm (l_mem s) 0 = None) in Hz.
+    assert (Hnz : ptr_to_int ap <> 0).
+    { intros E0. destruct (Hin 0%nat ltac:(lia)) as (mb & aid & Hr0 & _).
+      replace (ptr_to_int ap + Z.of_nat 0) with 0 in Hr0 by lia. congruence. }
     assert (Hja : j (ptr_to_int ap) = Some za).
-    { cbn [vrel] in Hva. unfold pimg in Hva. destruct (Z.eqb_spec (ptr_to_int ap) 0) as [E0|E0]; [|exact Hva].
-      exfalso. destruct (Hin 0%nat ltac:(lia)) as [_ Hr0]. rewrite E0 in Hr0. cbn in Hr0. congruence. }
-    set (cm' := poke (s_mem st) za 8 zv).
-    assert (Hst : store (s_mem st) za 8 zv = Some cm').
-    { unfold store. rewrite all_acc_true; [reflexivity|].
-      intros i Hi. destruct (HM _ _ (Z.of_nat i) Hja ltac:(lia)) as [Ha _]. exact Ha. }
-    assert (M : mrel8 j σ' cm').
-    { intros a' b' i Hj Hi. destruct (Z.eq_dec a' (ptr_to_int ap)) as [->|Hne].
-      - rewrite Hja in Hj. injection Hj as <-.
-        split; [unfold cm'; rewrite acc_poke; exact (proj1 (HM _ _ i Hja Hi))|].
-        destruct (proj1 (Hin (Z.to_nat i) ltac:(lia))) as [aid Hr'].
-        rewrite Z2Nat.id in Hr' by lia. exists (nth (Z.to_nat i) bytes poison_memory_byte), aid.
-        split; [exact Hr'|]. unfold cm'.
-        rewrite byte_poke_in by lia. replace (Z.to_nat (za + i - za)) with (Z.to_nat i) by (f_equal; lia).
-        exact (F2_nth' poison_memory_byte zb Fb (i := Z.to_nat i) ltac:(lia)).
-      - pose proof (x_disj HX) as HD. destruct (HD a' (ptr_to_int ap) b' za Hj Hja Hne) as [Hs1 Hs2].
-        destruct (HM a' b' i Hj Hi) as [Ha (mb & aid & Hr' & Hb')].
-        split; [unfold cm'; rewrite acc_poke; exact Ha|].
-        exists mb, aid. split.
-        + change (rdm σ' (a' + i) = Some (mb, aid)). rewrite Hout; [exact Hr'|]. lia.
-        + unfold cm'. rewrite byte_poke_out by lia. exact Hb'. }
+    { cbn [vrel] in Hva. unfold pimg in Hva. rewrite (proj2 (Z.eqb_neq _ _) Hnz) in Hva. exact Hva. }
+    assert (Hpr : exists pr, ptr_provenance ap = provenance_to_prov pr).
+    { change (pv (DVALUE_Base (DVALUE_Pointer ap))) in Hta. destruct Hta as [E0|H]; [contradiction|exact H]. }
+    destruct (@block_bytes _ prov_single j (l_mem s) (s_mem st) ap za n (x_mem HX) (x_aids HX) Hpr Hja ltac:(lia))
+      as (aid0 & Hbb).
+    { intros i Hi. destruct (Hin i Hi) as (mb & aid & Hr' & Ha' & _). eauto. }
+    set (A := ptr_to_int ap) in *.
+    set (cm' := poke (s_mem st) za n zv).
+    assert (Hst : store (s_mem st) za (mvt_bytes (mvt_of (DTYPE_Base (DTYPE_I w)))) zv = Some cm').
+    { rewrite Hmb. unfold store. rewrite all_acc_true; [reflexivity|].
+      intros i Hi. exact (proj1 (proj1 (proj2 (Hbb i Hi)))). }
+    (* Every byte keeps its allocation id. *)
+    assert (Hsame : forall k aid, (exists mb, rdm σ' k = Some (mb, aid)) <-> (exists mb, rdm (l_mem s) k = Some (mb, aid))).
+    { intros k aid. destruct (Z.leb_spec A k) as [K1'|K1']; [destruct (Z.ltb_spec k (A + Z.of_nat n)) as [K2|K2]|].
+      2,3: rewrite Hout by lia; reflexivity.
+      destruct (Hin (Z.to_nat (k - A)) ltac:(lia)) as (mb & aid' & Hr1 & _ & Hr2).
+      rewrite Z2Nat.id in Hr1, Hr2 by lia. replace (A + (k - A)) with k in Hr1, Hr2 by lia.
+      rewrite Hr1, Hr2. split; intros (mb' & E'); injection E' as _ <-; eauto. }
+    assert (M : mrelb j σ' cm').
+    { intros a c Ha. destruct (x_mem HX a Ha) as (mb0 & aid1 & Hr0 & Hblk & Ho).
+      destruct (proj2 (Hsame a aid1) (ex_intro _ mb0 Hr0)) as (mb1 & Hr1).
+      exists mb1, aid1. split; [exact Hr1|]. split.
+      - intros k mb Hk. change (rdm σ' k = Some (mb, aid1)) in Hk.
+        destruct (proj1 (Hsame k aid1) (ex_intro _ mb Hk)) as (mb' & Hk').
+        destruct (Hblk k mb' Hk') as [Hrg [Hacc0 (mb2 & aid2 & Hr2 & Hbits)]]. split; [exact Hrg|].
+        split; [unfold cm'; rewrite acc_poke; exact Hacc0|].
+        exists mb, aid1. split; [exact Hk|].
+        destruct (Z.leb_spec A k) as [K1'|K1']; [destruct (Z.ltb_spec k (A + Z.of_nat n)) as [K2|K2]|].
+        + (* a written byte: its block is the block at [A] *)
+          destruct (Hbb 0%nat ltac:(lia)) as (_ & _ & mbA & HrA).
+          destruct (Hbb (Z.to_nat (k - A)) ltac:(lia)) as (_ & _ & mbk & Hrk).
+          rewrite Z2Nat.id in Hrk by lia. replace (A + (k - A)) with k in Hrk by lia.
+          change (rdm (l_mem s) k = Some (mb', aid1)) in Hk'. rewrite Hk' in Hrk. injection Hrk as _ <-.
+          replace (A + Z.of_nat 0) with A in HrA by lia.
+          assert (EA : A = a) by exact (Ho A za mbA Hja HrA).
+          assert (Ec : c = za) by (rewrite <- EA in Ha; congruence). subst c. rewrite <- EA.
+          destruct (Hin (Z.to_nat (k - A)) ltac:(lia)) as (mbx & aidx & _ & _ & Hw2).
+          rewrite Z2Nat.id in Hw2 by lia. replace (A + (k - A)) with k in Hw2 by lia.
+          rewrite Hk in Hw2. injection Hw2 as -> _.
+          unfold cm'. rewrite byte_poke_in by lia.
+          replace (Z.to_nat (za + (k - A) - za)) with (Z.to_nat (k - A)) by (f_equal; lia).
+          exact (F2_nth' poison_memory_byte zb Fb (i := Z.to_nat (k - A)) ltac:(lia)).
+        + rewrite Hout in Hk by lia.
+          change (rdm (l_mem s) k = Some (mb2, aid2)) in Hr2. rewrite Hk in Hr2. injection Hr2 as <- <-.
+          assert (Hout' : ~ (za <= c + (k - a) < za + Z.of_nat n)).
+          { destruct (Z.eq_dec a A) as [->|Hne]; [rewrite Hja in Ha; injection Ha as <-; lia|].
+            destruct (x_disj HX Ha Hja Hne); lia. }
+          unfold cm'. rewrite byte_poke_out by exact Hout'. exact Hbits.
+        + rewrite Hout in Hk by lia.
+          change (rdm (l_mem s) k = Some (mb2, aid2)) in Hr2. rewrite Hk in Hr2. injection Hr2 as <- <-.
+          assert (Hout' : ~ (za <= c + (k - a) < za + Z.of_nat n)).
+          { destruct (Z.eq_dec a A) as [->|Hne]; [rewrite Hja in Ha; injection Ha as <-; lia|].
+            destruct (x_disj HX Ha Hja Hne); lia. }
+          unfold cm'. rewrite byte_poke_out by exact Hout'. exact Hbits.
+      - intros a' c' mb Ha' Hr'. change (rdm σ' a' = Some (mb, aid1)) in Hr'.
+        destruct (proj1 (Hsame a' aid1) (ex_intro _ mb Hr')) as (mb' & Hr''). exact (Ho a' c' mb' Ha' Hr''). }
+    assert (A1 : aids_ok σ').
+    { apply (@aids_step _ (l_mem s)); [left; exact Hprov| |exact (x_aids HX)].
+      intros k mb aid Hk. right. exists k. exact (proj1 (Hsame k aid) (ex_intro _ mb Hk)). }
     set (s1 := {| l_env := l_env s; l_mem := σ' |}).
     assert (X1 : X (FR nobj) j s1 cm').
-    { destruct HX as [Hd Hrg Hi0 Hj0 Hm Hz' Hac Hag Hob Hfresh Hfrm]. constructor; cbn [l_mem s1].
+    { destruct HX as [Hd Hrg Hi0 Hj0 Hm Ha0 Hz0 Hac Hag Hob Hfresh Hfrm]. constructor; cbn [l_mem s1].
       - exact Hd.
       - exact Hrg.
       - exact Hi0.
       - exact Hj0.
       - exact M.
-      - change (rdm σ' 0 = None). rewrite Hout; [exact Hz|]. intros [H0 H8].
-        destruct (Hin (Z.to_nat (0 - ptr_to_int ap)) ltac:(lia)) as [_ Hne0]. apply Hne0.
-        rewrite Z2Nat.id by lia. replace (ptr_to_int ap + (0 - ptr_to_int ap)) with 0 by lia. exact Hz.
+      - exact A1.
+      - change (rdm σ' 0 = None). destruct (rdm σ' 0) as [[mb aid]|] eqn:E0; [|reflexivity].
+        destruct (proj1 (Hsame 0 aid) (ex_intro _ mb E0)) as (mb' & E1). congruence.
       - intros b0. unfold cm'. rewrite acc_poke. apply Hac.
       - exact Hag.
       - exact Hob.
       - exact Hfresh.
       - destruct Hfrm as (f & Hf1 & Hf2). exists f. rewrite Hfs. auto. }
     assert (I3 : INV j s1 ne2 (mkSt (s_regs st) cm') bs1).
-    { eapply inv_upd; [exact I2|apply jincl_refl|reflexivity|reflexivity|apply mrel8_mrel; exact M]. }
+    { eapply inv_upd; [exact I2|apply jincl_refl|reflexivity|reflexivity|apply mrelb_mrel; exact M]. }
     unfold brefines; cbv beta iota. rewrite bind_ret_l.
     destruct (emit_step Hp2 Hr) as (rem3 & -> & Hp3).
     destruct (sub_emit W1 Hs) as [_ Hf].
@@ -706,10 +825,24 @@ Section Sim4.
   Qed.
 End Sim4.
 
-(** The size hypotheses hold at VeLLVM's finite parameters. *)
-Lemma PFin_sizes :
-  @alloc_size_dtyp (@SIZE Refinement.PFin) (DTYPE_B 8) = 1%N /\
-  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Base (DTYPE_I 64)) = 8%N /\
-  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Base DTYPE_Pointer) = 8%N /\
-  @store_size_dtyp (@SIZE Refinement.PFin) (DTYPE_Struct true []) = 0%N.
-Proof. repeat split; reflexivity. Qed.
+(** The hypotheses about the parameters hold at VeLLVM's finite parameters. *)
+Section PFin.
+  #[local] Existing Instance Refinement.PFin.
+  Existing Instance MemoryModelPrimitivesV.
+
+  Lemma PFin_sizes :
+    alloc_size_dtyp (DTYPE_B 8) = 1%N /\
+    (forall t w, int_bits t = Some w -> store_size_dtyp t = Z.to_N (w / 8)) /\
+    store_size_dtyp (DTYPE_Base DTYPE_Pointer) = 8%N /\
+    store_size_dtyp (DTYPE_Struct true []) = 0%N /\
+    (forall pr pr' : provenance,
+       access_allowed (provenance_to_prov pr) (provenance_to_allocation_id pr') = true -> pr = pr').
+  Proof.
+    split; [reflexivity|]. split.
+    { intros t w H. destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn in H;
+        repeat match type of H with context [match ?p with _ => _ end] => destruct p; try discriminate end;
+        injection H as <-; reflexivity. }
+    split; [reflexivity|]. split; [reflexivity|].
+    cbn; intros pr pr' H; rewrite Bool.orb_false_r in H; apply N.eqb_eq in H; congruence.
+  Qed.
+End PFin.

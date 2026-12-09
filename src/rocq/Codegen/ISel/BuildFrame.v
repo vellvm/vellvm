@@ -28,14 +28,15 @@ Section Frame.
   Hypothesis sz_empty : store_size_dtyp (DTYPE_Struct true []) = 0%N.
 
   Lemma mexec_push σ r : mexec (handle_memoryM MemPush) σ = Some r ->
-    mem_of (fst r) = mem_of σ /\ fs_of (fst r) = Snoc (fs_of σ) [].
+    mem_of (fst r) = mem_of σ /\ fs_of (fst r) = Snoc (fs_of σ) [] /\ state_provenance (fst r) = state_provenance σ.
   Proof. cbn. intros H. injection H as <-. auto. Qed.
 
   Lemma mexec_alloca0 σ r : mexec (handle_memoryM (Alloca (DTYPE_Struct true []) 1 None)) σ = Some r ->
-    mem_of (fst r) = mem_of σ /\ fs_of (fst r) = fs_of σ /\ exists p, snd r = DVALUE_Base (DVALUE_Pointer p).
+    mem_of (fst r) = mem_of σ /\ fs_of (fst r) = fs_of σ /\
+    state_provenance (fst r) = next_provenance (state_provenance σ) /\ exists p, snd r = DVALUE_Base (DVALUE_Pointer p).
   Proof.
     intros H. cbn in H. apply mexec_bind_some in H as (σ1 & p & H1 & H2).
-    cbn in H2. injection H2 as <-. cbn [fst snd]. split; [|split; [|eauto]].
+    cbn in H2. injection H2 as <-. cbn [fst snd]. split; [|split; [|split; [|eauto]]].
     all: unfold generate_poison_bytes in H1; rewrite sz_empty in H1; cbn in H1.
     all: apply mexec_bind_some in H1 as (σ2 & [p0 ptrs] & H1 & H2).
     all: apply mexec_bind_some in H1 as (σ3 & p1 & H3 & H4).
@@ -52,7 +53,8 @@ Section Frame.
   Qed.
 
   Lemma mexec_pop σ fs0 f r : fs_of σ = Snoc fs0 f -> mexec (handle_memoryM MemPop) σ = Some r ->
-    fs_of (fst r) = fs0 /\ mem_of (fst r) = free_frame_memory f (mem_of σ).
+    fs_of (fst r) = fs0 /\ mem_of (fst r) = free_frame_memory f (mem_of σ) /\
+    state_provenance (fst r) = state_provenance σ.
   Proof.
     unfold fs_of, mem_of. intros Hf H. cbn in H. rewrite Hf in H. cbn in H. rewrite Hf in H. cbn in H.
     injection H as <-. auto.
@@ -75,6 +77,15 @@ Section Frame.
     change (free_frame_memory (p :: f) m) with (free_frame_memory f (free_byte (ptr_to_int p) m)). apply IH.
     unfold read_byte_raw_mem, free_byte, delete in *. change (IM.find k ?m) with (lookup k m) in *. unfold lookup in *.
     rewrite IP.F.remove_o. destruct IP.F.eq_dec; auto.
+  Qed.
+
+  Lemma free_frame_sub f : forall m k x, read_byte_raw_mem (free_frame_memory f m) k = Some x ->
+    read_byte_raw_mem m k = Some x.
+  Proof.
+    induction f as [|p f IH]; intros m k x H; [exact H|].
+    change (free_frame_memory (p :: f) m) with (free_frame_memory f (free_byte (ptr_to_int p) m)) in H.
+    apply IH in H. unfold read_byte_raw_mem, free_byte, delete in *. change (IM.find k ?m) with (lookup k m) in *.
+    unfold lookup in *. rewrite IP.F.remove_o in H. destruct IP.F.eq_dec; [discriminate|exact H].
   Qed.
 End Frame.
 

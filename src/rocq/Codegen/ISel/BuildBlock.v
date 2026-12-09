@@ -3,8 +3,8 @@
     [BuildOperand.v]'s [inv] is extended by [xinv]: facts about the memories that every
     instruction preserves, about the stack objects still to be allocated, and about the
     VeLLVM frame of the activation.  [j] maps the address of each live VeLLVM stack
-    allocation (8 bytes, since only [i64] and [ptr] are allocated) to its frame address;
-    [mrel8] relates the 8 bytes of each such block. *)
+    allocation (at most 8 bytes) to its 8-byte frame slot; [mrelb] relates the bytes of each
+    such block, which [aids_ok] tells apart by their allocation ids. *)
 
 From Stdlib Require Import ZArith List String Bool PArith Lia.
 From Stdlib Require Import FSets.FMapPositive.
@@ -30,12 +30,17 @@ Section Mem.
   Definition mem_of (m : state) : memory := Memory_stack_memory (state_memory_stack m).
   Definition fs_of (m : state) : Framestack := Memory_stack_frame_stack (state_memory_stack m).
 
-  (** Blocks of [j] are 8 bytes wide and pairwise disjoint on both sides. *)
-  Definition jdisj (j : Z -> option Z) : Prop :=
-    forall a a' b b', j a = Some b -> j a' = Some b' -> a <> a' ->
-      (a + 8 <= a' \/ a' + 8 <= a) /\ (b + 8 <= b' \/ b' + 8 <= b).
+  (** Every allocated byte carries the id of an allocation made so far. *)
+  Definition aids_ok (m : state) : Prop :=
+    forall k mb aid, read_byte_raw_mem (mem_of m) k = Some (mb, aid) ->
+      exists pr, aid = provenance_to_allocation_id pr /\
+        (pr = state_provenance m \/ provenance_lt pr (state_provenance m)).
 
-  (** Memory bits without pointers: only [i64]s are stored. *)
+  (** The slots of [j] are 8 bytes wide and pairwise disjoint. *)
+  Definition jdisj (j : Z -> option Z) : Prop :=
+    forall a a' b b', j a = Some b -> j a' = Some b' -> a <> a' -> b + 8 <= b' \/ b' + 8 <= b.
+
+  (** Memory bits without pointers: only integers are stored. *)
   Definition bit_rel0 (mb : memory_bit) (b : bool) : Prop :=
     match mb with
     | Bit_bit x => Z.odd (unsigned x) = b
@@ -48,17 +53,31 @@ Section Mem.
     exists mb aid, read_byte_raw_mem (mem_of m) a = Some (mb, aid) /\
       Forall2 bit_rel0 (memory_byte_to_memory_bits mb) (byte_bits (byte_at cm b)).
 
-  Definition mrel8 (j : Z -> option Z) (m : state) (cm : cmem) : Prop :=
-    forall a b i, j a = Some b -> 0 <= i < 8 -> byte_rel0 m cm (a + i) (b + i).
+  (** Block [a]: its first byte is allocated; every byte of the same allocation lies within 8
+      bytes of [a] and is related to the slot byte at the same offset; no other block of [j]
+      starts in it. *)
+  Definition mrelb (j : Z -> option Z) (m : state) (cm : cmem) : Prop :=
+    forall a b, j a = Some b -> exists mb0 aid0,
+      read_byte_raw_mem (mem_of m) a = Some (mb0, aid0) /\
+      (forall k mb, read_byte_raw_mem (mem_of m) k = Some (mb, aid0) ->
+         a <= k < a + 8 /\ byte_rel0 m cm k (b + (k - a))) /\
+      (forall a' b' mb, j a' = Some b' -> read_byte_raw_mem (mem_of m) a' = Some (mb, aid0) -> a' = a).
 
   Lemma bit_rel0_rel j mb b : bit_rel0 mb b -> bit_rel j mb b.
   Proof. destruct mb; cbn; tauto. Qed.
 
-  Lemma mrel8_mrel j m cm : mrel8 j m cm -> mrel j m cm.
+  Lemma mrelb_mrel j m cm : mrelb j m cm -> mrel j m cm.
   Proof.
-    intros H a b Hj. destruct (H a b 0 Hj ltac:(lia)) as [Ha (mb & aid & Hr & Hb)].
-    rewrite !Z.add_0_r in Ha, Hr, Hb. split; auto. exists mb, aid. split; auto.
+    intros H a b Hj. destruct (H a b Hj) as (mb0 & aid0 & Hr & Hk & _).
+    destruct (Hk a mb0 Hr) as [_ [Ha (mb & aid & Hr' & Hb)]].
+    rewrite Z.sub_diag, Z.add_0_r in Ha, Hb. split; auto. exists mb, aid. split; auto.
     eapply Forall2_impl; [|exact Hb]. apply bit_rel0_rel.
+  Qed.
+
+  Lemma mrelb_incl j j' m cm : jincl j j' -> mrelb j' m cm -> mrelb j m cm.
+  Proof.
+    intros J H a b Hj. destruct (H a b (J _ _ Hj)) as (mb0 & aid0 & Hr & Hk & Ho).
+    exists mb0, aid0. split; [exact Hr|]. split; [exact Hk|]. intros a' b' mb Ha'. apply (Ho a' b' mb (J _ _ Ha')).
   Qed.
 
   Definition objaddr (objs : list fobj) (sp : Z) (k : nat) : Z := sp - fo_off objs k.
@@ -76,7 +95,8 @@ Section Mem.
     x_rng : forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64;
     x_incl : jincl j0 j;
     x_j0 : forall a b, j0 a = Some b -> sp <= b;
-    x_mem : mrel8 j (l_mem s) cm;
+    x_mem : mrelb j (l_mem s) cm;
+    x_aids : aids_ok (l_mem s);
     x_zero : read_byte_raw_mem (mem_of (l_mem s)) 0 = None;
     x_acc : forall b, accessible cm b = accessible cm1 b;
     x_accge : forall b, accessible cm1 b = true -> spc <= b;
@@ -87,15 +107,15 @@ Section Mem.
     x_fresh : forall k, fr k ->
       forall a b, j a = Some b -> objaddr objs sp k + 8 <= b \/ b + 8 <= objaddr objs sp k;
     x_frame : exists f, fs_of (l_mem s) = Snoc fs0 f /\
-      forall p, In p f -> forall a b i, j0 a = Some b -> 0 <= i < 8 -> ptr_to_int p <> a + i }.
+      forall p, In p f -> forall a b, j0 a = Some b -> ptr_to_int p <> a }.
 
   Lemma xinv_mem objs sp spc j0 fs0 cm1 fr j s s' cm :
     l_mem s' = l_mem s -> xinv objs sp spc j0 fs0 cm1 fr j s cm -> xinv objs sp spc j0 fs0 cm1 fr j s' cm.
-  Proof. intros E [? ? ? ? ? ? ? ? ? ? ?]. rewrite <- E in *. constructor; auto. Qed.
+  Proof. intros E [? ? ? ? ? ? ? ? ? ? ? ?]. rewrite <- E in *. constructor; auto. Qed.
 
   Lemma xinv_fr objs sp spc j0 fs0 cm1 fr fr' j s cm :
     (forall k, fr' k -> fr k) -> xinv objs sp spc j0 fs0 cm1 fr j s cm -> xinv objs sp spc j0 fs0 cm1 fr' j s cm.
-  Proof. intros F [? ? ? ? ? ? ? ? ? Hf ?]. constructor; auto. intros k Hk. apply Hf, F, Hk. Qed.
+  Proof. intros F [? ? ? ? ? ? ? ? ? ? Hf ?]. constructor; auto. intros k Hk. apply Hf, F, Hk. Qed.
 End Mem.
 
 Definition is_alloca (i : instr_id * instr dtyp * list (metadata dtyp)) : bool :=
@@ -556,7 +576,7 @@ Section Blk.
     { constructor; cbn [s_regs s_mem]; auto.
       + intros x n Hx. discriminate.
       + exact bwf_s0.
-      + rewrite Hm'. apply mrel8_mrel, (x_mem X). }
+      + rewrite Hm'. apply mrelb_mrel, (x_mem X). }
     assert (X0 : xinv objs sp spc j0 fs0 cm1 (frs objs entry nobj) j s' (s_mem (mkSt regs' (s_mem st))))
       by (eapply xinv_mem; [exact Hm'|exact X]).
     eapply (code_sim2 Hcode _ Hcd Hn I0 X0 Hp0 Hr1 Hs1).

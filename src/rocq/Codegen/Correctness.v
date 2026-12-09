@@ -39,9 +39,9 @@ Section Top.
   Proof.
     intros Hp Hc Hm He Hfsz (Hargs & Har & Hty & Hret) Hlen Hregs Hsp.
     destruct (build_of_asm _ _ _ _ Hc) as (sdp & nm & Hb).
-    destruct BuildLoadStore.PFin_sizes as (Hb8 & Hi64 & Hptr & He0).
+    destruct BuildLoadStore.PFin_sizes as (Hb8 & Hint & Hptr & He0 & Hprov).
     pose proof (Adequacy.lmach_adequate (Pa := PFin) prog entry rt args (p := p) Hp (supported_of_build _ _ Hb)) as H1.
-    assert (H2 := Buildproof.build_correct (Pa := PFin) Hb8 Hi64 Hptr He0 T e p entry rt
+    assert (H2 := Buildproof.build_correct (Pa := PFin) Hb8 Hint Hptr He0 Hprov T e p entry rt
       Hb Hm Hargs Har Hty Hret ltac:(pose proof (eo_lo e He); pose proof (eo_le e He); lia) (eo_hi e He)
       (fun fn f Hf => asm_objs _ _ _ _ _ _ _ _ _ Hc Hb Hfsz Hf)).
     assert (H3 := Middle.middle_entry T TP e He p ap sdp nm main (map arg_word args) rs Hc Hb Hfsz
