@@ -84,8 +84,9 @@ In particular:
 
 # Codegen: verified code generation
 
-`src/rocq/Codegen` compiles a subset of LLVM IR (`i64` arithmetic and comparisons, branches, phis, direct
-calls, `alloca`/`load`/`store`) to assembly for any target meeting `Target/Proofs.v`, and to an RV64 image.
+`src/rocq/Codegen` compiles a subset of LLVM IR (arithmetic, division, comparisons and `zext`/`sext`/`trunc`
+on `i8`, `i16`, `i32` and `i64`, branches, phis, direct calls, `alloca`/`load`/`store` at those widths) to
+assembly for any target meeting `Target/Proofs.v`, and to an RV64 image.
 Proved in Rocq: `Correctness.codegen_correct` (any target) and `RISCV/Correct.codegen_correct_riscv_boot`
 (against the [Sail RISC-V model](https://github.com/riscv/sail-riscv)). `X86/` instantiates the Sail x86-64
 model; it has no code generator yet.
