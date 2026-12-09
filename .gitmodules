@@ -1,0 +1,6 @@
+[submodule "src/sail/sail-riscv"]
+	path = src/sail/sail-riscv
+	url = https://github.com/bacam/sail-riscv.git
+[submodule "src/sail/sail-x86"]
+	path = src/sail/sail-x86
+	url = https://github.com/gebner/sail-x86.git

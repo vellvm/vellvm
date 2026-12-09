@@ -1,0 +1,10 @@
+fib 50
+fact 20
+gcd 1071
+sdiv -1000003
+collatz 27
+sort 7
+sw 100
+bits 1048576
+mulhi 12345678901234567
+sumarr 9

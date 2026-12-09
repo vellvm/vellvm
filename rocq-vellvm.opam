@@ -15,9 +15,23 @@ authors: [
 ]
 license: "MIT"
 
-build: [make "-C" "src" "all" "-j%{jobs}%"]
-install: [make "-C" "src" "install"]
-    
+# Optional: `opam var --switch <switch> backend=risc-v` or `backend=x86_64` before installing.
+#   risc-v: the Sail RISC-V model and the code generator proved against it (needs cmake and z3 on PATH)
+#   x86_64: the Sail x86-64 model (gebner/sail-x86) in Rocq (needs neither)
+# Tests (--with-test) need riscv64-linux-gnu-gcc and qemu-riscv64 (risc-v) or an x86-64 gcc (x86_64) on PATH.
+build: [
+  [make "-C" "src" "all" "-j%{jobs}%"]
+  [make "-C" "src" "-f" "Makefile.codegen" "BACKEND=%{backend}%" "-j%{jobs}%"] {backend = "risc-v" | backend = "x86_64"}
+]
+install: [
+  [make "-C" "src" "install"]
+  [make "-C" "src" "-f" "Makefile.codegen" "BACKEND=%{backend}%" "SHAREDIR=%{share}%/rocq-vellvm/codegen" "install"] {backend = "risc-v" | backend = "x86_64"}
+]
+run-test: [
+  ["sh" "tests/codegen/run.sh"] {backend = "risc-v"}
+  ["sh" "tests/codegen/bench.sh" "x86_64" "boot" "fib" "fact" "gcd" "sdiv" "bits" "mulhi"] {backend = "x86_64"}
+]
+
 depends: [
   "ocaml" {>= "4.14.0"}
   "dune" {>= "3.14.0"}
@@ -29,6 +43,9 @@ depends: [
   "coq-flocq" {>= "4.2.0"}
   "rocq-itree"
   "rocq-equations" {>= "1.3.2"}
+  # `?backend`: a filter on an undefined variable keeps the dependency
+  "sail" {= "0.20.3" & ?backend & (backend = "risc-v" | backend = "x86_64")}
+  "rocq-sail-stdpp" {= "0.20.3" & ?backend & (backend = "risc-v" | backend = "x86_64")}
 ]
 
 tags: [

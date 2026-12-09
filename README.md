@@ -81,3 +81,23 @@ In particular:
 - `src/vellvm -test-file tests/ll/gep2.ll` to test a specific file using inlined assertions
 
 
+
+# Codegen: verified code generation
+
+`src/rocq/Codegen` compiles a subset of LLVM IR (arithmetic, division, comparisons and `zext`/`sext`/`trunc`
+on `i8`, `i16`, `i32` and `i64`, branches, phis, direct calls, `alloca`/`load`/`store` at those widths) to
+assembly for any target meeting `Target/Proofs.v`, and to an RV64 image.
+Proved in Rocq: `Correctness.codegen_correct` (any target) and `RISCV/Correct.codegen_correct_riscv_boot`
+(against the [Sail RISC-V model](https://github.com/riscv/sail-riscv)). `X86/` instantiates the Sail x86-64
+model; it has no code generator yet.
+
+```sh
+git submodule update --init                        # the Sail models
+opam install sail.0.20.3 rocq-sail-stdpp.0.20.3    # RISC-V also needs cmake and z3
+make -C src && make -C src -f Makefile.codegen     # or BACKEND=risc-v | x86_64
+tests/codegen/run.sh [file.ll ...]                 # compile, run under qemu-riscv64, compare with vellvm
+tests/codegen/bench.sh risc-v|x86_64 [name ...]    # gcc output in the Sail model: instructions, seconds
+```
+
+With opam: `opam var --switch <switch> backend=risc-v` (or `x86_64`), then `opam install . [--with-test]`;
+the scripts are installed under `share/rocq-vellvm/codegen`.

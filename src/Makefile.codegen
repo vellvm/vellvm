@@ -1,0 +1,46 @@
+## Build of the verified code generator (src/rocq/Codegen). Needs `make rocq` first.
+## The generated makefiles live in rocq/Codegen/_build; .vo files land next to their sources.
+## BACKEND: risc-v (Sail RISC-V model + the code generator proved against it),
+##          x86_64 (Sail x86-64 model + its instance of the Sail layer). Default: both.
+BACKEND ?= risc-v x86_64
+BUILD=rocq/Codegen/_build
+
+.PHONY: all install clean risc-v x86_64 install-risc-v install-x86_64 install-tests
+all: $(BACKEND)
+
+$(BUILD)/RocqMakefile.riscv: _RocqProject.codegen-riscv
+$(BUILD)/RocqMakefile.x86: _RocqProject.codegen-x86
+$(BUILD)/RocqMakefile.%:
+	mkdir -p $(BUILD)
+	sed 's#^rocq/#../../#; s#^-R rocq #-R ../.. #; s#^-R sail/#-R ../../../sail/#' $< > $(BUILD)/_RocqProject.$*
+	cd $(BUILD) && "$(ROCQBIN)rocq" makefile --no-rocq-package-warning -f _RocqProject.$* -o RocqMakefile.$*
+
+risc-v: $(BUILD)/RocqMakefile.riscv
+	$(MAKE) -C sail riscv
+	$(MAKE) -C $(BUILD) -f RocqMakefile.riscv
+
+x86_64: $(BUILD)/RocqMakefile.x86
+	$(MAKE) -C sail x86
+	$(MAKE) -C $(BUILD) -f RocqMakefile.x86
+
+install: $(BACKEND:%=install-%) install-tests
+install-risc-v: risc-v
+	$(MAKE) -C sail install-riscv
+	$(MAKE) -C $(BUILD) -f RocqMakefile.riscv install
+install-x86_64: x86_64
+	$(MAKE) -C sail install-x86
+	$(MAKE) -C $(BUILD) -f RocqMakefile.x86 install
+
+# The scripts with the programs they use, laid out as in the repository (tests/codegen/env.sh
+# relies on that). Only when SHAREDIR is given; opam passes it.
+install-tests:
+	@if [ -n "$(SHAREDIR)" ]; then cd .. && \
+	  for f in $$(find tests/codegen -type f) $$(sed -e '/^#/d' -e 's/ .*//' tests/codegen/corpus.txt); do \
+	    mkdir -p "$(SHAREDIR)/$$(dirname $$f)" && cp "$$f" "$(SHAREDIR)/$$f" || exit 1; done; fi
+
+clean: $(BUILD)/RocqMakefile.riscv $(BUILD)/RocqMakefile.x86
+	$(MAKE) -C $(BUILD) -f RocqMakefile.riscv clean
+	$(MAKE) -C $(BUILD) -f RocqMakefile.x86 clean
+
+# the two projects share Sail/*.vo
+.NOTPARALLEL:
