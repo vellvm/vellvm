@@ -41,7 +41,8 @@ Definition br_sem (f : bfun) (x y : i64) : bool :=
 
 Variant rvm_out := RNext (ms : rvm_state) | RHalt (v : i64) | ROom | RFail (msg : string).
 
-Definition in_stack (img : image) (a : Z) : bool := (img_stk_limit img <=? a) && (a + 8 <=? img_stk_top img).
+Definition in_stack (img : image) (a : Z) (n : nat) : bool :=
+  (img_stk_limit img <=? a) && (a + Z.of_nat n <=? img_stk_top img).
 
 Definition fetch (img : image) (p : Z) : option rv_instr :=
   let k := p - img_base img in
@@ -58,13 +59,13 @@ Definition rvm_step (img : image) (ms : rvm_state) : rvm_out :=
       match i with
       | RR f rd a b => RNext (mkRVM nxt (rset rd (rr_sem f (rget ms a) (rget ms b)) (regs ms)) (bytes ms))
       | RI f rd a imm => RNext (mkRVM nxt (rset rd (ri_sem f (rget ms a) imm) (regs ms)) (bytes ms))
-      | LD rd a off =>
-          let ad := unsigned (add (rget ms a) (repr off)) in
-          if in_stack img ad then RNext (mkRVM nxt (rset rd (repr (peek (bytes ms) ad 8)) (regs ms)) (bytes ms))
+      | LOAD m rd a off =>
+          let ad := unsigned (add (rget ms a) (repr off)) in let n := msz_bytes m in
+          if in_stack img ad n then RNext (mkRVM nxt (rset rd (repr (peek (bytes ms) ad n)) (regs ms)) (bytes ms))
           else RFail "load outside the stack"
-      | SD s a off =>
-          let ad := unsigned (add (rget ms a) (repr off)) in
-          if in_stack img ad then RNext (mkRVM nxt (regs ms) (poke (bytes ms) ad 8 (unsigned (rget ms s))))
+      | STORE m s a off =>
+          let ad := unsigned (add (rget ms a) (repr off)) in let n := msz_bytes m in
+          if in_stack img ad n then RNext (mkRVM nxt (regs ms) (poke (bytes ms) ad n (unsigned (rget ms s))))
           else RFail "store outside the stack"
       | BR f a b off => RNext (mkRVM (if br_sem f (rget ms a) (rget ms b) then p + off else nxt) (regs ms) (bytes ms))
       | JAL rd off => RNext (mkRVM (p + off) (rset rd (repr nxt) (regs ms)) (bytes ms))

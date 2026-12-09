@@ -74,7 +74,8 @@ Ltac xhook ::= xread.
 
 Lemma rv_encode_range i w : rv_encode i = Some w -> 0 <= w < 2 ^ 32.
 Proof.
-  destruct i; [destruct f..| | |destruct f| |]; intros E; xenc E; Z.to_euclidean_division_equations; lia.
+  destruct i; [destruct f|destruct f|destruct m|destruct m|destruct f| |]; intros E; xenc E;
+    Z.to_euclidean_division_equations; lia.
 Qed.
 
 (** ** Fetch: the image's bytes at an instruction address *)
@@ -298,12 +299,36 @@ Lemma decode_SRAI rd a k s w : good s -> rv_encode (RI FSRAI rd a k) = Some w ->
   xexec (Riscv.rv64d.ext_decode (enc_bits (RI FSRAI rd a k))) s = XDone (ast_of (RI FSRAI rd a k)) s.
 Proof. intros Hg E Hh. xdecode. Qed.
 
-Lemma decode_LD rd a k s w : good s -> rv_encode (LD rd a k) = Some w -> hint_free (LD rd a k) = true ->
-  xexec (Riscv.rv64d.ext_decode (enc_bits (LD rd a k))) s = XDone (ast_of (LD rd a k)) s.
+Lemma decode_LBU rd a k s w : good s -> rv_encode (LOAD B1 rd a k) = Some w -> hint_free (LOAD B1 rd a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (LOAD B1 rd a k))) s = XDone (ast_of (LOAD B1 rd a k)) s.
 Proof. intros Hg E Hh. xdecode. Qed.
 
-Lemma decode_SD b a k s w : good s -> rv_encode (SD b a k) = Some w -> hint_free (SD b a k) = true ->
-  xexec (Riscv.rv64d.ext_decode (enc_bits (SD b a k))) s = XDone (ast_of (SD b a k)) s.
+Lemma decode_LHU rd a k s w : good s -> rv_encode (LOAD B2 rd a k) = Some w -> hint_free (LOAD B2 rd a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (LOAD B2 rd a k))) s = XDone (ast_of (LOAD B2 rd a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_LWU rd a k s w : good s -> rv_encode (LOAD B4 rd a k) = Some w -> hint_free (LOAD B4 rd a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (LOAD B4 rd a k))) s = XDone (ast_of (LOAD B4 rd a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_LD rd a k s w : good s -> rv_encode (LOAD B8 rd a k) = Some w -> hint_free (LOAD B8 rd a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (LOAD B8 rd a k))) s = XDone (ast_of (LOAD B8 rd a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_SB b a k s w : good s -> rv_encode (STORE B1 b a k) = Some w -> hint_free (STORE B1 b a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (STORE B1 b a k))) s = XDone (ast_of (STORE B1 b a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_SH b a k s w : good s -> rv_encode (STORE B2 b a k) = Some w -> hint_free (STORE B2 b a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (STORE B2 b a k))) s = XDone (ast_of (STORE B2 b a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_SW b a k s w : good s -> rv_encode (STORE B4 b a k) = Some w -> hint_free (STORE B4 b a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (STORE B4 b a k))) s = XDone (ast_of (STORE B4 b a k)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_SD b a k s w : good s -> rv_encode (STORE B8 b a k) = Some w -> hint_free (STORE B8 b a k) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (STORE B8 b a k))) s = XDone (ast_of (STORE B8 b a k)) s.
 Proof. intros Hg E Hh. xdecode. Qed.
 
 Lemma decode_BEQ a b k s w : good s -> rv_encode (BR FBEQ a b k) = Some w -> hint_free (BR FBEQ a b k) = true ->
@@ -342,7 +367,7 @@ Lemma decode_ok i s : good s -> rv_encode i <> None -> hint_free i = true ->
   xexec (Riscv.rv64d.ext_decode (enc_bits i)) s = XDone (ast_of i) s.
 Proof.
   intros Hg E Hh. destruct (rv_encode i) as [w|] eqn:Ew; [|congruence].
-  destruct i as [f| f| | |f| |]; [destruct f..| | |destruct f| |].
+  destruct i as [f| f| m| m|f| |]; [destruct f|destruct f|destruct m|destruct m|destruct f| |].
   - exact (decode_ADD _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SUB _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SLL _ _ _ _ _ Hg Ew Hh).
@@ -367,7 +392,13 @@ Proof.
   - exact (decode_SLLI _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SRLI _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SRAI _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_LBU _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_LHU _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_LWU _ _ _ _ _ Hg Ew Hh).
   - exact (decode_LD _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_SB _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_SH _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_SW _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SD _ _ _ _ _ Hg Ew Hh).
   - exact (decode_BEQ _ _ _ _ _ Hg Ew Hh).
   - exact (decode_BNE _ _ _ _ _ Hg Ew Hh).

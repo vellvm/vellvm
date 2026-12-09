@@ -4,8 +4,8 @@
     [rv_init_installed]: the booted Sail state is installed for every image that satisfies
     [img_ok] ([boot_post_ok]: the boot, run on symbolic words and memory).
 
-    [LD]/[SD] come from [RISCV/SailMem.v] ([exec_LD], [exec_SD]), moved to any [good] state
-    by [H_LD], [H_SD]. *)
+    [LOAD]/[STORE] come from [RISCV/SailMem.v] ([exec_LOAD], [exec_STORE]), moved to any [good]
+    state by [H_LOAD], [H_STORE]. *)
 
 From Stdlib Require Import ZArith NArith List String Bool Lia Eqdep_dec.
 From Stdlib Require Import FSets.FMapPositive.
@@ -202,9 +202,9 @@ Proof.
   unfold BV.bv_wrap, BV.bv_modulus. cbn [Z.of_N]. change (2 ^ 8) with 256. apply Z.mod_mod. lia.
 Qed.
 
-Lemma stack_store (m : Z -> bv 8) cm ad x a :
+Lemma stack_store (m : Z -> bv 8) cm ad n x a :
   m a = Z_to_bv 8 (unsigned (byte_at cm a)) ->
-  RV.write_bytes m ad 8 x a = Z_to_bv 8 (unsigned (byte_at (poke cm ad 8 x) a)).
+  RV.write_bytes m ad n x a = Z_to_bv 8 (unsigned (byte_at (poke cm ad n x) a)).
 Proof.
   intros H. rewrite wb_spec. unfold byte_at, poke at 1. cbn [cm_bytes].
   rewrite find_poke_encode. destruct (_ && _); [now rewrite byte8 | exact H].
@@ -213,14 +213,16 @@ Qed.
 Lemma write_bytes_out m ad n x a : a < ad -> RV.write_bytes m ad n x a = m a.
 Proof. intros H. rewrite wb_spec. now rewrite (proj2 (Z.leb_gt _ _)) by lia. Qed.
 
-Lemma read_peek (m : Z -> bv 8) cm ad :
-  (forall a, ad <= a < ad + 8 -> m a = Z_to_bv 8 (unsigned (byte_at cm a))) ->
-  RV.read_bytes m ad 8 = peek cm ad 8.
+Lemma read_peek (m : Z -> bv 8) cm ad n :
+  (forall a, ad <= a < ad + Z.of_nat n -> m a = Z_to_bv 8 (unsigned (byte_at cm a))) ->
+  RV.read_bytes m ad n = peek cm ad n.
 Proof.
   intros H. unfold peek.
-  change (RV.read_bytes m ad 8) with (RV.read_bytes m ad (List.length (map (byte_at cm) (range ad 8)))).
-  apply read_bytes_decode. intros j Hj. cbn [List.length map range seq] in Hj.
-  do 8 (destruct j as [|j]; [cbn [nth map range seq]; apply H; lia|]). lia.
+  replace (RV.read_bytes m ad n) with (RV.read_bytes m ad (List.length (map (byte_at cm) (range ad n))))
+    by (unfold range; now rewrite !length_map, length_seq).
+  apply read_bytes_decode. intros j Hj. unfold range in *. rewrite !length_map, length_seq in Hj.
+  rewrite map_map, (nth_indep _ zero (byte_at cm (ad + Z.of_nat 0))) by (rewrite length_map, length_seq; lia).
+  rewrite (map_nth (fun x : nat => byte_at cm (ad + Z.of_nat x))), seq_nth by lia. apply H. lia.
 Qed.
 
 (** ** Images *)
@@ -298,33 +300,33 @@ Definition installed (img : image) (args : list i64) (s : RV.sstate) : Prop :=
   Rst img (rvm_init img args) s.
 
 Section Step.
-  (** [RISCV/SailMem.v]'s [exec_LD], [exec_SD] on any [good] state, up to [sequiv]: [t] is
+  (** [RISCV/SailMem.v]'s [exec_LOAD], [exec_STORE] on any [good] state, up to [sequiv]: [t] is
       [ovl t (mip t)] up to [sequiv]. *)
-  Lemma H_LD t rd a off x : good t -> (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  Lemma H_LOAD t mz rd a off x : good t -> (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
     xval a t = to_bv x ->
-    0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
-    xequiv (xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) t)
+    0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + Z.of_nat (msz_bytes mz) <= 2 ^ 32 ->
+    xequiv (xexec (Riscv.rv64d.execute (ast_of (LOAD mz rd a off))) t)
       (XDone Riscv.rv64d.RETIRE_SUCCESS
-         (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem t) (unsigned (add x (repr off))) 8)) t)).
+         (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem t) (unsigned (add x (repr off))) (msz_bytes mz))) t)).
   Proof.
     intros Hg Hrd Ha Ho Hx Hl Hh.
     pose proof (ovl_sequiv t _ Hg eq_refl) as Hov.
     eapply xequiv_trans; [apply xexec_sequiv, sequiv_sym, Hov|].
-    rewrite (exec_LD t _ rd a off x (good_sequiv _ _ Hov Hg) Hrd Ha Ho
+    rewrite (exec_LOAD t _ mz rd a off x (good_sequiv _ _ Hov Hg) Hrd Ha Ho
                ltac:(rewrite (xval_sequiv _ _ _ Hov); exact Hx) Hl Hh).
     cbn [xequiv]. split; [reflexivity|]. now apply sequiv_wx.
   Qed.
 
-  Lemma H_SD t s a off x y : good t -> (s < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  Lemma H_STORE t mz s a off x y : good t -> (s < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
     xval a t = to_bv x -> xval s t = to_bv y ->
-    0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
-    exists m', xequiv (xexec (Riscv.rv64d.execute (ast_of (SD s a off))) t)
+    0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + Z.of_nat (msz_bytes mz) <= 2 ^ 32 ->
+    exists m', xequiv (xexec (Riscv.rv64d.execute (ast_of (STORE mz s a off))) t)
                  (XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs t) m')) /\
-      forall b, m' b = RV.write_bytes (RV.s_mem t) (unsigned (add x (repr off))) 8 (unsigned y) b.
+      forall b, m' b = RV.write_bytes (RV.s_mem t) (unsigned (add x (repr off))) (msz_bytes mz) (unsigned y) b.
   Proof.
     intros Hg Hs Ha Ho Hx Hy Hl Hh.
     pose proof (ovl_sequiv t _ Hg eq_refl) as Hov.
-    destruct (exec_SD t _ s a off x y (good_sequiv _ _ Hov Hg) Hs Ha Ho
+    destruct (exec_STORE t _ mz s a off x y (good_sequiv _ _ Hov Hg) Hs Ha Ho
                 ltac:(rewrite (xval_sequiv _ _ _ Hov); exact Hx)
                 ltac:(rewrite (xval_sequiv _ _ _ Hov); exact Hy) Hl Hh) as (m' & E & Hm).
     exists m'. split; [|exact Hm].
@@ -409,7 +411,7 @@ Section Step.
     destruct (pc ms =? img_oom img); [discriminate|].
     destruct (fetch img (pc ms)) as [i|] eqn:Hf; [|discriminate].
     destruct (fetch_bytes _ _ _ _ HR Hf) as (w & Ew & Hh & _ & Hal & Hlo & Hhi).
-    destruct i as [f rd a b | f rd a imm | rd a off | sr a off | f a b off | rd off | rd a off].
+    destruct i as [f rd a b | f rd a imm | mz rd a off | mz sr a off | f a b off | rd off | rd a off].
     - (* RR *)
       intros [= <-] _ _. encx Ew. cbn [hint_free] in Hh. apply negb_true_iff, N.eqb_neq in Hh.
       apply (step_reg img ms s _ rd _ HR Hf ltac:(lia)).
@@ -424,23 +426,23 @@ Section Step.
       apply (step_reg img ms s _ rd _ HR Hf ltac:(lia)).
       rewrite (exec_RI _ f rd a (rget ms a) imm) by (lia || assumption || now apply (xval_Rst img)).
       apply xequiv_refl.
-    - (* LD *)
+    - (* LOAD *)
       set (ad := unsigned (add (rget ms a) (repr off))).
-      unfold in_stack. destruct ((img_stk_limit img <=? ad) && (ad + 8 <=? img_stk_top img))%bool eqn:C;
+      unfold in_stack. destruct ((img_stk_limit img <=? ad) && (ad + Z.of_nat (msz_bytes mz) <=? img_stk_top img))%bool eqn:C;
         [|discriminate]. apply andb_prop in C as [C1 C2]. apply Z.leb_le in C1, C2.
       intros [= <-] _ _. encx Ew.
       apply (step_reg img ms s _ rd _ HR Hf ltac:(lia)).
       eapply xequiv_trans;
-        [apply (H_LD _ rd a off (rget ms a)); first [exact Hgx | lia | now apply (xval_Rst img)] |].
+        [apply (H_LOAD _ mz rd a off (rget ms a)); first [exact Hgx | lia | now apply (xval_Rst img)] |].
       cbn [xequiv]. split; [reflexivity|]. fold ad. rewrite pre_x_mem, to_bv_repr.
       rewrite (read_peek _ (bytes ms)) by (intros; apply (rst_stack _ _ _ HR); lia).
       apply sequiv_refl.
-    - (* SD *)
+    - (* STORE *)
       set (ad := unsigned (add (rget ms a) (repr off))).
-      unfold in_stack. destruct ((img_stk_limit img <=? ad) && (ad + 8 <=? img_stk_top img))%bool eqn:C;
+      unfold in_stack. destruct ((img_stk_limit img <=? ad) && (ad + Z.of_nat (msz_bytes mz) <=? img_stk_top img))%bool eqn:C;
         [|discriminate]. apply andb_prop in C as [C1 C2]. apply Z.leb_le in C1, C2.
       intros [= <-] _ _. encx Ew.
-      destruct (H_SD (pre_x s) sr a off (rget ms a) (rget ms sr)) as (m' & Hx & Hm');
+      destruct (H_STORE (pre_x s) mz sr a off (rget ms a) (rget ms sr)) as (m' & Hx & Hm');
         try first [exact Hgx | lia | now apply (xval_Rst img)].
       eapply (step_gen img ms s _ 0 zero (pc ms + 4) m' _ _ HR Hf ltac:(lia) ltac:(lia)).
       4: exact Hx.

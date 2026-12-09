@@ -49,13 +49,13 @@ Section Defs.
     | SFrameIndex _ => n_args n = [] /\ n_ty n = I64
     | SBin _ | SSetcc _ => List.length (n_args n) = 2%nat
     | SCast _ => List.length (n_args n) = 1%nat
-    | SLoad => n_ty n <> I1
+    | SLoad m => 8 * Z.of_nat (mvt_bytes m) <= bits (n_ty n)
     | SCall _ => n_ty n = I64
     | SMach o =>
         n_ty n = I64 /\ (forall k sx off, ld_spec T o = Some (k, sx, off) -> (k <= 8)%nat) /\
         (pure_mach T o = true ->
          forall xs, List.length xs = List.length (n_args n) -> op_sem T o xs <> None)
-    | SCopyFromReg _ | SCopyToReg _ | SStore => True
+    | SCopyFromReg _ | SCopyToReg _ | SStore _ => True
     end.
 
   (** Node environment [ne] consistent with [d] on the evaluated ids [S]: values present,

@@ -25,7 +25,7 @@ Inductive scast  := CZext | CSext | CTrunc.
 Inductive sdop (opc : Type) :=
 | SConst (c : Z) | SFrameIndex (i : nat) | SCopyFromReg (r : vreg)
 | SBin (o : sbinop) | SSetcc (c : scond) | SCast (k : scast)
-| SLoad | SStore | SCopyToReg (r : vreg) | SCall (f : fname)
+| SLoad (m : mvt) | SStore (m : mvt) | SCopyToReg (r : vreg) | SCall (f : fname)
 | SMach (o : opc).
 Arguments SConst {opc}. Arguments SFrameIndex {opc}. Arguments SCopyFromReg {opc}.
 Arguments SBin {opc}. Arguments SSetcc {opc}. Arguments SCast {opc}.

@@ -9,6 +9,11 @@ Open Scope Z_scope.
 
 Abbreviation rnode := (snode ropc).
 
+Definition msz_of (t : mvt) : Instr.msz :=
+  match t with I1 | I8 => Instr.B1 | I16 => Instr.B2 | I32 => Instr.B4 | I64 => Instr.B8 end.
+Lemma msz_of_bytes t : Instr.msz_bytes (msz_of t) = mvt_bytes t.
+Proof. now destruct t. Qed.
+
 (** ** LegalizeOps: only [slt]/[sltu] compare into a register; branches use six conditions. *)
 
 Definition r_setcc : rule ropc := mkRule "setcc" (fun look next n =>
@@ -54,7 +59,7 @@ Definition legal_node (n : rnode) : bool :=
   mvt_eqb (n_ty n) I64 &&
   match n_op n with
   | SSetcc (CSlt | CUlt) | SBin _ | SConst _ | SFrameIndex _ | SCopyFromReg _ | SCopyToReg _
-  | SLoad | SStore | SCall _ => true
+  | SLoad _ | SStore _ | SCall _ => true
   | _ => false
   end.
 
@@ -118,8 +123,8 @@ Definition r_select : rule ropc := mkRule "select" (fun look _ n =>
       | _, _ => None
       end
   | SConst c, [] => mk (RLI c) []
-  | SLoad, [a] => let '(b, k) := addr_mode look a in mk (RLD k) [b]
-  | SStore, [v; a] => let '(b, k) := addr_mode look a in mk (RSD k) [v; b]
+  | SLoad m, [a] => let '(b, k) := addr_mode look a in mk (RLD (msz_of m) k) [b]
+  | SStore m, [v; a] => let '(b, k) := addr_mode look a in mk (RSD (msz_of m) k) [v; b]
   | _, _ => None
   end).
 
@@ -130,8 +135,8 @@ Definition t_select : trule ropc := mkTRule (fun _ _ t =>
   end).
 
 Definition rv_mk_addi := opt_imm RADDI.
-Definition rv_mk_ld := opt_imm RLD.
-Definition rv_mk_sd := opt_imm RSD.
+Definition rv_mk_ld := opt_imm (RLD Instr.B8).
+Definition rv_mk_sd := opt_imm (RSD Instr.B8).
 
 Definition T_rv : TargetData := {|
   preg := rreg; preg_eq := rreg_eq;

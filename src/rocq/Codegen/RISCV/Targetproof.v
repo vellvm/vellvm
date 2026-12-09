@@ -173,37 +173,37 @@ Section Eval.
     unfold sval. cbn [n_op n_args]. rewrite Hvs. exact Hv.
   Qed.
 
-  Lemma eval_load_node a ty va : PositiveMap.find a ne = Some va ->
-    eval_node T_rv e fcur objs sp d ne st (mkNode SLoad [a] ty)
-    ≈ (v <- of_opt_ub "load" (load (s_mem st) va (mvt_bytes ty));; Ret (v, st)).
+  Lemma eval_load_node m a ty va : PositiveMap.find a ne = Some va ->
+    eval_node T_rv e fcur objs sp d ne st (mkNode (SLoad m) [a] ty)
+    ≈ (v <- of_opt_ub "load" (load (s_mem st) va (mvt_bytes m));; Ret (v, st)).
   Proof.
     intros H. unfold eval_node. cbn [n_op n_args n_ty map opt_all]. rewrite H.
     cbn [option_map of_opt]. rewrite bind_ret_l. reflexivity.
   Qed.
 
-  Lemma eval_rld_node b k ty vb : PositiveMap.find b ne = Some vb ->
-    eval_node T_rv e fcur objs sp d ne st (mkNode (SMach (RLD k)) [b] ty)
-    ≈ (v <- of_opt_ub "load" (load (s_mem st) (unsigned (add (repr vb) (repr k) : i64)) 8);; Ret (v, st)).
+  Lemma eval_rld_node b w k ty vb : PositiveMap.find b ne = Some vb ->
+    eval_node T_rv e fcur objs sp d ne st (mkNode (SMach (RLD w k)) [b] ty)
+    ≈ (v <- of_opt_ub "load" (load (s_mem st) (unsigned (add (repr vb) (repr k) : i64)) (Instr.msz_bytes w));; Ret (v, st)).
   Proof.
     intros H. unfold eval_node. cbn [n_op n_args n_ty map opt_all]. rewrite H.
     cbn [option_map of_opt]. rewrite bind_ret_l. unfold mach_eval. cbn [ld_spec T_rv rv_ld_spec].
     rewrite bind_bind. apply eutt_eq_bind. intros v. rewrite bind_ret_l, st_eta. reflexivity.
   Qed.
 
-  Lemma eval_store_node v a ty vv va :
+  Lemma eval_store_node m v a ty vv va :
     PositiveMap.find v ne = Some vv -> PositiveMap.find a ne = Some va ->
-    eval_node T_rv e fcur objs sp d ne st (mkNode SStore [v; a] ty)
-    ≈ (m' <- of_opt_ub "store" (store (s_mem st) va (mvt_bytes (node_ty T_rv d v)) vv);;
+    eval_node T_rv e fcur objs sp d ne st (mkNode (SStore m) [v; a] ty)
+    ≈ (m' <- of_opt_ub "store" (store (s_mem st) va (mvt_bytes m) vv);;
        Ret (0, mkSt (s_regs st) m')).
   Proof.
     intros Hv Ha. unfold eval_node. cbn [n_op n_args n_ty map opt_all]. rewrite Hv, Ha.
     cbn [option_map of_opt hd]. rewrite bind_ret_l. reflexivity.
   Qed.
 
-  Lemma eval_rsd_node v b k ty vv vb :
+  Lemma eval_rsd_node v b w k ty vv vb :
     PositiveMap.find v ne = Some vv -> PositiveMap.find b ne = Some vb ->
-    eval_node T_rv e fcur objs sp d ne st (mkNode (SMach (RSD k)) [v; b] ty)
-    ≈ (m' <- of_opt_ub "store" (store (s_mem st) (unsigned (add (repr vb) (repr k) : i64)) 8 vv);;
+    eval_node T_rv e fcur objs sp d ne st (mkNode (SMach (RSD w k)) [v; b] ty)
+    ≈ (m' <- of_opt_ub "store" (store (s_mem st) (unsigned (add (repr vb) (repr k) : i64)) (Instr.msz_bytes w) vv);;
        Ret (0, mkSt (s_regs st) m')).
   Proof.
     intros Hv Hb. unfold eval_node. cbn [n_op n_args n_ty map opt_all]. rewrite Hv, Hb.
@@ -402,7 +402,8 @@ Proof. intros H1 H2. split; [reflexivity|split; assumption]. Qed.
 
 Ltac mok :=
   apply mach_node_ok;
-  [intros ? ? ? Hld; cbn in Hld; inversion Hld; lia
+  [intros ? ? ? Hld; cbn in Hld; inversion Hld; subst;
+     first [lia | match goal with |- context [Instr.msz_bytes ?m] => destruct m; cbn; lia end]
   |intros Hp; try discriminate Hp; intros xs Hxs; destruct xs as [|? [|? [|]]]; cbn in Hxs;
      try discriminate; cbn; discriminate].
 
@@ -546,7 +547,7 @@ Proof.
     destruct (A_val _ _ _ _ _ _ _ _ a Hinv (or_introl HAa) HAa Hl Hok) as (va & _ & _ & Hva & _).
     destruct (addr_val _ _ _ _ _ _ _ _ _ _ _ _ Eam Hinv (fun j Hj => or_introl Hj) HAa Hc Hl Hok Hva)
       as (vb & Hvb & Hadd).
-    rewrite (eval_rld_node _ _ _ _ _ _ _ _ _ _ _ Hvb), (eval_load_node _ _ _ _ _ _ _ _ _ _ Hva), Hadd.
+    rewrite (eval_rld_node _ _ _ _ _ _ _ _ _ _ _ _ Hvb), (eval_load_node _ _ _ _ _ _ _ _ _ _ _ Hva), Hadd, msz_of_bytes.
     reflexivity.
   - (* store *)
     destruct args as [|v [|a [|]]]; try discriminate.
@@ -560,8 +561,8 @@ Proof.
     destruct (A_val _ _ _ _ _ _ _ _ a Hinv (or_introl HAa) HAa Hl Hok) as (va & _ & _ & Hva & _).
     destruct (addr_val _ _ _ _ _ _ _ _ _ _ _ _ Eam Hinv (fun j Hj => or_introl Hj) HAa Hc Hl Hok Hva)
       as (vb & Hvb & Hadd).
-    rewrite (eval_rsd_node _ _ _ _ _ _ _ _ _ _ _ _ _ Hvv Hvb),
-            (eval_store_node _ _ _ _ _ _ _ _ _ _ _ _ Hvv Hva), Hadd, Htv.
+    rewrite (eval_rsd_node _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvv Hvb),
+            (eval_store_node _ _ _ _ _ _ _ _ _ _ _ _ _ Hvv Hva), Hadd, msz_of_bytes.
     reflexivity.
 Qed.
 
@@ -601,8 +602,10 @@ Proof.
   - apply (NoDup_map_inv rnum). cbn. repeat constructor; cbn; intuition discriminate.
   - intros H. apply (in_map rnum) in H. vm_compute in H. intuition discriminate.
   - intros H. apply (in_map rnum) in H. vm_compute in H. intuition discriminate.
-  - intros o n sx off H. destruct o; cbn in H; try discriminate. injection H as <- <- _. split; [reflexivity|lia].
-  - intros o n off H. destruct o; cbn in H; try discriminate. injection H as <- _. lia.
+  - intros o n sx off H. destruct o; cbn in H; try discriminate.
+    injection H as <- <- _. split; [reflexivity|]. match goal with m : Instr.msz |- _ => destruct m end; cbn; lia.
+  - intros o n off H. destruct o; cbn in H; try discriminate.
+    injection H as <- _. match goal with m : Instr.msz |- _ => destruct m end; cbn; lia.
 Qed.
 
 (** ** [li_seq] succeeds on every signed 64-bit constant *)

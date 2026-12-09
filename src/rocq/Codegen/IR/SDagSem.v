@@ -91,10 +91,10 @@ Section Sem.
     | SCopyFromReg r, [] =>
         v <- of_opt "unset vreg" (PositiveMap.find r (s_regs st));; Ret (v, st)
     | SCopyToReg r, [v] => Ret (0, mkSt (PositiveMap.add r v (s_regs st)) (s_mem st))
-    | SLoad, [a] =>
-        v <- of_opt_ub "load" (load (s_mem st) a (mvt_bytes (n_ty n)));; Ret (v, st)
-    | SStore, [v; a] =>
-        m' <- of_opt_ub "store" (store (s_mem st) a (mvt_bytes (node_ty d (hd 1%positive (n_args n)))) v);;
+    | SLoad m, [a] =>
+        v <- of_opt_ub "load" (load (s_mem st) a (mvt_bytes m));; Ret (v, st)
+    | SStore m, [v; a] =>
+        m' <- of_opt_ub "store" (store (s_mem st) a (mvt_bytes m) v);;
         Ret (0, mkSt (s_regs st) m')
     | SCall f, args =>
         '(r, m') <- trigger (CCall f (map u64 args) (s_mem st) (sp - fsz e fcur));;

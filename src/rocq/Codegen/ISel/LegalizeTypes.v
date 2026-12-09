@@ -51,9 +51,9 @@ Section Check.
   Definition safe_node (d : sdag (opc T)) (n : snode (opc T)) : bool :=
     match n_op n with
     | SConst c => ty_kept (n_ty n) || ((0 <=? c) && (c <? 2 ^ bits (n_ty n)))
-    | SBin _ | SLoad => ty_kept (n_ty n)
+    | SBin _ | SLoad _ => ty_kept (n_ty n)
     | SCast _ => ty_kept (n_ty n) && fa_kept d n
-    | SSetcc _ | SStore => fa_kept d n
+    | SSetcc _ | SStore _ => fa_kept d n
     | _ => true
     end.
 

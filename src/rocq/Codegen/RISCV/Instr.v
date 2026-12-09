@@ -10,11 +10,17 @@ Inductive rfun := FADD | FSUB | FSLL | FSLT | FSLTU | FXOR | FSRL | FSRA | FOR |
 Inductive ifun := FADDI | FSLTI | FSLTIU | FXORI | FORI | FANDI | FSLLI | FSRLI | FSRAI.
 Inductive bfun := FBEQ | FBNE | FBLT | FBGE | FBLTU | FBGEU.
 
+(** Access widths: [lbu]/[sb], [lhu]/[sh], [lwu]/[sw], [ld]/[sd]; narrow loads zero-extend. *)
+Inductive msz := B1 | B2 | B4 | B8.
+Definition msz_bytes (m : msz) : nat := match m with B1 => 1 | B2 => 2 | B4 => 4 | B8 => 8 end.
+Definition load_f3 (m : msz) : Z := match m with B1 => 4 | B2 => 5 | B4 => 6 | B8 => 3 end.
+Definition store_f3 (m : msz) : Z := match m with B1 => 0 | B2 => 1 | B4 => 2 | B8 => 3 end.
+
 Inductive rv_instr :=
 | RR (f : rfun) (rd rs1 rs2 : N)
 | RI (f : ifun) (rd rs1 : N) (imm : Z)
-| LD (rd rs1 : N) (off : Z)
-| SD (rs2 rs1 : N) (off : Z)
+| LOAD (m : msz) (rd rs1 : N) (off : Z)
+| STORE (m : msz) (rs2 rs1 : N) (off : Z)
 | BR (f : bfun) (rs1 rs2 : N) (off : Z)          (* byte offset from this instruction *)
 | JAL (rd : N) (off : Z)
 | JALR (rd rs1 : N) (off : Z).
@@ -61,13 +67,13 @@ Definition rv_encode (i : rv_instr) : option Z :=
       else None
   | RI f rd rs1 imm =>
       if reg_ok rd && reg_ok rs1 then option_map (enc_i 19 (ifun_f3 f) rd rs1) (imm12 f imm) else None
-  | LD rd rs1 off =>
-      if reg_ok rd && reg_ok rs1 && in_range (-2048) 2047 off then Some (enc_i 3 3 rd rs1 (off mod 4096))
+  | LOAD m rd rs1 off =>
+      if reg_ok rd && reg_ok rs1 && in_range (-2048) 2047 off then Some (enc_i 3 (load_f3 m) rd rs1 (off mod 4096))
       else None
-  | SD rs2 rs1 off =>
+  | STORE m rs2 rs1 off =>
       if reg_ok rs2 && reg_ok rs1 && in_range (-2048) 2047 off then
         let u := off mod 4096 in
-        Some (sh (bits u 5 7) 25 + sh (rz rs2) 20 + sh (rz rs1) 15 + sh 3 12 + sh (bits u 0 5) 7 + 35)
+        Some (sh (bits u 5 7) 25 + sh (rz rs2) 20 + sh (rz rs1) 15 + sh (store_f3 m) 12 + sh (bits u 0 5) 7 + 35)
       else None
   | BR f rs1 rs2 off =>
       if reg_ok rs1 && reg_ok rs2 && in_range (-4096) 4094 off && Z.even off then
@@ -111,8 +117,12 @@ Definition rv_print (target : string) (i : rv_instr) : string :=
   match i with
   | RR f rd rs1 rs2 => rfun_mn f ++ " " ++ cs [xreg rd; xreg rs1; xreg rs2]
   | RI f rd rs1 imm => ifun_mn f ++ " " ++ cs [xreg rd; xreg rs1; show_Z imm]
-  | LD rd rs1 off => "ld " ++ xreg rd ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"
-  | SD rs2 rs1 off => "sd " ++ xreg rs2 ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"
+  | LOAD m rd rs1 off =>
+      match m with B1 => "lbu " | B2 => "lhu " | B4 => "lwu " | B8 => "ld " end
+        ++ xreg rd ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"
+  | STORE m rs2 rs1 off =>
+      match m with B1 => "sb " | B2 => "sh " | B4 => "sw " | B8 => "sd " end
+        ++ xreg rs2 ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"
   | BR f rs1 rs2 _ => bfun_mn f ++ " " ++ cs [xreg rs1; xreg rs2; target]
   | JAL rd _ => "jal " ++ xreg rd ++ ", " ++ target
   | JALR rd rs1 off => "jalr " ++ xreg rd ++ ", " ++ show_Z off ++ "(" ++ xreg rs1 ++ ")"

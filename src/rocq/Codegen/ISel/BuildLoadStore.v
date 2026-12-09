@@ -372,7 +372,7 @@ Section Eval4.
   Qed.
 
   Lemma eval_loadnode k l ne st a za v :
-    PositiveMap.find k (d_nodes d) = Some (mkNode SLoad [a] I64) ->
+    PositiveMap.find k (d_nodes d) = Some (mkNode (SLoad I64) [a] I64) ->
     PositiveMap.find a ne = Some za -> load (s_mem st) za 8 = Some v ->
     EN (k :: l) ne st ≅ EN l (PositiveMap.add k v ne) st.
   Proof.
@@ -382,14 +382,14 @@ Section Eval4.
   Qed.
 
   Lemma eval_storenode k l ne st nv na zv za m' :
-    PositiveMap.find k (d_nodes d) = Some (mkNode SStore [nv; na] I64) -> node_ty T d nv = I64 ->
+    PositiveMap.find k (d_nodes d) = Some (mkNode (SStore I64) [nv; na] I64) ->
     PositiveMap.find nv ne = Some zv -> PositiveMap.find na ne = Some za ->
     store (s_mem st) za 8 zv = Some m' ->
     EN (k :: l) ne st ≅ EN l (PositiveMap.add k 0 ne) (mkSt (s_regs st) m').
   Proof.
-    intros H Ht Hv Ha Hs. rewrite eval_nodes_cons by exact H. unfold eval_node. cbn [n_op n_args n_ty map hd].
+    intros H Hv Ha Hs. rewrite eval_nodes_cons by exact H. unfold eval_node. cbn [n_op n_args n_ty map hd].
     rewrite Hv, Ha. cbn [of_opt opt_all Datatypes.option_map]. rewrite bind_ret_l, bind_bind.
-    rewrite Ht. cbn [mvt_bytes]. rewrite Hs. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
+    cbn [mvt_bytes]. rewrite Hs. cbn [of_opt_ub]. rewrite !bind_ret_l. reflexivity.
   Qed.
 End Eval4.
 
@@ -544,8 +544,8 @@ Section Sim4.
     apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
     pose proof (i_wf IV) as W.
     pose proof (@operand_grows T vr bs bs1 _ p na W Hop1) as G1. pose proof (proj2 (proj2 (proj2 G1)) W) as W1.
-    pose proof (grows_emit T (mkNode SLoad [na] I64) W1) as G2.
-    pose proof (emit_wf (mkNode SLoad [na] I64) W1) as W2.
+    pose proof (grows_emit T (mkNode (SLoad I64) [na] I64) W1) as G2.
+    pose proof (emit_wf (mkNode (SLoad I64) [na] I64) W1) as W2.
     pose proof (@def_local_grows T vr _ x _ _ W2 Hdl) as G3.
     cbn [lm_instr]. unfold brefines. rewrite !bind_bind.
     eapply operand_sim; eauto.
@@ -630,7 +630,7 @@ Section Sim4.
     pose proof (i_wf IV) as W.
     pose proof (@operand_grows T vr bs bsa _ v nv W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
     pose proof (@operand_grows T vr bsa bs1 _ p na Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit T (mkNode SStore [nv; na] I64) W1) as G2.
+    pose proof (grows_emit T (mkNode (SStore I64) [nv; na] I64) W1) as G2.
     cbn [lm_instr]. unfold brefines. rewrite !bind_bind.
     eapply operand_sim; eauto.
     { eapply grows_reach; [eapply grows_trans; [exact G1|exact G2]|]; eauto. }
@@ -699,7 +699,6 @@ Section Sim4.
     unfold brefines; cbv beta iota. rewrite bind_ret_l.
     destruct (emit_step Hp2 Hr) as (rem3 & -> & Hp3).
     destruct (sub_emit W1 Hs) as [_ Hf].
-    assert (Hnt : node_ty T D nv = I64) by (destruct Hntv as [?|Hb]; [auto|discriminate]).
     assert (Hzv' : PositiveMap.find nv ne2 = Some zv) by (rewrite Hk2; auto).
     unfold TGT at 1. erewrite eval_storenode by eassumption.
     fold (TGT T e fc objs sp D rem3 (PositiveMap.add (b_next bs1) 0 ne2) (mkSt (s_regs st) cm')).

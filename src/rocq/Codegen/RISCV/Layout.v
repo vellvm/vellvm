@@ -71,8 +71,8 @@ Definition lower_ai (labs : list (Z * label)) (f : fname) (pc : Z) (i : ai) : re
       | None, Some (fi, imm) => do a <- reg1 ss; enc_ok (RI fi (rnum d) (rnum a) imm)
       | None, None => Error "layout: pseudo or branch opcode in AOp"
       end
-  | ALoad (RLD off) d b => enc_ok (LD (rnum d) (rnum b) off)
-  | AStore (RSD off) s b => enc_ok (SD (rnum s) (rnum b) off)
+  | ALoad (RLD m off) d b => enc_ok (LOAD m (rnum d) (rnum b) off)
+  | AStore (RSD m off) s b => enc_ok (STORE m (rnum s) (rnum b) off)
   | ABr (RBcc c) ss l =>
       do bf <- match rv_bfun c with Some bf => OK bf | None => Error "layout: condition" end;
       do '(a, b) <- reg2 ss; do t <- addr_of labs (LBlock f l); enc_ok (BR bf (rnum a) (rnum b) (t - pc))

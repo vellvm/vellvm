@@ -122,8 +122,10 @@ Definition ast_of (i : rv_instr) : T.instruction :=
                 | FORI => T.ORI | _ => T.ANDI
                 end in
       T.ITYPE (Z_to_bv 12 imm, ridx a, ridx rd, op)
-  | LD rd a off => T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, false, 8)
-  | SD s a off => T.STORE (Z_to_bv 12 off, ridx s, ridx a, 8)
+  | LOAD m rd a off =>
+      (* Sail accepts a full-width load only as the signed one *)
+      T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, match m with B8 => false | _ => true end, Z.of_nat (msz_bytes m))
+  | STORE m s a off => T.STORE (Z_to_bv 12 off, ridx s, ridx a, Z.of_nat (msz_bytes m))
   | BR f a b off =>
       let op := match f with
                 | FBEQ => T.BEQ | FBNE => T.BNE | FBLT => T.BLT | FBGE => T.BGE

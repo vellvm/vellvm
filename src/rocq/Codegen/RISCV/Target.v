@@ -3,6 +3,7 @@
 From Stdlib Require Import ZArith NArith List String Bool.
 From Vellvm Require Import Numeric.Integers.
 From Vellvm.Codegen Require Import Sem.Word IR.SDag.
+From Vellvm.Codegen Require RISCV.Instr.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -10,7 +11,7 @@ Inductive ropc :=
 | RADD | RSUB | RMUL | RAND | ROR | RXOR | RSLL | RSRL | RSRA | RSLT | RSLTU | RDIV | RDIVU | RREM | RREMU
 | RADDI (imm : Z) | RSLTI (imm : Z) | RSLTIU (imm : Z) | RXORI (imm : Z) | RORI (imm : Z) | RANDI (imm : Z)
 | RSLLI (sh : Z) | RSRLI (sh : Z) | RSRAI (sh : Z)
-| RLD (off : Z) | RSD (off : Z)
+| RLD (m : Instr.msz) (off : Z) | RSD (m : Instr.msz) (off : Z)
 | RBcc (c : scond)
 | RLI (imm : Z).
 
@@ -44,9 +45,9 @@ Definition rv_op_sem (o : ropc) (args : list i64) : option i64 :=
   end.
 
 Definition rv_ld_spec (o : ropc) : option (nat * bool * Z) :=
-  match o with RLD off => Some (8%nat, false, off) | _ => None end.
+  match o with RLD m off => Some (Instr.msz_bytes m, false, off) | _ => None end.
 Definition rv_st_spec (o : ropc) : option (nat * Z) :=
-  match o with RSD off => Some (8%nat, off) | _ => None end.
+  match o with RSD m off => Some (Instr.msz_bytes m, off) | _ => None end.
 
 Definition rv_br_sem (o : ropc) (args : list i64) : option bool :=
   match o, args with

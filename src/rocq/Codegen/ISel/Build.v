@@ -143,11 +143,11 @@ Section Build.
         do s <- def_local s x n; OK (s, S nobj)
     | (IId x, INSTR_Load _ (_, p) _, _) =>
         do '(s, a) <- operand s 64 p;
-        let '(s, n) := emit s (mkNode SLoad [a] I64) in
+        let '(s, n) := emit s (mkNode (SLoad I64) [a] I64) in
         do s <- def_local s x n; OK (s, nobj)
     | (IVoid _, INSTR_Store (t, v) (_, p) _, _) =>
         do '(s, ns) <- operands s [(wbits t, v); (64%Z, p)];
-        let '(s, _) := emit s (mkNode SStore ns I64) in OK (s, nobj)
+        let '(s, _) := emit s (mkNode (SStore I64) ns I64) in OK (s, nobj)
     | (IVoid _, INSTR_Comment _, _) => OK (s, nobj)
     | (iid, INSTR_Call (_, EXP_Ident (ID_Global f)) args _ _, _) =>
         match lookup_raw f funs with

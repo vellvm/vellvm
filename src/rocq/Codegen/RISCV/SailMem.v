@@ -1,11 +1,11 @@
-(** * The RVM against Sail RV64, loads and stores: Sail's [LOAD]/[STORE] of a doubleword
-    against RVM's [LD]/[SD].
+(** * The RVM against Sail RV64, loads and stores: Sail's [LOAD]/[STORE] against RVM's
+    [LOAD]/[STORE] of 1, 2, 4 or 8 bytes ([exec_LOAD], [exec_STORE]).
 
     RVM accepts any address in the stack, so misaligned accesses are covered. In machine mode
     with the boot PMAs (RAM [0x80000000, 2^32), misaligned-atomicity granule 2^4 bytes, no
-    misaligned exceptions), Sail performs one 8-byte access when the address is aligned or
-    the access stays in a 16-byte granule, and otherwise splits it into [8 / 2^k] accesses of
-    [2^k] bytes, [k = min (ctz addr) 3]. Each case is run symbolically ([xrun_split]); the
+    misaligned exceptions), Sail performs one access when the address is aligned or the
+    access stays in a 16-byte granule, and otherwise splits it into accesses of [2^k] bytes,
+    [k = ctz addr] capped by the width. Each case is run symbolically ([xrun_split]); the
     address tests are decided from [ad mod 16]. *)
 
 From Stdlib Require Import ZArith NArith List String Bool Lia.
@@ -221,7 +221,7 @@ Ltac ld_tac :=
     let ad := fresh "ad" in let HV := fresh "HV" in let M := fresh "M" in
     set (ad := unsigned (add x (repr off))) in *;
     assert (HV : bv_unsigned (to_bv (add x (repr off))) = ad) by apply to_bv_unsigned;
-    clearbody ad; cbn [ast_of]; xrun_split;
+    clearbody ad; cbn [ast_of msz_bytes]; change (Z.of_nat 8) with 8; xrun_split;
     do 2 f_equal; set (M := RV.s_mem _); clearbody M;
     match goal with V := to_bv _ |- _ => xaddr V ad end;
     xpieces M ad; xvalue end.
@@ -229,35 +229,35 @@ Ltac ld_tac :=
 Lemma ld_a1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 8 = 0 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof. Time ld_tac. Time Qed.
 
 Lemma ld_a2 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 8 <> 0 -> unsigned (add x (repr off)) mod 16 < 8 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof. Time ld_tac. Time Qed.
 
 Lemma ld_b1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 2 = 1 -> 8 < unsigned (add x (repr off)) mod 16 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof. Time ld_tac. Time Qed.
 
 Lemma ld_b2 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 4 = 2 -> 8 < unsigned (add x (repr off)) mod 16 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof. Time ld_tac. Time Qed.
 
 Lemma ld_b3 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 16 = 12 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof. Time ld_tac. Time Qed.
 
@@ -267,7 +267,7 @@ Proof. Time ld_tac. Time Qed.
 Lemma exec_LD u mv rd a off x : good (ovl u mv) -> (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   xval a (ovl u mv) = to_bv x ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
-  xexec (Riscv.rv64d.execute (ast_of (LD rd a off))) (ovl u mv) =
+  xexec (Riscv.rv64d.execute (ast_of (LOAD B8 rd a off))) (ovl u mv) =
     XDone Riscv.rv64d.RETIRE_SUCCESS
       (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8)) (ovl u mv)).
 Proof.
@@ -352,7 +352,7 @@ Ltac sd_tac :=
   intros; lazymatch goal with |- context [unsigned (add ?x (repr ?off))] =>
     let ad := fresh "ad" in set (ad := unsigned (add x (repr off))) in *;
     assert (bv_unsigned (to_bv (add x (repr off))) = ad) by apply to_bv_unsigned;
-    clearbody ad; cbn [ast_of];
+    clearbody ad; cbn [ast_of msz_bytes]; change (Z.of_nat 8) with 8;
     eexists; split; [ xrun_split; cbn [RV.s_regs RV.s_mem]; reflexivity |];
     let V := fresh "V" in set (V := to_bv (add x (repr off))) in *;
     let M := fresh "M" in match goal with |- context [RV.s_mem ?t] => set (M := RV.s_mem t) in * end; clearbody M;
@@ -378,42 +378,42 @@ Ltac sd_tac :=
 Lemma sd_a1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 8 = 0 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof. Time sd_tac. Time Qed.
 
 Lemma sd_a2 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 8 <> 0 -> unsigned (add x (repr off)) mod 16 < 8 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof. Time sd_tac. Time Qed.
 
 Lemma sd_b1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 2 = 1 -> 8 < unsigned (add x (repr off)) mod 16 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof. Time sd_tac. Time Qed.
 
 Lemma sd_b2 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 4 = 2 -> 8 < unsigned (add x (repr off)) mod 16 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof. Time sd_tac. Time Qed.
 
 Lemma sd_b3 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
   good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 16 = 12 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof. Time sd_tac. Time Qed.
 
 Lemma exec_SD u mv b a off x y : good (ovl u mv) -> (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
   xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y ->
   0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 8 <= 2 ^ 32 ->
-  exists m', xexec (Riscv.rv64d.execute (ast_of (SD b a off))) (ovl u mv) =
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE B8 b a off))) (ovl u mv) =
       XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
     forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 8 (unsigned y) z.
 Proof.
@@ -426,4 +426,282 @@ Proof.
   destruct (Z.eq_dec (ad mod 2) 1) as [O|O]; [now apply sd_b1|].
   destruct (Z.eq_dec (ad mod 4) 2) as [T|T]; [now apply sd_b2|].
   apply sd_b3; auto; Z.to_euclidean_division_equations; lia.
+Qed.
+
+(** ** Narrow accesses: [lbu], [lhu], [lwu], [sb], [sh], [sw]. Sail splits a misaligned
+    access that leaves its 16-byte granule into aligned pieces as for [ld]/[sd]; the page split
+    and PMA lookup are now taken at the access width. *)
+
+Lemma page_split_ex (addr : SailStdpp.Values.mword 64) w : 1 <= w <= 8 ->
+  exists r : Z * Z, forall s, xexec (Riscv.rv64d.split_on_page_boundary addr w) s = XDone (fst r, snd r) s.
+Proof.
+  intros Hw. unfold Riscv.rv64d.split_on_page_boundary. lazy zeta.
+  destruct (Ops.eq_vec _ _) eqn:E.
+  - eexists (_, _). intros s. reflexivity.
+  - match goal with |- context [Riscv.rv64d_types.Defs.assert_exp' ?b _] => assert (Hb : b = true) end.
+    { revert E. xand. xgen. xdec_pre. intros E. apply Z.eqb_neq in E. apply Z.ltb_lt.
+      rewrite ?Z.div_1_r. match goal with |- context [Z.modulo ?t 8] => set (a := t); try change t with a in E end.
+      try match goal with |- context [@bv_unsigned ?n addr] => change (@bv_unsigned n addr) with a end.
+      pose proof (bv_unsigned_range addr) as R. change (Z.of_N _) with 64 in R. change (bv_unsigned addr) with a in R.
+      rewrite (Z.mod_small w) in * by lia.
+      destruct (Z_lt_ge_dec (8 - a mod 8) w) as [?|Hge]; [assumption|exfalso; apply E].
+      rewrite Zminus_mod_idemp_l, Z.mod_small by (Z.to_euclidean_division_equations; lia).
+      f_equal. Z.to_euclidean_division_equations; lia. }
+    rewrite Hb. eexists (_, _). intros s. reflexivity.
+Qed.
+
+Lemma pma_ram' L P w : L = pma_regs -> w = 1 \/ w = 2 \/ w = 4 \/ w = 8 -> 0x80000000 <= bv_unsigned (Riscv.rv64d.bits_of_physaddr P) -> bv_unsigned (Riscv.rv64d.bits_of_physaddr P) + w <= 2 ^ 32 ->
+  Riscv.rv64d.matching_pma_region L P w = nth_error pma_regs 2.
+Proof.
+  intros -> Hw H1 H2. destruct Hw as [->|[->|[->| ->]]].
+  all: destruct P as [p]; cbn in H1, H2; unfold Riscv.rv64d.matching_pma_region; cbn [Riscv.rv64d.bits_of_physaddr].
+  all: unfold pma_regs, Riscv.rv64d.matching_pma_region_bits_range, Riscv.rv64d.range_subset, Riscv.rv64d.zopz0zIzJ_u.
+  all: cbn -[bv_unsigned Z.leb Ops.add_vec Ops.sub_vec Ops.uint Riscv.rv64d.zero_extend' Riscv.rv64d.to_bits].
+  all: repeat (match goal with |- context [if ?c then _ else _] => xcase_bool c; cbn iota end).
+  all: reflexivity.
+Qed.
+
+Local Ltac xspec ::= first [ match goal with |- context [xexec (Riscv.rv64d.split_on_page_boundary ?addr ?w) ?s] =>
+      let r := fresh "r" in let Hr := fresh "Hr" in destruct (page_split_ex addr w ltac:(lia)) as [r Hr]; rewrite Hr; clear Hr end
+  | match goal with |- context [andb false ?b] => change (andb false b) with false end | match goal with |- context [Riscv.rv64d.within_mmio_readable ?P ?w] => rewrite (xexec_mmio_r _ P w) by first [assumption | xside] end | rewrite xexec_rX by lia | rewrite xexec_wX by lia | rewrite xexec_pmpCheck by assumption | match goal with |- context [Riscv.rv64d.matching_pma_region ?L ?P ?w] => rewrite (pma_ram' L P w eq_refl ltac:(lia)) by xside end | match goal with |- context [Ops.count_trailing_zeros ?x] => progress xctz end | progress xclosed | match goal with |- context [xexec (Riscv.rv64d_types.Defs.assert_exp' ?b ?msg) ?s] => rewrite (xexec_assert' b msg s ltac:(xdecide)) end ].
+
+Lemma read_piece' M ad c w W (n : N) : Z.of_N n = 8 * Z.of_nat w -> 0 <= c -> c + Z.of_nat w <= Z.of_nat W ->
+  Z_to_bv n (RV.read_bytes M (ad + c) w) = Z_to_bv n (RV.read_bytes M ad W / 2 ^ (8 * c)).
+Proof.
+  intros Hn Hc Hw. apply BVD.bv_eq. rewrite !BVD.Z_to_bv_unsigned. unfold BVD.bv_wrap, BVD.bv_modulus. rewrite Hn.
+  replace W with (Z.to_nat c + (w + (W - Z.to_nat c - w)))%nat by lia.
+  rewrite read_bytes_add, Z2Nat.id by lia.
+  pose proof (read_bytes_range M ad (Z.to_nat c)) as R. rewrite Z2Nat.id in R by lia.
+  rewrite (Z.mul_comm (2 ^ (8 * c))), Z.div_add by (apply Z.pow_nonzero; lia).
+  rewrite Z.div_small, Z.add_0_l by lia.
+  rewrite read_bytes_add, (Z.mul_comm (2 ^ (8 * Z.of_nat w))), Z.mod_add by (apply Z.pow_nonzero; lia).
+  rewrite Z.mod_small; [reflexivity|]. pose proof (read_bytes_range M (ad + c) w). lia.
+Qed.
+
+Ltac xpieces' M ad W := repeat match goal with |- context [RV.read_bytes M ?A ?n] =>
+    lazymatch A with context [Z_to_bv 64 (ad + ?k)] =>
+      let n' := eval vm_compute in n in
+      replace (RV.read_bytes M A n) with (RV.read_bytes M (bv_unsigned (Z_to_bv 64 (ad + k))) n') by reflexivity;
+      rewrite BVD.Z_to_bv_unsigned; unfold BVD.bv_wrap, BVD.bv_modulus;
+      rewrite (Z.mod_small (ad + k)) by (cbn [Z.of_N]; lia) end end;
+  repeat match goal with |- context [Z_to_bv ?n (RV.read_bytes M (ad + ?k) ?w)] =>
+    rewrite (read_piece' M ad k w W n) by (reflexivity || lia) end;
+  let R := fresh "R" in pose proof (read_bytes_range M ad W) as R;
+  let X := fresh "X" in set (X := RV.read_bytes M ad W) in *; clearbody X.
+
+Ltac xvalue_z :=
+  cbv -[Z_to_bv BVD.bv_extract MW.update_slice BVD.bv_zero_extend BVD.bv_sign_extend BVD.bv_0 Z.div Z.modulo Z.pow Riscv.rv64d.from_bytes_le Riscv.rv64d_types.Defs.bytes_of_bv];
+  repeat first [ rewrite from_bytes_le_1 | rewrite from_bytes_le_2 | rewrite from_bytes_le_4 | rewrite from_bytes_le_8 ];
+  repeat rewrite upd_full;
+  match goal with |- _ = Z_to_bv 64 ?X =>
+    repeat match goal with |- context [BVD.bv_0 ?n] => replace (BVD.bv_0 n) with (Z_to_bv n (X mod 2 ^ 0))
+           by (apply BVD.bv_eq; rewrite BVD.Z_to_bv_unsigned, Z.pow_0_r, Z.mod_1_r; reflexivity) end;
+    repeat (rewrite upd_piece by (reflexivity || lia)) end;
+  apply BVD.bv_eq; rewrite ?BVD.bv_zero_extend_unsigned', !BVD.Z_to_bv_unsigned; unfold BVD.bv_wrap, BVD.bv_modulus;
+  repeat match goal with |- context [2 ^ ?e] => let v := eval vm_compute in e in
+    tryif constr_eq e v then fail else change e with v end;
+  repeat match goal with H : context [2 ^ ?e] |- _ => let v := eval vm_compute in e in
+    tryif constr_eq e v then fail else change e with v in H end;
+  rewrite ?Z.pow_0_r, ?Z.div_1_r;
+  match goal with R : 0 <= ?X < _ |- _ => rewrite ?Zmod_mod, !(Z.mod_small X) by lia end; reflexivity.
+
+Ltac ldn_tac W :=
+  intros; match goal with |- context [unsigned (add ?x (repr ?off))] =>
+    let ad := fresh "ad" in let HV := fresh "HV" in let M := fresh "M" in
+    set (ad := unsigned (add x (repr off))) in *;
+    assert (HV : bv_unsigned (to_bv (add x (repr off))) = ad) by apply to_bv_unsigned;
+    clearbody ad; xrun_split;
+    do 2 f_equal; set (M := RV.s_mem _); clearbody M;
+    match goal with V := to_bv _ |- _ => xaddr V ad end; xpieces' M ad W; xvalue_z end.
+
+Lemma lb_a u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 1 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 1))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 1)) (ovl u mv)).
+Proof. ldn_tac 1%nat. Qed.
+
+
+Lemma lh_a1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 2 = 0 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 2))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2)) (ovl u mv)).
+Proof. ldn_tac 2%nat. Qed.
+
+Lemma lh_a2 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 2 = 1 -> unsigned (add x (repr off)) mod 16 < 15 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 2))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2)) (ovl u mv)).
+Proof. ldn_tac 2%nat. Qed.
+
+Lemma lh_b1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 16 = 15 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 2))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2)) (ovl u mv)).
+Proof. ldn_tac 2%nat. Qed.
+
+Lemma lw_a1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 4 = 0 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 4))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4)) (ovl u mv)).
+Proof. ldn_tac 4%nat. Qed.
+
+Lemma lw_a2 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 4 <> 0 -> unsigned (add x (repr off)) mod 16 <= 12 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 4))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4)) (ovl u mv)).
+Proof. ldn_tac 4%nat. Qed.
+
+Lemma lw_b1 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 2 = 1 -> 12 < unsigned (add x (repr off)) mod 16 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 4))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4)) (ovl u mv)).
+Proof. ldn_tac 4%nat. Qed.
+
+Lemma lw_b2 u mv rd a off x : (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> unsigned (add x (repr off)) mod 16 = 14 ->
+  xexec (Riscv.rv64d.execute (T.LOAD (Z_to_bv 12 off, ridx a, ridx rd, true, 4))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4)) (ovl u mv)).
+Proof. ldn_tac 4%nat. Qed.
+
+Lemma slice_low Y Q W j : Q = 2 ^ (8 * W) -> 0 <= j < W ->
+  Z_to_bv 8 (Y / 2 ^ (8 * j)) = Z_to_bv 8 ((Y mod Q) / 2 ^ (8 * j)).
+Proof.
+  intros -> Hj. apply BVD.bv_eq. rewrite !BVD.Z_to_bv_unsigned. unfold BVD.bv_wrap, BVD.bv_modulus. cbn [Z.of_N].
+  apply Z.bits_inj'; intros i Hi.
+  rewrite !testbit_mod_pow2 by lia. destruct (Z.ltb_spec i 8); cbn; [|reflexivity].
+  rewrite !Z.div_pow2_bits by lia. rewrite testbit_mod_pow2 by lia.
+  destruct (Z.ltb_spec (i + 8 * j) (8 * W)); [reflexivity|lia].
+Qed.
+Ltac sd_close' z ad Y :=
+  first [ sd_close z ad Y
+        | lazymatch goal with |- context [Y mod ?Q] =>
+            let W := lazymatch Q with 256 => constr:(1) | 65536 => constr:(2) | 4294967296 => constr:(4) end in
+            rewrite (slice_low Y Q W (z - ad)) by (reflexivity || lia);
+            let Y' := fresh "Y'" in set (Y' := Y mod Q); sd_close z ad Y' end ].
+Ltac sdn_tac :=
+  intros; lazymatch goal with |- context [unsigned (add ?x (repr ?off))] =>
+    let ad := fresh "ad" in set (ad := unsigned (add x (repr off))) in *;
+    assert (bv_unsigned (to_bv (add x (repr off))) = ad) by apply to_bv_unsigned;
+    clearbody ad; cbn [ast_of];
+    eexists; split; [ xrun_split; cbn [RV.s_regs RV.s_mem]; reflexivity |];
+    let V := fresh "V" in set (V := to_bv (add x (repr off))) in *;
+    let M := fresh "M" in match goal with |- context [RV.s_mem ?t] => set (M := RV.s_mem t) in * end; clearbody M;
+    xaddr V ad; xwaddr M ad;
+    unfold Riscv.rv64d.__id; repeat first [rewrite tb1 | rewrite tb2 | rewrite tb4 | rewrite tb8];
+    xdec_atoms; rewrite ?to_bv_unsigned;
+    lazymatch goal with |- context [unsigned ?y] =>
+      let Ry := fresh in pose proof (unsigned_range y) as Ry; rewrite modulus64 in Ry;
+      let Y := fresh "Y" in set (Y := unsigned y) in *; clearbody Y;
+      rewrite ?Z.div_1_r, ?(Z.mod_small Y) by lia;
+      let z := fresh "z" in intro z; rewrite !wb_spec; change (Z.of_nat 1) with 1; change (Z.of_nat 2) with 2;
+      change (Z.of_nat 4) with 4; change (Z.of_nat 8) with 8;
+      repeat match goal with |- context [if (?p <=? ?q) && (?r <? ?t) then _ else _] =>
+        let E := fresh in destruct ((p <=? q) && (r <? t)) eqn:E;
+        [apply andb_prop in E as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2|] end;
+      repeat match goal with E : (_ <=? _) && (_ <? _) = false |- _ =>
+        apply andb_false_iff in E as [E|E]; [apply Z.leb_gt in E|apply Z.ltb_ge in E] end;
+      try (match goal with |- context [if (?p <=? ?q) && (?r <? ?t) then _ else _] =>
+        rewrite (proj2 (andb_false_iff (p <=? q) (r <? t))) by (first [left; apply Z.leb_gt; lia | right; apply Z.ltb_ge; lia]) end; reflexivity);
+      try (exfalso; lia); try reflexivity;
+      try (rewrite andb_true_intro by (split; [apply Z.leb_le|apply Z.ltb_lt]; lia));
+      rewrite ?Zmod_mod; sd_close' z ad Y end end.
+Lemma sb_a u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 1 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 1))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 1 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sh_a1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 2 = 0 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 2))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sh_a2 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 2 = 1 -> unsigned (add x (repr off)) mod 16 < 15 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 2))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sh_b1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 2 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 16 = 15 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 2))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 2 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sw_a1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 4 = 0 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 4))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sw_a2 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 4 <> 0 -> unsigned (add x (repr off)) mod 16 <= 12 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 4))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sw_b1 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 2 = 1 -> 12 < unsigned (add x (repr off)) mod 16 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 4))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+Lemma sw_b2 u mv b a off x y : (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + 4 <= 2 ^ 32 ->
+  good (ovl u mv) -> xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y -> unsigned (add x (repr off)) mod 16 = 14 ->
+  exists m', xexec (Riscv.rv64d.execute (T.STORE (Z_to_bv 12 off, ridx b, ridx a, 4))) (ovl u mv) = XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) 4 (unsigned y) z.
+Proof. sdn_tac. Qed.
+
+
+Ltac case_fin := auto; try (Z.to_euclidean_division_equations; lia).
+
+Lemma exec_LOAD u mv m rd a off x : good (ovl u mv) -> (rd < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  xval a (ovl u mv) = to_bv x ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + Z.of_nat (msz_bytes m) <= 2 ^ 32 ->
+  xexec (Riscv.rv64d.execute (ast_of (LOAD m rd a off))) (ovl u mv) =
+    XDone Riscv.rv64d.RETIRE_SUCCESS
+      (wx rd (Z_to_bv 64 (RV.read_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) (msz_bytes m))) (ovl u mv)).
+Proof.
+  intros Hg Hrd Ha Ho Hx Hl Hh. destruct m; [| | |now apply exec_LD]; cbn [ast_of msz_bytes] in *.
+  all: set (ad := unsigned (add x (repr off))) in *.
+  - now apply lb_a.
+  - destruct (Z.eq_dec (ad mod 2) 0); [apply lh_a1; case_fin|].
+    destruct (Z_lt_dec (ad mod 16) 15); [apply lh_a2; case_fin|]. apply lh_b1; case_fin.
+  - destruct (Z.eq_dec (ad mod 4) 0); [apply lw_a1; case_fin|].
+    destruct (Z_le_dec (ad mod 16) 12); [apply lw_a2; case_fin|].
+    destruct (Z.eq_dec (ad mod 2) 1); [apply lw_b1; case_fin|]. apply lw_b2; case_fin.
+Qed.
+
+Lemma exec_STORE u mv m b a off x y : good (ovl u mv) -> (b < 32)%N -> (a < 32)%N -> -2048 <= off < 2048 ->
+  xval a (ovl u mv) = to_bv x -> xval b (ovl u mv) = to_bv y ->
+  0x80000000 <= unsigned (add x (repr off)) -> unsigned (add x (repr off)) + Z.of_nat (msz_bytes m) <= 2 ^ 32 ->
+  exists m', xexec (Riscv.rv64d.execute (ast_of (STORE m b a off))) (ovl u mv) =
+      XDone Riscv.rv64d.RETIRE_SUCCESS (RV.mkS (RV.s_regs (ovl u mv)) m') /\
+    forall z, m' z = RV.write_bytes (RV.s_mem (ovl u mv)) (unsigned (add x (repr off))) (msz_bytes m) (unsigned y) z.
+Proof.
+  intros Hg Hb Ha Ho Hx Hy Hl Hh. destruct m; [| | |now apply exec_SD]; cbn [ast_of msz_bytes] in *.
+  all: set (ad := unsigned (add x (repr off))) in *.
+  - now apply sb_a.
+  - destruct (Z.eq_dec (ad mod 2) 0); [apply sh_a1; case_fin|].
+    destruct (Z_lt_dec (ad mod 16) 15); [apply sh_a2; case_fin|]. apply sh_b1; case_fin.
+  - destruct (Z.eq_dec (ad mod 4) 0); [apply sw_a1; case_fin|].
+    destruct (Z_le_dec (ad mod 16) 12); [apply sw_a2; case_fin|].
+    destruct (Z.eq_dec (ad mod 2) 1); [apply sw_b1; case_fin|]. apply sw_b2; case_fin.
 Qed.

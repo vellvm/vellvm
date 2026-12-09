@@ -37,10 +37,10 @@ Section Check.
     | SFrameIndex _ => match n_args n with [] => mvt_eqb (n_ty n) I64 | _ => false end
     | SBin _ | SSetcc _ => Nat.eqb (List.length (n_args n)) 2
     | SCast _ => Nat.eqb (List.length (n_args n)) 1
-    | SLoad => negb (mvt_eqb (n_ty n) I1)
+    | SLoad m => 8 * Z.of_nat (mvt_bytes m) <=? bits (n_ty n)
     | SCall _ | SCopyFromReg _ => mvt_eqb (n_ty n) I64
     | SMach _ => false
-    | SCopyToReg _ | SStore => true
+    | SCopyToReg _ | SStore _ => true
     end.
 
   Definition dag_regs (d : sdag (opc T)) (sel : sdop (opc T) -> option vreg) : list vreg :=

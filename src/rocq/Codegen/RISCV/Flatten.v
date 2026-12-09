@@ -535,13 +535,13 @@ Definition rvm_exec (img : image) (ms : rvm_state) (i : rv_instr) : rvm_out :=
   match i with
   | RR f rd a b => RNext (mkRVM nxt (rset rd (rr_sem f (rget ms a) (rget ms b)) (regs ms)) (bytes ms))
   | RI f rd a imm => RNext (mkRVM nxt (rset rd (ri_sem f (rget ms a) imm) (regs ms)) (bytes ms))
-  | LD rd a off =>
-      let ad := unsigned (add (rget ms a) (repr off)) in
-      if in_stack img ad then RNext (mkRVM nxt (rset rd (repr (peek (bytes ms) ad 8)) (regs ms)) (bytes ms))
+  | LOAD m rd a off =>
+      let ad := unsigned (add (rget ms a) (repr off)) in let n := msz_bytes m in
+      if in_stack img ad n then RNext (mkRVM nxt (rset rd (repr (peek (bytes ms) ad n)) (regs ms)) (bytes ms))
       else RFail "load outside the stack"
-  | SD s a off =>
-      let ad := unsigned (add (rget ms a) (repr off)) in
-      if in_stack img ad then RNext (mkRVM nxt (regs ms) (poke (bytes ms) ad 8 (unsigned (rget ms s))))
+  | STORE m s a off =>
+      let ad := unsigned (add (rget ms a) (repr off)) in let n := msz_bytes m in
+      if in_stack img ad n then RNext (mkRVM nxt (regs ms) (poke (bytes ms) ad n (unsigned (rget ms s))))
       else RFail "store outside the stack"
   | BR f a b off => RNext (mkRVM (if br_sem f (rget ms a) (rget ms b) then p + off else nxt) (regs ms) (bytes ms))
   | JAL rd off => RNext (mkRVM (p + off) (rset rd (repr nxt) (regs ms)) (bytes ms))
@@ -751,14 +751,15 @@ Section Sim.
       rewrite <- Hpc in Hf.
       destruct o; cbn [lower_ai] in Hlow; try discriminate.
       apply enc_ok_inv in Hlow; subst ri.
-      destruct (MAbi.in_stack E (unsigned (add (rd T_rv rs b) (repr off))) 8) eqn:Hin.
-      + rewrite (src_next _ _ (S k, mkFS T_rv (rupd T_rv rs d (repr (peek m (unsigned (add (rd T_rv rs b) (repr off))) 8))) m)).
+      match goal with Hf : _ = Some (LOAD ?w0 _ _ _) |- _ => rename w0 into w end.
+      destruct (MAbi.in_stack E (unsigned (add (rd T_rv rs b) (repr off))) (msz_bytes w)) eqn:Hin.
+      + rewrite (src_next _ _ (S k, mkFS T_rv (rupd T_rv rs d (repr (peek m (unsigned (add (rd T_rv rs b) (repr off))) (msz_bytes w)))) m)).
         2:{ unfold asm_step. cbn [fs_regs fs_mem]. nth_rw Hk. cbn [of_opt]. rewrite bind_ret_l.
             cbn [frm_instr fs_regs fs_mem ld_spec T_rv rv_ld_spec]. rewrite Hin. cbv beta iota.
             rewrite !bind_ret_l. reflexivity. }
-        assert (Hin' : in_stack img (unsigned (add (rget ms (rnum b)) (repr off))) = true)
+        assert (Hin' : in_stack img (unsigned (add (rget ms (rnum b)) (repr off))) (msz_bytes w) = true)
           by (rewrite <- (rd_rel _ _ _ Hrel); exact Hin).
-        assert (HT : rvm_step img ms = RNext (mkRVM (pc ms + 4) (rset (rnum d) (repr (peek (bytes ms) (unsigned (add (rget ms (rnum b)) (repr off))) 8)) (regs ms)) (bytes ms))).
+        assert (HT : rvm_step img ms = RNext (mkRVM (pc ms + 4) (rset (rnum d) (repr (peek (bytes ms) (unsigned (add (rget ms (rnum b)) (repr off))) (msz_bytes w))) (regs ms)) (bytes ms))).
         { rewrite (rvm_step_fetch img ms _ Hnh Hno Hf). unfold rvm_exec. cbv zeta. rewrite Hin'. reflexivity. }
         rewrite (tgt_next img ms _ HT).
         apply mon_tau. eapply CIH; [exact Hst | | | exact Hm | exact Hra | exact Hstk].
@@ -771,14 +772,15 @@ Section Sim.
       rewrite <- Hpc in Hf.
       destruct o; cbn [lower_ai] in Hlow; try discriminate.
       apply enc_ok_inv in Hlow; subst ri.
-      destruct (MAbi.in_stack E (unsigned (add (rd T_rv rs b) (repr off))) 8) eqn:Hin.
-      + rewrite (src_next _ _ (S k, mkFS T_rv rs (poke m (unsigned (add (rd T_rv rs b) (repr off))) 8 (unsigned (rd T_rv rs s0))))).
+      match goal with Hf : _ = Some (STORE ?w0 _ _ _) |- _ => rename w0 into w end.
+      destruct (MAbi.in_stack E (unsigned (add (rd T_rv rs b) (repr off))) (msz_bytes w)) eqn:Hin.
+      + rewrite (src_next _ _ (S k, mkFS T_rv rs (poke m (unsigned (add (rd T_rv rs b) (repr off))) (msz_bytes w) (unsigned (rd T_rv rs s0))))).
         2:{ unfold asm_step. cbn [fs_regs fs_mem]. nth_rw Hk. cbn [of_opt]. rewrite bind_ret_l.
             cbn [frm_instr fs_regs fs_mem st_spec T_rv rv_st_spec]. rewrite Hin. cbv beta iota.
             rewrite !bind_ret_l. reflexivity. }
-        assert (Hin' : in_stack img (unsigned (add (rget ms (rnum b)) (repr off))) = true)
+        assert (Hin' : in_stack img (unsigned (add (rget ms (rnum b)) (repr off))) (msz_bytes w) = true)
           by (rewrite <- (rd_rel _ _ _ Hrel); exact Hin).
-        assert (HT : rvm_step img ms = RNext (mkRVM (pc ms + 4) (regs ms) (poke (bytes ms) (unsigned (add (rget ms (rnum b)) (repr off))) 8 (unsigned (rget ms (rnum s0)))))).
+        assert (HT : rvm_step img ms = RNext (mkRVM (pc ms + 4) (regs ms) (poke (bytes ms) (unsigned (add (rget ms (rnum b)) (repr off))) (msz_bytes w) (unsigned (rget ms (rnum s0)))))).
         { rewrite (rvm_step_fetch img ms _ Hnh Hno Hf). unfold rvm_exec. cbv zeta. rewrite Hin'. reflexivity. }
         rewrite (tgt_next img ms _ HT).
         apply mon_tau. eapply CIH; [exact Hst | | | | exact Hra | exact Hstk].

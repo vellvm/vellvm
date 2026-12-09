@@ -213,8 +213,8 @@ Section Proof.
     - destruct Hok as [_ ->]. apply norm_range; cbn; lia.
     - eapply Hr; [reflexivity | eassumption].
     - destruct k; apply norm_range, bits_nonneg.
-    - match goal with Hl : load _ _ _ = Some _ |- _ => apply load_range in Hl end.
-      destruct ty; cbn in *; try congruence; lia.
+    - match goal with Hl : load _ _ _ = Some _ |- _ => apply load_range in Hl as [Hl1 Hl2] end.
+      split; [exact Hl1|]. eapply Z.lt_le_trans; [exact Hl2|]. apply Z.pow_le_mono_r; [lia|exact Hok].
     - cbn in H. repeat leaf_step H. inversion H; subst. cbn. split; [|left; reflexivity].
       subst; apply unsigned64_range.
     - destruct Hok as (-> & Hk & _). unfold mach_eval in H.

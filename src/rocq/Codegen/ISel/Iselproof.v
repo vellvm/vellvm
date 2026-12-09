@@ -99,7 +99,7 @@ Section Checks.
     - now apply Nat.eqb_eq.
     - now apply Nat.eqb_eq.
     - now apply Nat.eqb_eq.
-    - destruct ty; cbn in *; congruence.
+    - now apply Z.leb_le.
     - now apply mvt_eqb_eq.
   Qed.
 
