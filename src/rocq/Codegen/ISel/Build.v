@@ -31,12 +31,12 @@ Definition cmp_of (c : icmp) : scond :=
   | Sgt => CSgt | Sge => CSge | Slt => CSlt | Sle => CSle
   end.
 
-Definition binop_of (o : ibinop) : option sbinop :=
+Definition binop_of (o : ibinop) : sbinop :=
   match o with
-  | Add _ _ => Some SAdd | Sub _ _ => Some SSub | Mul _ _ => Some SMul
-  | Shl _ _ => Some SShl | LShr _ => Some SSrl | AShr _ => Some SSra
-  | And => Some SAnd | Or _ => Some SOr | Xor => Some SXor
-  | _ => None
+  | Add _ _ => SAdd | Sub _ _ => SSub | Mul _ _ => SMul
+  | Shl _ _ => SShl | LShr _ => SSrl | AShr _ => SSra
+  | And => SAnd | Or _ => SOr | Xor => SXor
+  | UDiv _ => SUDiv | SDiv _ => SSDiv | URem => SURem | SRem => SSRem
   end.
 
 Section Build.
@@ -88,13 +88,9 @@ Section Build.
     : res (bst * nat) :=
     match i with
     | (IId x, INSTR_Op (OP_IBinop op _ e1 e2), _) =>
-        match binop_of op with
-        | Some o =>
-            do '(s, ns) <- operands s [e1; e2];
-            let '(s, n) := emit s (mkNode (SBin o) ns I64) in
-            do s <- def_local s x n; OK (s, nobj)
-        | None => Error "build: binop"
-        end
+        do '(s, ns) <- operands s [e1; e2];
+        let '(s, n) := emit s (mkNode (SBin (binop_of op)) ns I64) in
+        do s <- def_local s x n; OK (s, nobj)
     | (IId x, INSTR_Op (OP_ICmp _ c _ e1 e2), _) =>
         do '(s, ns) <- operands s [e1; e2];
         let '(s, n) := emit s (mkNode (SSetcc (cmp_of c)) ns I1) in

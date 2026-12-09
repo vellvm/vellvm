@@ -204,9 +204,10 @@ Section Combine.
   Qed.
 
   Lemma bin_zero_r o w x : 1 <= w -> 0 <= x < 2 ^ w ->
-    o <> SMul -> o <> SAnd -> eval_bin o w x 0 = x.
+    o <> SMul -> o <> SAnd -> o <> SUDiv -> o <> SSDiv -> o <> SURem -> o <> SSRem ->
+    eval_bin o w x 0 = x.
   Proof.
-    intros Hw Hx Hm Ha. unfold eval_bin.
+    intros Hw Hx Hm Ha Hd1 Hd2 Hr1 Hr2. unfold eval_bin.
     rewrite Z.mod_0_l by lia.
     destruct o; try congruence.
     - now rewrite Z.add_0_r, norm_small.

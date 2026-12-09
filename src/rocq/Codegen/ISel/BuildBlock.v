@@ -189,9 +189,9 @@ Section Sim2.
     isim2 ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md).
   Proof.
     intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi _ I HX Hp Hr Hs K.
-    cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[[_ Ht] Hop1] Hop2].
+    cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Ht Hop1] Hop2].
     apply is_i64_eq in Ht; subst t.
-    cbn -[emit operands def_local] in Hbi. destruct (binop_of op) as [o|] eqn:Ho; [|discriminate].
+    cbn -[emit operands def_local binop_of] in Hbi. set (o := binop_of op) in *.
     apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
     apply operands2 in Hops as (bsa & na & nb & H1 & H2 & ->).
     destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
@@ -213,7 +213,7 @@ Section Sim2.
     { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
     intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 _ Hk2 I2.
     apply br_lift_l. intros uv Huv.
-    edestruct binop_correct as [Huv1 Huv2]; [exact Ho|exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
+    edestruct binop_correct as [Huv1 Huv2]; [exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
     unfold brefines; cbv beta. rewrite bind_ret_l.
     destruct (emit_step Hp2 (grows_reach G3 Hr)) as (rem3 & -> & Hp3).
     destruct (sub_emit W1 (grows_sub G3 Hs)) as [_ Hf].

@@ -22,6 +22,10 @@ Import ListNotations.
 Example enc_add  : rv_encode (RR FADD 10 11 12) = Some 0x00c58533. Proof. reflexivity. Qed.
 Example enc_sub  : rv_encode (RR FSUB 10 11 12) = Some 0x40c58533. Proof. reflexivity. Qed.
 Example enc_mul  : rv_encode (RR FMUL 8 8 9) = Some 0x02940433. Proof. reflexivity. Qed.
+Example enc_div  : rv_encode (RR FDIV 10 11 12) = Some 0x02c5c533. Proof. reflexivity. Qed.
+Example enc_divu : rv_encode (RR FDIVU 10 11 12) = Some 0x02c5d533. Proof. reflexivity. Qed.
+Example enc_rem  : rv_encode (RR FREM 10 11 12) = Some 0x02c5e533. Proof. reflexivity. Qed.
+Example enc_remu : rv_encode (RR FREMU 10 11 12) = Some 0x02c5f533. Proof. reflexivity. Qed.
 Example enc_addi : rv_encode (RI FADDI 2 2 (-32)) = Some 0xfe010113. Proof. reflexivity. Qed.
 Example enc_srai : rv_encode (RI FSRAI 10 10 3) = Some 0x40355513. Proof. reflexivity. Qed.
 Example enc_ld   : rv_encode (LD 1 2 16) = Some 0x01013083. Proof. reflexivity. Qed.

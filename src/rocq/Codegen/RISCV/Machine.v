@@ -23,6 +23,7 @@ Definition rr_sem (f : rfun) (x y : i64) : i64 :=
   | FADD => add x y | FSUB => sub x y | FSLL => shl x s | FSLT => b64 (lt x y)
   | FSLTU => b64 (ltu x y) | FXOR => xor x y | FSRL => shru x s | FSRA => shr x s
   | FOR => or x y | FAND => and x y | FMUL => mul x y
+  | FDIV => rv_div x y | FDIVU => rv_divu x y | FREM => rv_rem x y | FREMU => rv_remu x y
   end.
 
 Definition ri_sem (f : ifun) (x : i64) (i : Z) : i64 :=

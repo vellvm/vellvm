@@ -103,6 +103,10 @@ Definition ast_of (i : rv_instr) : T.instruction :=
       T.MUL (ridx b, ridx a, ridx rd,
              {| T.mul_op_result_part := T.Low; T.mul_op_signed_rs1 := T.Signed;
                 T.mul_op_signed_rs2 := T.Signed |})
+  | RR FDIV rd a b => T.DIV (ridx b, ridx a, ridx rd, false)
+  | RR FDIVU rd a b => T.DIV (ridx b, ridx a, ridx rd, true)
+  | RR FREM rd a b => T.REM (ridx b, ridx a, ridx rd, false)
+  | RR FREMU rd a b => T.REM (ridx b, ridx a, ridx rd, true)
   | RR f rd a b =>
       let op := match f with
                 | FADD => T.ADD | FSUB => T.SUB | FSLL => T.SLL | FSLT => T.SLT | FSLTU => T.SLTU

@@ -246,6 +246,22 @@ Lemma decode_MUL rd a b s w : good s -> rv_encode (RR FMUL rd a b) = Some w -> h
   xexec (Riscv.rv64d.ext_decode (enc_bits (RR FMUL rd a b))) s = XDone (ast_of (RR FMUL rd a b)) s.
 Proof. intros Hg E Hh. xdecode. Qed.
 
+Lemma decode_DIV rd a b s w : good s -> rv_encode (RR FDIV rd a b) = Some w -> hint_free (RR FDIV rd a b) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (RR FDIV rd a b))) s = XDone (ast_of (RR FDIV rd a b)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_DIVU rd a b s w : good s -> rv_encode (RR FDIVU rd a b) = Some w -> hint_free (RR FDIVU rd a b) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (RR FDIVU rd a b))) s = XDone (ast_of (RR FDIVU rd a b)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_REM rd a b s w : good s -> rv_encode (RR FREM rd a b) = Some w -> hint_free (RR FREM rd a b) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (RR FREM rd a b))) s = XDone (ast_of (RR FREM rd a b)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
+Lemma decode_REMU rd a b s w : good s -> rv_encode (RR FREMU rd a b) = Some w -> hint_free (RR FREMU rd a b) = true ->
+  xexec (Riscv.rv64d.ext_decode (enc_bits (RR FREMU rd a b))) s = XDone (ast_of (RR FREMU rd a b)) s.
+Proof. intros Hg E Hh. xdecode. Qed.
+
 Lemma decode_ADDI rd a k s w : good s -> rv_encode (RI FADDI rd a k) = Some w -> hint_free (RI FADDI rd a k) = true ->
   xexec (Riscv.rv64d.ext_decode (enc_bits (RI FADDI rd a k))) s = XDone (ast_of (RI FADDI rd a k)) s.
 Proof. intros Hg E Hh. xdecode. Qed.
@@ -338,6 +354,10 @@ Proof.
   - exact (decode_OR _ _ _ _ _ Hg Ew Hh).
   - exact (decode_AND _ _ _ _ _ Hg Ew Hh).
   - exact (decode_MUL _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_DIV _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_DIVU _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_REM _ _ _ _ _ Hg Ew Hh).
+  - exact (decode_REMU _ _ _ _ _ Hg Ew Hh).
   - exact (decode_ADDI _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SLTI _ _ _ _ _ Hg Ew Hh).
   - exact (decode_SLTIU _ _ _ _ _ Hg Ew Hh).

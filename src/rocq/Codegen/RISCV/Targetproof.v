@@ -82,6 +82,10 @@ Lemma sel_binop_ok o va vb : 0 <= va < 2 ^ 64 -> 0 <= vb < 2 ^ 64 ->
 Proof.
   intros Ha Hb. destruct o; cbn [sel_binop rv_op_sem option_map]; f_equal; unfold eval_bin.
   all: unfold shl, shru, shr; try (rewrite and63, (unsigned_repr_small vb) by assumption).
+  all: try (unfold rv_div, rv_divu, rv_rem, rv_remu, divs, divu, mods, modu; rewrite eq_spec';
+            change (unsigned (Integers.zero : i64)) with 0; rewrite (unsigned_repr_small vb) by assumption;
+            destruct (vb =? 0); arith_in va vb; rewrite ?norm_sgn, ?norm_small by (assumption || lia);
+            reflexivity).
   all: unfold add, sub, mul, and, or, xor.
   all: arith_in va vb; reflexivity.
 Qed.

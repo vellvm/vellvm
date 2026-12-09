@@ -15,6 +15,10 @@ Definition eval_bin (o : sbinop) (w a b : Z) : Z :=
   | SAnd => Z.land a b | SOr => Z.lor a b | SXor => Z.lxor a b
   | SShl => Z.shiftl a (b mod w) | SSrl => Z.shiftr a (b mod w)
   | SSra => Z.shiftr (sgn w a) (b mod w)
+  | SUDiv => if b =? 0 then -1 else a / b
+  | SSDiv => if b =? 0 then -1 else Z.quot (sgn w a) (sgn w b)
+  | SURem => if b =? 0 then a else a mod b
+  | SSRem => if b =? 0 then sgn w a else Z.rem (sgn w a) (sgn w b)
   end.
 
 Definition eval_cond (c : scond) (w a b : Z) : bool :=

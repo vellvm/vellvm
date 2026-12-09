@@ -112,12 +112,6 @@ Fixpoint same_tys (ts us : list dtyp) : bool :=
   | _, _ => false
   end.
 
-Definition sup_ibinop (op : ibinop) : bool :=
-  match op with
-  | Add _ _ | Sub _ _ | Mul _ _ | And | Or _ | Xor | Shl _ _ | LShr _ | AShr _ => true
-  | _ => false
-  end.
-
 Definition sup_align (anns : list (annotation dtyp)) : bool :=
   forallb (fun a => match a with
                     | ANN_align n => Z.leb (Z.of_num_int n) 16
@@ -133,8 +127,9 @@ Section Sup.
   Definition sup_instr (lty : list (raw_id * dtyp)) (entry : bool)
     (i : instr_id * instr dtyp * list (metadata dtyp)) : bool :=
     match i with
-    | (IId _, INSTR_Op (OP_IBinop op t e1 e2), _) =>
-        sup_ibinop op && is_i64 t && op_is lty t e1 && op_is lty t e2
+    | (IId _, INSTR_Op (OP_IBinop _ t e1 e2), _) =>
+        (* every [ibinop] is supported *)
+        is_i64 t && op_is lty t e1 && op_is lty t e2
     | (IId _, INSTR_Op (OP_ICmp _ _ t e1 e2), _) => is_i64 t && op_is lty t e1 && op_is lty t e2
     | (IId _, INSTR_Alloca t anns, _) => entry && is_word t && sup_align anns
     | (IId _, INSTR_Load t (tp, p) anns, _) =>

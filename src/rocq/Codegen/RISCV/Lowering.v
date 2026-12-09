@@ -82,6 +82,7 @@ Definition sel_binop (o : sbinop) : ropc :=
   match o with
   | SAdd => RADD | SSub => RSUB | SMul => RMUL | SAnd => RAND | SOr => ROR | SXor => RXOR
   | SShl => RSLL | SSrl => RSRL | SSra => RSRA
+  | SUDiv => RDIVU | SSDiv => RDIV | SURem => RREMU | SSRem => RREM
   end.
 
 Definition sel_binop_imm (o : sbinop) (c : Z) : option ropc :=
@@ -90,7 +91,7 @@ Definition sel_binop_imm (o : sbinop) (c : Z) : option ropc :=
   | SAnd => opt_imm RANDI c | SOr => opt_imm RORI c | SXor => opt_imm RXORI c
   | SShl => Some (RSLLI (c mod 64)) | SSrl => Some (RSRLI (c mod 64))
   | SSra => Some (RSRAI (c mod 64))
-  | SMul => None
+  | SMul | SUDiv | SSDiv | SURem | SSRem => None
   end.
 
 (** [a] as base plus a 12-bit offset. *)

@@ -12,7 +12,8 @@ Definition rv_rfun (o : ropc) : option rfun :=
   match o with
   | RADD => Some FADD | RSUB => Some FSUB | RMUL => Some FMUL | RAND => Some FAND | ROR => Some FOR
   | RXOR => Some FXOR | RSLL => Some FSLL | RSRL => Some FSRL | RSRA => Some FSRA
-  | RSLT => Some FSLT | RSLTU => Some FSLTU | _ => None
+  | RSLT => Some FSLT | RSLTU => Some FSLTU
+  | RDIV => Some FDIV | RDIVU => Some FDIVU | RREM => Some FREM | RREMU => Some FREMU | _ => None
   end.
 
 Definition rv_ifun (o : ropc) : option (ifun * Z) :=

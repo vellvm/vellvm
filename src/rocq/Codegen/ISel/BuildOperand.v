@@ -109,21 +109,25 @@ Section Rel.
   Qed.
 
   (** *** Binary operations. *)
-  Lemma binop_correct j op so v1 v2 z1 z2 v :
-    binop_of op = Some so -> i64v v1 -> i64v v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
+  Lemma binop_correct j op v1 v2 z1 z2 v :
+    i64v v1 -> i64v v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
     eval_iop op (DTYPE_I 64) v1 v2 = raise_ret v ->
-    i64v v /\ vrel j v (eval_bin so 64 z1 z2).
+    i64v v /\ vrel j v (eval_bin (binop_of op) 64 z1 z2).
   Proof.
-    intros Hop H1 H2 R1 R2.
+    intros H1 H2 R1 R2.
     destruct v1 as [[p|sz1 x1| | | | | |] | |]; cbn in H1; try contradiction;
     destruct v2 as [[q|sz2 x2| | | | | |] | |]; cbn in H2; try contradiction;
     try subst sz1; try subst sz2;
-    destruct op; cbn in Hop; inversion Hop; subst; clear Hop; cbn;
+    destruct op; cbn;
     intros H; repeat match type of H with
                      | context [if ?b then _ else _] => destruct b eqn:?
                      end;
     inversion H; subst; cbn; split; auto; cbn in R1, R2; subst.
     all: rewrite Z_mod_modulus_eq, mod64; unfold eval_bin, norm; try reflexivity.
+    (* division and remainder: the divisor is non-zero *)
+    all: try (rewrite ?signed_zero in *;
+              match goal with H : (unsigned ?y =? 0) = false |- _ => rewrite H end;
+              rewrite ?signed_sgn; reflexivity).
     all: rewrite ?andb_true_r in *.
     all: match goal with
          | H : (unsigned ?y >=? 64) = false |- _ =>
@@ -666,8 +670,7 @@ Section Sim.
     intros W H. destruct i as [[[x|x] ins] md]; destruct ins;
       repeat match goal with p : (_ * _)%type |- _ => destruct p | p : texp _ |- _ => destruct p end;
       cbn -[emit def_local operands operand] in H; try discriminate.
-    - destruct op; cbn -[emit def_local operands operand] in H; try discriminate;
-        [destruct (binop_of iop); [|discriminate]|]; gfin W H.
+    - destruct op; cbn -[emit def_local operands operand] in H; try discriminate; gfin W H.
     - destruct e0; try discriminate. destruct id; try discriminate.
       destruct (lookup_raw id funs); [|discriminate]. gfin W H.
     - gfin W H.

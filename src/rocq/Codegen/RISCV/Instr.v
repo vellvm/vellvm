@@ -5,7 +5,8 @@ From Vellvm Require Import Utils.StringUtil.
 Import ListNotations.
 Open Scope Z_scope.
 
-Inductive rfun := FADD | FSUB | FSLL | FSLT | FSLTU | FXOR | FSRL | FSRA | FOR | FAND | FMUL.
+Inductive rfun := FADD | FSUB | FSLL | FSLT | FSLTU | FXOR | FSRL | FSRA | FOR | FAND | FMUL
+               | FDIV | FDIVU | FREM | FREMU.
 Inductive ifun := FADDI | FSLTI | FSLTIU | FXORI | FORI | FANDI | FSLLI | FSRLI | FSRAI.
 Inductive bfun := FBEQ | FBNE | FBLT | FBGE | FBLTU | FBGEU.
 
@@ -22,7 +23,7 @@ Definition rfun_code (f : rfun) : Z * Z :=          (* funct3, funct7 *)
   match f with
   | FADD => (0, 0) | FSUB => (0, 32) | FSLL => (1, 0) | FSLT => (2, 0) | FSLTU => (3, 0)
   | FXOR => (4, 0) | FSRL => (5, 0) | FSRA => (5, 32) | FOR => (6, 0) | FAND => (7, 0)
-  | FMUL => (0, 1)
+  | FMUL => (0, 1) | FDIV => (4, 1) | FDIVU => (5, 1) | FREM => (6, 1) | FREMU => (7, 1)
   end.
 
 Definition ifun_f3 (f : ifun) : Z :=
@@ -90,6 +91,7 @@ Definition rfun_mn (f : rfun) : string :=
   match f with
   | FADD => "add" | FSUB => "sub" | FSLL => "sll" | FSLT => "slt" | FSLTU => "sltu" | FXOR => "xor"
   | FSRL => "srl" | FSRA => "sra" | FOR => "or" | FAND => "and" | FMUL => "mul"
+  | FDIV => "div" | FDIVU => "divu" | FREM => "rem" | FREMU => "remu"
   end.
 Definition ifun_mn (f : ifun) : string :=
   match f with

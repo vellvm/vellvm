@@ -18,7 +18,7 @@ Definition mvt_eqb (a b : mvt) : bool :=
   match a, b with
   | I1, I1 | I8, I8 | I16, I16 | I32, I32 | I64, I64 => true | _, _ => false end.
 
-Inductive sbinop := SAdd | SSub | SMul | SAnd | SOr | SXor | SShl | SSrl | SSra.
+Inductive sbinop := SAdd | SSub | SMul | SAnd | SOr | SXor | SShl | SSrl | SSra | SUDiv | SSDiv | SURem | SSRem.
 Inductive scond  := CEq | CNe | CSlt | CSle | CSgt | CSge | CUlt | CUle | CUgt | CUge.
 Inductive scast  := CZext | CSext | CTrunc.
 

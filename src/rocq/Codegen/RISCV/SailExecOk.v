@@ -124,6 +124,86 @@ Proof.
   apply eqm_samerepr, eqm_mult; apply eqm_signed_unsigned.
 Qed.
 
+(** Division and remainder: Sail computes on [Z] and truncates to 64 bits. *)
+Lemma trunc64 P : bv_unsigned (Riscv.rv64d.to_bits_truncate 64 P) = P mod 2 ^ 64.
+Proof.
+  unfold Riscv.rv64d.to_bits_truncate. rewrite Ops.get_slice_int_eta.
+  transitivity (Z.modulo (Z.shiftr (P mod 2 ^ 64) 0) (2 ^ 64)); [reflexivity|]. rewrite Z.shiftr_0_r. apply Z.mod_mod. lia.
+Qed.
+Lemma sint_bv (x : i64) : @Ops.sint 64 (to_bv x) = signed x.
+Proof. unfold Ops.sint, MW.word_to_Z. apply to_bv_signed. Qed.
+Lemma uint_bv (x : i64) : @Ops.uint 64 (to_bv x) = unsigned x.
+Proof. unfold Ops.uint, MW.word_to_N. rewrite Z2N.id by apply BV.bv_unsigned_in_range. apply to_bv_unsigned. Qed.
+Lemma eq_zero (y : i64) : eq y zero = (unsigned y =? 0).
+Proof. unfold eq. change (unsigned (zero : i64)) with 0. destruct (Rocqlib.zeq _ _), (Z.eqb_spec (unsigned y) 0); congruence. Qed.
+
+Lemma v_div (x y : i64) :
+  Riscv.rv64d.to_bits_truncate 64
+    (if Riscv.rv64d.not false &&
+        ((if @Ops.sint 64 (to_bv y) =? 0 then - (1)
+          else Riscv.rv64d.quot_round_zero (@Ops.sint 64 (to_bv x)) (@Ops.sint 64 (to_bv y)))
+         >=? SailStdpp.Values.pow2 (Riscv.rv64d.xlen - 1))
+     then - SailStdpp.Values.pow2 (Riscv.rv64d.xlen - 1)
+     else if @Ops.sint 64 (to_bv y) =? 0 then - (1)
+          else Riscv.rv64d.quot_round_zero (@Ops.sint 64 (to_bv x)) (@Ops.sint 64 (to_bv y)))
+  = to_bv (rv_div x y).
+Proof.
+  apply BV.bv_eq. rewrite trunc64, to_bv_unsigned, !sint_bv. unfold rv_div, divs, Riscv.rv64d.quot_round_zero.
+  change (SailStdpp.Values.pow2 (Riscv.rv64d.xlen - 1)) with (2 ^ 63). cbn [Riscv.rv64d.not andb].
+  rewrite eq_zero, signed_zero. destruct (unsigned y =? 0) eqn:Ey; [reflexivity|].
+  rewrite unsigned_repr_eq, modulus64.
+  pose proof (signed_range x) as Rx. pose proof (signed_range y) as Ry.
+  unfold min_signed, max_signed in *. rewrite half_modulus64 in *.
+  assert (Hy : signed y <> 0) by (rewrite <- Z.eqb_neq, signed_zero; exact Ey).
+  (* the quotient reaches [2^63] only for [-2^63 / -1], where Sail clamps to [-2^63] *)
+  assert (Hq : Z.abs (Z.quot (signed x) (signed y)) <= Z.abs (signed x)).
+  { rewrite <- Z.quot_abs by exact Hy. rewrite Z.quot_div_nonneg by lia.
+    apply Z.div_le_upper_bound; nia. }
+  destruct (Z.geb_spec (Z.quot (signed x) (signed y)) (2 ^ 63)); [|reflexivity].
+  replace (Z.quot (signed x) (signed y)) with (2 ^ 63) by lia. reflexivity.
+Qed.
+
+Lemma v_divu (x y : i64) :
+  Riscv.rv64d.to_bits_truncate 64
+    (if Riscv.rv64d.not true &&
+        ((if @Ops.uint 64 (to_bv y) =? 0 then - (1)
+          else Riscv.rv64d.quot_round_zero (@Ops.uint 64 (to_bv x)) (@Ops.uint 64 (to_bv y)))
+         >=? SailStdpp.Values.pow2 (Riscv.rv64d.xlen - 1))
+     then - SailStdpp.Values.pow2 (Riscv.rv64d.xlen - 1)
+     else if @Ops.uint 64 (to_bv y) =? 0 then - (1)
+          else Riscv.rv64d.quot_round_zero (@Ops.uint 64 (to_bv x)) (@Ops.uint 64 (to_bv y)))
+  = to_bv (rv_divu x y).
+Proof.
+  apply BV.bv_eq. rewrite trunc64, to_bv_unsigned, !uint_bv. unfold rv_divu, divu, Riscv.rv64d.quot_round_zero.
+  cbn [Riscv.rv64d.not andb]. rewrite eq_zero.
+  destruct (unsigned y =? 0) eqn:Ey; rewrite unsigned_repr_eq, modulus64; [reflexivity|].
+  pose proof (unsigned_range x). pose proof (unsigned_range y). rewrite modulus64 in *.
+  rewrite Z.quot_div_nonneg by lia. reflexivity.
+Qed.
+
+Lemma v_rem (x y : i64) :
+  Riscv.rv64d.to_bits_truncate 64
+    (if @Ops.sint 64 (to_bv y) =? 0 then @Ops.sint 64 (to_bv x)
+     else Riscv.rv64d.rem_round_zero (@Ops.sint 64 (to_bv x)) (@Ops.sint 64 (to_bv y)))
+  = to_bv (rv_rem x y).
+Proof.
+  apply BV.bv_eq. rewrite trunc64, to_bv_unsigned, !sint_bv. unfold rv_rem, mods, Riscv.rv64d.rem_round_zero.
+  rewrite eq_zero, signed_zero. destruct (unsigned y =? 0); [|now rewrite unsigned_repr_eq, modulus64].
+  rewrite <- modulus64, <- unsigned_repr_eq, repr_signed. reflexivity.
+Qed.
+
+Lemma v_remu (x y : i64) :
+  Riscv.rv64d.to_bits_truncate 64
+    (if @Ops.uint 64 (to_bv y) =? 0 then @Ops.uint 64 (to_bv x)
+     else Riscv.rv64d.rem_round_zero (@Ops.uint 64 (to_bv x)) (@Ops.uint 64 (to_bv y)))
+  = to_bv (rv_remu x y).
+Proof.
+  apply BV.bv_eq. rewrite trunc64, to_bv_unsigned, !uint_bv. unfold rv_remu, modu, Riscv.rv64d.rem_round_zero.
+  rewrite eq_zero. pose proof (unsigned_range x). pose proof (unsigned_range y). rewrite modulus64 in *.
+  destruct (unsigned y =? 0) eqn:Ey; [now apply Z.mod_small|].
+  apply Z.eqb_neq in Ey. rewrite Z.rem_mod_nonneg by lia. rewrite unsigned_repr_eq, modulus64. reflexivity.
+Qed.
+
 (** ** [update_mip]: the timer interrupt becomes pending *)
 
 Definition is_mip (r : T.register) : bool :=
@@ -208,7 +288,8 @@ Lemma exec_RR t f rd a b x y : (0 < rd < 32)%N -> (a < 32)%N -> (b < 32)%N ->
 Proof.
   intros Hrd Ha Hb Hx Hy. destruct f; cbn [ast_of]; xgo; rewrite Hx, Hy; do 2 f_equal; cbn [rr_sem].
   all: first [ apply v_add | apply v_sub | apply v_sll_r | apply v_srl_r | apply v_sra_r | apply v_xor | apply v_or | apply v_and
-             | apply v_mul | rewrite v_slt; apply v_b64 | rewrite v_sltu; apply v_b64 ].
+             | apply v_mul | rewrite v_slt; apply v_b64 | rewrite v_sltu; apply v_b64
+             | apply v_div | apply v_divu | apply v_rem | apply v_remu ].
 Qed.
 
 Lemma exec_RI t f rd a x imm : (0 < rd < 32)%N -> (a < 32)%N -> imm12 f imm <> None ->

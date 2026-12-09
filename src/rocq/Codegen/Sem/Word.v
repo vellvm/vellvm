@@ -28,6 +28,13 @@ Proof. now rewrite unsigned_repr_eq, mod64. Qed.
 Lemma unsigned_repr_small (v : Z) : 0 <= v < 2 ^ 64 -> unsigned (repr v : i64) = v.
 Proof. intros. rewrite unsigned_repr_eq, mod64. now apply Z.mod_small. Qed.
 
+Lemma signed_zero (y : i64) : (signed y =? 0) = (unsigned y =? 0).
+Proof.
+  pose proof (unsigned64_range y). unfold signed. rewrite mod64. change (@half_modulus 64) with (2 ^ 63).
+  destruct (Rocqlib.zlt _ _); [reflexivity|].
+  destruct (Z.eqb_spec (unsigned y - 2 ^ 64) 0), (Z.eqb_spec (unsigned y) 0); first [reflexivity | exfalso; lia].
+Qed.
+
 Lemma and63 (y : i64) : unsigned (and y (repr 63)) = unsigned y mod 64.
 Proof.
   unfold and. rewrite unsigned_repr_eq, mod64, (unsigned_repr_eq 63), mod64.

@@ -7,7 +7,7 @@ Import ListNotations.
 Open Scope Z_scope.
 
 Inductive ropc :=
-| RADD | RSUB | RMUL | RAND | ROR | RXOR | RSLL | RSRL | RSRA | RSLT | RSLTU
+| RADD | RSUB | RMUL | RAND | ROR | RXOR | RSLL | RSRL | RSRA | RSLT | RSLTU | RDIV | RDIVU | RREM | RREMU
 | RADDI (imm : Z) | RSLTI (imm : Z) | RSLTIU (imm : Z) | RXORI (imm : Z) | RORI (imm : Z) | RANDI (imm : Z)
 | RSLLI (sh : Z) | RSRLI (sh : Z) | RSRAI (sh : Z)
 | RLD (off : Z) | RSD (off : Z)
@@ -15,6 +15,12 @@ Inductive ropc :=
 | RLI (imm : Z).
 
 Definition b64 (b : bool) : i64 := if b then one else zero.
+
+(** Division and remainder with RISC-V's results for a zero divisor; signed overflow wraps. *)
+Definition rv_div  (x y : i64) : i64 := if eq y zero then repr (-1) else divs x y.
+Definition rv_divu (x y : i64) : i64 := if eq y zero then repr (-1) else divu x y.
+Definition rv_rem  (x y : i64) : i64 := if eq y zero then x else mods x y.
+Definition rv_remu (x y : i64) : i64 := if eq y zero then x else modu x y.
 
 Definition rv_op_sem (o : ropc) (args : list i64) : option i64 :=
   match o, args with
@@ -25,6 +31,8 @@ Definition rv_op_sem (o : ropc) (args : list i64) : option i64 :=
   | RSRL, [x; y] => Some (shru x (and y (repr 63)))
   | RSRA, [x; y] => Some (shr x (and y (repr 63)))
   | RSLT, [x; y] => Some (b64 (lt x y)) | RSLTU, [x; y] => Some (b64 (ltu x y))
+  | RDIV, [x; y] => Some (rv_div x y) | RDIVU, [x; y] => Some (rv_divu x y)
+  | RREM, [x; y] => Some (rv_rem x y) | RREMU, [x; y] => Some (rv_remu x y)
   | RADDI i, [x] => Some (add x (repr i)) | RSLTI i, [x] => Some (b64 (lt x (repr i)))
   | RSLTIU i, [x] => Some (b64 (ltu x (repr i)))
   | RXORI i, [x] => Some (xor x (repr i)) | RORI i, [x] => Some (or x (repr i))
