@@ -183,97 +183,240 @@ Section Sim2.
     - exact IM.
   Qed.
 
-  Lemma binop_sim2 x op t e1 e2 md en defs :
-    sup_instr defs lty en ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md) = true ->
+  Local Ltac cb H := cbn -[emit operands operand def_local binop_of bin_ext ext_if ext_in emit_bin wbits
+                            cond_signed cmp_of] in H.
+
+  (** Two operands of type [t], each sign-extended if its flag says so. *)
+  Lemma ops2_sim j s ne st bs t w e1 e2 s1 s2 bsa na bsb nb bsc a bsd b bs' rem
+    (f : dvalue -> dvalue -> itree (CallL +' CgE) dvalue) (K : dvalue -> itree (CallL +' CgE) R1) :
+    int_bits t = Some (Zpos w) -> op_is lty t e1 = true -> op_is lty t e2 = true ->
+    operand vr bs (wbits t) e1 = OK (bsa, na) -> operand vr bsa (wbits t) e2 = OK (bsb, nb) ->
+    ext_if s1 SSra bsb (wbits t) na = (bsc, a) -> ext_if s2 SSra bsc (wbits t) nb = (bsd, b) ->
+    INV j s ne st bs -> POS bs rem -> grows T bsd bs' -> REACH bs' -> SUB bs' ->
+    (forall v1 v2 z1 z2 ne' rem', intv w v1 -> intv w v2 -> vrel j v1 z1 -> vrel j v2 z2 -> POS bsd rem' ->
+       PositiveMap.find a ne' = Some (if s1 then ext_z SSra (Zpos w) z1 else z1) ->
+       PositiveMap.find b ne' = Some (if s2 then ext_z SSra (Zpos w) z2 else z2) ->
+       node_ty T D a = I64 -> (a < b_next bsd)%positive -> (b < b_next bsd)%positive ->
+       INV j s ne' st bsd -> BR (ITree.bind (f v1 v2) K) (TG rem' ne' st)) ->
+    BR (ITree.bind (ITree.bind (lm_exp g s (Some t) e1) (fun v1 => ITree.bind (lm_exp g s (Some t) e2) (f v1))) K)
+      (TG rem ne st).
+  Proof.
+    intros Hti Hop1 Hop2 H1 H2 Ea Eb I Hp G Hr Hs K'.
+    assert (Hwb : wbits t = Zpos w) by (unfold wbits; now rewrite Hti).
+    pose proof (i_wf I) as W.
+    pose proof H1 as Ga. eapply operand_grows in Ga; [|exact W]. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+    pose proof H2 as Gb. eapply operand_grows in Gb; [|exact Wa]. pose proof (proj2 (proj2 (proj2 Gb)) Wa) as Wb.
+    pose proof Ea as Gc. eapply ext_if_grows in Gc; [|exact Wb]. pose proof (proj2 (proj2 (proj2 Gc)) Wb) as Wc.
+    pose proof Eb as Gd. eapply ext_if_grows in Gd; [|exact Wc].
+    assert (Gd' : grows T bsc bs') by (eapply grows_trans; [exact Gd|exact G]).
+    assert (Gc' : grows T bsb bs') by (eapply grows_trans; [exact Gc|exact Gd']).
+    assert (Gb' : grows T bsa bs') by (eapply grows_trans; [exact Gb|exact Gc']).
+    unfold brefines. rewrite bind_bind.
+    eapply operand_sim; [exact H1|exact Hop1|exact I|exact Hp|exact (grows_reach Gb' Hr)|exact (grows_sub Gb' Hs)|].
+    intros v1 z1 ne1 rem1 Hp1 Hz1 Hv1 Ht1 Hlt1 Hnt1 Hk1 I1.
+    unfold brefines; cbv beta. rewrite bind_bind.
+    eapply operand_sim; [exact H2|exact Hop2|exact I1|exact Hp1|exact (grows_reach Gc' Hr)|exact (grows_sub Gc' Hs)|].
+    intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 Hnt2 Hk2 I2.
+    unfold brefines; cbv beta.
+    assert (Iv1 : intv w v1) by (eapply vtyped_int; eauto).
+    assert (Iv2 : intv w v2) by (eapply vtyped_int; eauto).
+    assert (Hna : node_ty T D na = I64)
+      by (destruct Hnt1 as [?|H]; [auto|erewrite int_not_i1 in H by eassumption; discriminate]).
+    assert (Hnb : node_ty T D nb = I64)
+      by (destruct Hnt2 as [?|H]; [auto|erewrite int_not_i1 in H by eassumption; discriminate]).
+    rewrite Hwb in Ea, Eb.
+    pose proof (proj1 (proj2 (proj2 Gb))) as Lb. pose proof (proj1 (proj2 (proj2 Gc))) as Lc.
+    pose proof (proj1 (proj2 (proj2 Gd))) as Ld.
+    eapply ext_if_sim with (j := j) (s := s); [exact Ea|exact I2|exact Hp2|exact (grows_reach Gd' Hr)|
+      exact (grows_sub Gd' Hs)|rewrite Hk2 by exact Hlt1; exact Hz1|lia|exact Hna|].
+    intros ne3 rem3 Hp3 Hz3 Hlt3 Hnt3 Hk3 I3.
+    eapply ext_if_sim with (j := j) (s := s); [exact Eb|exact I3|exact Hp3|exact (grows_reach G Hr)|
+      exact (grows_sub G Hs)|rewrite Hk3 by exact Hlt2; exact Hz2|lia|exact Hnb|].
+    intros ne4 rem4 Hp4 Hz4 Hlt4 Hnt4 Hk4 I4.
+    eapply K'; [exact Iv1|exact Iv2|exact Hv1|exact Hv2|exact Hp4|rewrite Hk4 by exact Hlt3; exact Hz3|exact Hz4|
+      exact Hnt3|lia|exact Hlt4|exact I4].
+  Qed.
+
+  Lemma binop_sim2 x op t e1 e2 md en defs rets :
+    sup_instr defs rets lty en ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md) = true ->
     defs_typed lty ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md) ->
     isim2 ((IId x, INSTR_Op (OP_IBinop op t e1 e2)), md).
   Proof.
     intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi _ I HX Hp Hr Hs K.
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Ht Hop1] Hop2].
-    apply is_i64_eq in Ht; subst t.
-    cbn -[emit operands def_local binop_of] in Hbi. set (o := binop_of op) in *.
-    apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
-    apply operands2 in Hops as (bsa & na & nb & H1 & H2 & ->).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
+    unfold is_int in Ht. destruct (int_bits t) as [z0|] eqn:Hti; [|discriminate].
+    pose proof Hti as Hb0. apply int_bits_eq in Hb0 as (w & Htw & -> & Hw).
+    assert (Hwb : wbits t = Zpos w) by (unfold wbits; now rewrite Hti).
+    cb Hbi. destruct (bin_ext (binop_of op)) as [s1 s2] eqn:Hbe.
+    apply res_bind_ok in Hbi as ([bsa na] & H1 & Hbi). cb Hbi.
+    apply res_bind_ok in Hbi as ([bsb nb] & H2 & Hbi). cb Hbi.
+    destruct (ext_if s1 SSra bsb (wbits t) na) as [bsc a] eqn:Ea. cb Hbi.
+    destruct (ext_if s2 SSra bsc (wbits t) nb) as [bsd b] eqn:Eb. cb Hbi.
+    destruct (emit_bin bsd (binop_of op) a b) as [bse n0] eqn:En. cb Hbi.
+    destruct (ext_in SSrl bse (wbits t) n0) as [bsf n1] eqn:Ef. cb Hbi.
     apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
-    pose proof (i_wf I) as W.
-    pose proof (@operand_grows T vr bs bsa e1 na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
-    pose proof (@operand_grows T vr bsa bs1 e2 nb Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit T (mkNode (SBin o) [na; nb] I64) W1) as G2.
-    pose proof (emit_wf (mkNode (SBin o) [na; nb] I64) W1) as W2.
-    pose proof (@def_local_grows T vr _ x _ _ W2 Hdl) as G3.
-    cbn [lm_instr lm_exp]. unfold brefines. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    intros v1 z1 ne1 rem1 Hp1 Hz1 Hv1 Ht1 Hlt1 _ Hk1 I1.
-    unfold brefines; cbv beta. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; eauto|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
-    intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 _ Hk2 I2.
+    pose proof En as En'. unfold emit_bin in En'. apply emit_eq in En' as [Ebse En0].
+    assert (Wd : bwf bsd).
+    { pose proof (i_wf I) as W.
+      pose proof H1 as Ga. eapply operand_grows in Ga; [|exact W]. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+      pose proof H2 as Gb. eapply operand_grows in Gb; [|exact Wa]. pose proof (proj2 (proj2 (proj2 Gb)) Wa) as Wb.
+      pose proof Ea as Gc. eapply ext_if_grows in Gc; [|exact Wb]. pose proof (proj2 (proj2 (proj2 Gc)) Wb) as Wc.
+      pose proof Eb as Gd. eapply ext_if_grows in Gd; [|exact Wc]. exact (proj2 (proj2 (proj2 Gd)) Wc). }
+    pose proof En as Ge1. eapply emit_bin_grows in Ge1; [|exact Wd]. pose proof (proj2 (proj2 (proj2 Ge1)) Wd) as We.
+    pose proof Ef as Gf. eapply ext_in_grows in Gf; [|exact We]. pose proof (proj2 (proj2 (proj2 Gf)) We) as Wf.
+    pose proof Hdl as Gg. eapply def_local_grows in Gg; [|exact Wf].
+    assert (Gef : grows T bse bs3) by (eapply grows_trans; [exact Gf|exact Gg]).
+    assert (Gd' : grows T bsd bs3) by (eapply grows_trans; [exact Ge1|exact Gef]).
+    cbn [lm_instr]. unfold brefines. rewrite bind_bind. cbn [lm_exp].
+    eapply ops2_sim; [exact Hti|exact Hop1|exact Hop2|exact H1|exact H2|exact Ea|exact Eb|exact I|exact Hp|
+      exact Gd'|exact Hr|exact Hs|].
+    intros v1 v2 z1 z2 ne4 rem4 Iv1 Iv2 Hv1 Hv2 Hp4 Hza Hzb Hna Hla Hlb I4.
     apply br_lift_l. intros uv Huv.
-    edestruct binop_correct as [Huv1 Huv2]; [exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
+    rewrite Htw in Huv.
+    edestruct binop_correct as [Huv1 Huv2]; [exact Hw|exact Iv1|exact Iv2|exact Hv1|exact Hv2|exact Huv|].
     unfold brefines; cbv beta. rewrite bind_ret_l.
-    destruct (emit_step Hp2 (grows_reach G3 Hr)) as (rem3 & -> & Hp3).
-    destruct (sub_emit W1 (grows_sub G3 Hs)) as [_ Hf].
-    assert (Hz1' : PositiveMap.find na ne2 = Some z1) by (rewrite Hk2; auto).
-    unfold TGT at 1. rewrite (@eval_binnode T e fc objs sp D _ rem3 _ _ _ _ _ _ _ Hf Hz1' Hz2).
-    fold (TGT T e fc objs sp D rem3 (PositiveMap.add (b_next bs1) (eval_bin o 64 z1 z2) ne2) st).
-    eapply def_local_sim2; eauto using inv_emit.
-    - apply PositiveMap.gss.
-    - cbn; lia.
-    - left. unfold node_ty. now rewrite Hf.
-    - intros t Hx. rewrite (Hdt x (DTYPE_Base (DTYPE_I 64))) in Hx by (cbn; auto).
-      injection Hx as <-. exact Huv1.
+    eapply emit_bin_sim with (j := j) (s := s) (o := binop_of op) (a := a) (b := b);
+      [exact I4|exact Hp4|rewrite En; exact (grows_reach Gef Hr)|rewrite En; exact (grows_sub Gef Hs)|
+       exact Hza|exact Hzb|].
+    intros ne5 rem5 Hp5 Hz5 Hnt5 Hk5 I5. rewrite En in Hp5, I5. cbn [fst] in Hp5, I5.
+    eapply ext_sim with (j := j) (s := s); [exact Ef|exact I5|exact Hp5|exact (grows_reach Gg Hr)|
+      exact (grows_sub Gg Hs)|rewrite En0; exact Hz5|rewrite En0, Ebse; cbn; lia|rewrite En0; exact Hnt5|].
+    intros ne6 rem6 Hp6 Hz6 Hlt6 Hnt6 Hk6 I6.
+    eapply def_local_sim2; [exact Hdl|exact I6|exact Hp6|exact Hr|exact Hs|exact Hz6| |exact Hlt6|left; exact Hnt6| |].
+    - rewrite Hwb. unfold bin_z in Huv2. rewrite Hbe in Huv2. exact Huv2.
+    - intros t' Hx. rewrite (Hdt x t) in Hx by (cbn; auto). injection Hx as <-. eapply vtyped_int; eauto.
     - intros r ne' rem' _ Hp' I'. apply (K j); auto using jincl_refl. eapply xinv_mem; [|exact HX]; reflexivity.
   Qed.
 
-  Lemma icmp_sim2 x ss c t e1 e2 md en defs :
-    sup_instr defs lty en ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md) = true ->
+  Lemma icmp_sim2 x ss c t e1 e2 md en defs rets :
+    sup_instr defs rets lty en ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md) = true ->
     defs_typed lty ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md) ->
     isim2 ((IId x, INSTR_Op (OP_ICmp ss c t e1 e2)), md).
   Proof.
     intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi _ I HX Hp Hr Hs K.
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Ht Hop1] Hop2].
-    apply is_i64_eq in Ht; subst t.
-    cbn -[emit operands def_local] in Hbi.
-    apply res_bind_ok in Hbi as ([bs1 ns] & Hops & Hbi).
-    apply operands2 in Hops as (bsa & na & nb & H1 & H2 & ->).
-    destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
+    unfold is_int in Ht. destruct (int_bits t) as [z0|] eqn:Hti; [|discriminate].
+    pose proof Hti as Hb0. apply int_bits_eq in Hb0 as (w & Htw & -> & Hw).
+    cb Hbi.
+    apply res_bind_ok in Hbi as ([bsa na] & H1 & Hbi). cb Hbi.
+    apply res_bind_ok in Hbi as ([bsb nb] & H2 & Hbi). cb Hbi.
+    destruct (ext_if (cond_signed (cmp_of c)) SSra bsb (wbits t) na) as [bsc a] eqn:Ea. cb Hbi.
+    destruct (ext_if (cond_signed (cmp_of c)) SSra bsc (wbits t) nb) as [bsd b] eqn:Eb. cb Hbi.
+    destruct (emit bsd _) as [bse n0] eqn:He. apply emit_eq in He as [-> ->].
     apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
-    pose proof (i_wf I) as W.
-    pose proof (@operand_grows T vr bs bsa e1 na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
-    pose proof (@operand_grows T vr bsa bs1 e2 nb Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
-    pose proof (grows_emit T (mkNode (SSetcc (cmp_of c)) [na; nb] I1) W1) as G2.
-    pose proof (emit_wf (mkNode (SSetcc (cmp_of c)) [na; nb] I1) W1) as W2.
-    pose proof (@def_local_grows T vr _ x _ _ W2 Hdl) as G3.
-    cbn [lm_instr lm_exp]. unfold brefines. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; [exact G1|eapply grows_trans; eauto]|]; eauto. }
-    intros v1 z1 ne1 rem1 Hp1 Hz1 Hv1 Ht1 Hlt1 Hnt1 Hk1 I1.
-    unfold brefines; cbv beta. rewrite !bind_bind.
-    eapply operand_sim; eauto.
-    { eapply grows_reach; [eapply grows_trans; eauto|]; eauto. }
-    { eapply grows_sub; [eapply grows_trans; eauto|]; eauto. }
-    intros v2 z2 ne2 rem2 Hp2 Hz2 Hv2 Ht2 Hlt2 _ Hk2 I2.
+    assert (Wd : bwf bsd).
+    { pose proof (i_wf I) as W.
+      pose proof H1 as Ga. eapply operand_grows in Ga; [|exact W]. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+      pose proof H2 as Gb. eapply operand_grows in Gb; [|exact Wa]. pose proof (proj2 (proj2 (proj2 Gb)) Wa) as Wb.
+      pose proof Ea as Gc. eapply ext_if_grows in Gc; [|exact Wb]. pose proof (proj2 (proj2 (proj2 Gc)) Wb) as Wc.
+      pose proof Eb as Gd. eapply ext_if_grows in Gd; [|exact Wc]. exact (proj2 (proj2 (proj2 Gd)) Wc). }
+    pose proof (grows_emit T (mkNode (SSetcc (cmp_of c)) [a; b] I1) Wd) as G2.
+    pose proof (emit_wf (mkNode (SSetcc (cmp_of c)) [a; b] I1) Wd) as W2.
+    pose proof Hdl as G3. eapply def_local_grows in G3; [|exact W2].
+    assert (Gd' : grows T bsd bs3) by (eapply grows_trans; [exact G2|exact G3]).
+    cbn [lm_instr]. unfold brefines. rewrite bind_bind. cbn [lm_exp].
+    eapply ops2_sim; [exact Hti|exact Hop1|exact Hop2|exact H1|exact H2|exact Ea|exact Eb|exact I|exact Hp|
+      exact Gd'|exact Hr|exact Hs|].
+    intros v1 v2 z1 z2 ne4 rem4 Iv1 Iv2 Hv1 Hv2 Hp4 Hza Hzb Hna Hla Hlb I4.
     apply br_lift_l. intros uv Huv.
-    edestruct icmp_correct as [Huv1 Huv2]; [exact Ht1|exact Ht2|exact Hv1|exact Hv2|exact Huv|].
+    rewrite Htw in Huv.
+    edestruct icmp_correct as [Huv1 Huv2]; [exact Hw|exact Iv1|exact Iv2|exact Hv1|exact Hv2|exact Huv|].
     unfold brefines; cbv beta. rewrite bind_ret_l.
-    destruct (emit_step Hp2 (grows_reach G3 Hr)) as (rem3 & -> & Hp3).
-    destruct (sub_emit W1 (grows_sub G3 Hs)) as [_ Hf].
-    assert (Hz1' : PositiveMap.find na ne2 = Some z1) by (rewrite Hk2; auto).
-    assert (Hna : node_ty T D na = I64) by (destruct Hnt1 as [?|H]; [auto|discriminate]).
-    unfold TGT at 1. rewrite (@eval_setccnode T e fc objs sp D _ rem3 _ _ _ _ _ _ _ Hf Hna Hz1' Hz2).
-    fold (TGT T e fc objs sp D rem3 (PositiveMap.add (b_next bs1) (b2z (eval_cond (cmp_of c) 64 z1 z2)) ne2) st).
-    eapply def_local_sim2; eauto using inv_emit.
-    - apply PositiveMap.gss.
-    - cbn; lia.
-    - right. apply Hdt. cbn; auto.
-    - intros t Hx. rewrite (Hdt x i1t) in Hx by (cbn; auto).
+    destruct (emit_step Hp4 (grows_reach G3 Hr)) as (rem5 & -> & Hp5).
+    destruct (sub_emit Wd (grows_sub G3 Hs)) as [_ Hf].
+    unfold TGT at 1. rewrite (@eval_setccnode T e fc objs sp D _ rem5 _ _ _ _ _ _ _ Hf Hna Hza Hzb).
+    fold (TGT T e fc objs sp D rem5 (PositiveMap.add (b_next bsd)
+      (b2z (eval_cond (cmp_of c) 64 (if cond_signed (cmp_of c) then ext_z SSra (Zpos w) z1 else z1)
+                                    (if cond_signed (cmp_of c) then ext_z SSra (Zpos w) z2 else z2))) ne4) st).
+    eapply def_local_sim2; [exact Hdl|apply inv_emit; exact I4|exact Hp5|exact Hr|exact Hs|apply PositiveMap.gss|
+      exact Huv2|cbn; lia|right; apply Hdt; cbn; auto| |].
+    - intros t' Hx. rewrite (Hdt x i1t) in Hx by (cbn; auto).
       injection Hx as <-. exact Huv1.
     - intros r ne' rem' _ Hp' I'. apply (K j); auto using jincl_refl. eapply xinv_mem; [|exact HX]; reflexivity.
+  Qed.
+
+  Lemma conv_sim2 x c t1 e1 t2 md en defs rets :
+    sup_instr defs rets lty en ((IId x, INSTR_Op (OP_Conversion (CONV_Pure c) t1 e1 t2)), md) = true ->
+    defs_typed lty ((IId x, INSTR_Op (OP_Conversion (CONV_Pure c) t1 e1 t2)), md) ->
+    isim2 ((IId x, INSTR_Op (OP_Conversion (CONV_Pure c) t1 e1 t2)), md).
+  Proof.
+    intros Hsup Hdt j s ne st bs bs' nobj nobj' rem K1 Hbi _ I HX Hp Hr Hs K.
+    cbn in Hsup. apply andb_true_iff in Hsup as [Hsc Hop1].
+    unfold sup_conv in Hsc. destruct (int_bits t1) as [a1|] eqn:H1t; [|discriminate].
+    destruct (int_bits t2) as [a2|] eqn:H2t; [|discriminate].
+    pose proof H1t as Hb1. apply int_bits_eq in Hb1 as (w1 & Htw1 & -> & Hw1).
+    pose proof H2t as Hb2. apply int_bits_eq in Hb2 as (w2 & Htw2 & -> & Hw2).
+    assert (Hwb1 : wbits t1 = Zpos w1) by (unfold wbits; now rewrite H1t).
+    assert (Hwb2 : wbits t2 = Zpos w2) by (unfold wbits; now rewrite H2t).
+    assert (Hc : match c with Trunc _ _ => Zpos w2 < Zpos w1 | Zext _ | Sext => Zpos w1 < Zpos w2 | _ => False end)
+      by (destruct c; try discriminate; now apply Z.ltb_lt).
+    assert (Hty : forall t', find_ty lty x = Some t' -> forall v, intv w2 v -> vtyped t' v).
+    { intros t' Hx v Hv. rewrite (Hdt x t2) in Hx by (cbn; auto). injection Hx as <-. eapply vtyped_int; eauto. }
+    cb Hbi. apply res_bind_ok in Hbi as ([bsa na] & H1 & Hbi). cb Hbi.
+    pose proof (i_wf I) as W.
+    pose proof H1 as Ga. eapply operand_grows in Ga; [|exact W]. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+    cbn [lm_instr]. unfold brefines. rewrite bind_bind. cbn [lm_exp]. rewrite bind_bind.
+    (* the target value: the operand's, extended as [build] says *)
+    destruct (match c with
+        | Sext => let '(s, n) := ext_in SSra bsa (wbits t1) na in ext_in SSrl s (wbits t2) n
+        | Trunc _ _ => ext_in SSrl bsa (wbits t2) na
+        | _ => (bsa, na) end) as [bsb nb] eqn:Ec.
+    cb Hbi.
+    assert (Hmain : grows T bsa bsb /\ forall v z ne1 rem1 (Kc : dvalue -> itree (CallL +' CgE) R1),
+        intv w1 v -> vrel j v z -> PositiveMap.find na ne1 = Some z -> (na < b_next bsa)%positive ->
+        node_ty T D na = I64 -> INV j s ne1 st bsa -> POS bsa rem1 ->
+        (forall ne' rem', PositiveMap.find nb ne' = Some (conv_z c (Zpos w1) (Zpos w2) z) ->
+           (nb < b_next bsb)%positive -> node_ty T D nb = I64 -> POS bsb rem' -> INV j s ne' st bsb ->
+           BR (Kc v) (TG rem' ne' st)) ->
+        BR (Kc v) (TG rem1 ne1 st)).
+    { pose proof Ec as E. pose proof Hbi as Hd. rewrite Hwb1, Hwb2 in E.
+      pose proof Hd as Gd. apply res_bind_ok in Gd as (bs3 & Hdl & Gd). apply ok_inj in Gd. injection Gd as <- _.
+      destruct c; try contradiction; cbn iota in E.
+      - (* trunc *)
+        pose proof E as G. eapply ext_in_grows in G; [|exact Wa]. pose proof (proj2 (proj2 (proj2 G)) Wa) as Wb.
+        pose proof Hdl as G3. eapply def_local_grows in G3; [|exact Wb].
+        split; [exact G|]. intros v z ne1 rem1 Kc Iv Hv Hz Hlt Hnt I1 Hp1 Kc'.
+        eapply ext_sim with (j := j) (s := s); [exact E|exact I1|exact Hp1|exact (grows_reach G3 Hr)|
+          exact (grows_sub G3 Hs)|exact Hz|exact Hlt|exact Hnt|].
+        intros ne' rem' Hp' Hz' Hlt' Hnt' _ I'. apply Kc'; auto.
+      - (* zext *)
+        injection E as <- <-. split; [apply grows_refl|].
+        intros v z ne1 rem1 Kc Iv Hv Hz Hlt Hnt I1 Hp1 Kc'. apply Kc'; auto.
+      - (* sext *)
+        destruct (ext_in SSra bsa (Zpos w1) na) as [bsm nm] eqn:E1. cbn iota in E.
+        pose proof E1 as G1. eapply ext_in_grows in G1; [|exact Wa]. pose proof (proj2 (proj2 (proj2 G1)) Wa) as Wm.
+        pose proof E as G2. eapply ext_in_grows in G2; [|exact Wm]. pose proof (proj2 (proj2 (proj2 G2)) Wm) as Wb.
+        pose proof Hdl as G3. eapply def_local_grows in G3; [|exact Wb].
+        assert (G23 : grows T bsm bs3) by (eapply grows_trans; [exact G2|exact G3]).
+        split; [eapply grows_trans; [exact G1|exact G2]|].
+        intros v z ne1 rem1 Kc Iv Hv Hz Hlt Hnt I1 Hp1 Kc'.
+        eapply ext_sim with (j := j) (s := s); [exact E1|exact I1|exact Hp1|exact (grows_reach G23 Hr)|
+          exact (grows_sub G23 Hs)|exact Hz|exact Hlt|exact Hnt|].
+        intros ne2 rem2 Hp2 Hz2 Hlt2 Hnt2 _ I2.
+        eapply ext_sim with (j := j) (s := s); [exact E|exact I2|exact Hp2|exact (grows_reach G3 Hr)|
+          exact (grows_sub G3 Hs)|exact Hz2|exact Hlt2|exact Hnt2|].
+        intros ne' rem' Hp' Hz' Hlt' Hnt' _ I'. apply Kc'; auto. }
+    destruct Hmain as [Gb Sim].
+    apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
+    pose proof Hdl as G3. eapply def_local_grows in G3; [|exact (proj2 (proj2 (proj2 Gb)) Wa)].
+    assert (Gab : grows T bsa bs3) by (eapply grows_trans; [exact Gb|exact G3]).
+    eapply operand_sim; [exact H1|exact Hop1|exact I|exact Hp|exact (grows_reach Gab Hr)|exact (grows_sub Gab Hs)|].
+    intros v z ne1 rem1 Hp1 Hz Hv Ht Hlt Hnt Hk1 I1.
+    assert (Iv : intv w1 v) by (eapply vtyped_int; eauto).
+    assert (Hna : node_ty T D na = I64)
+      by (destruct Hnt as [?|H]; [auto|erewrite int_not_i1 in H by eassumption; discriminate]).
+    match goal with |- context [ITree.bind (EOU_to_itree (convert_pure c t1 v t2)) ?k] =>
+      eapply (Sim v z ne1 rem1 (fun v => ITree.bind (EOU_to_itree (convert_pure c t1 v t2)) k)) end;
+      [exact Iv|exact Hv|exact Hz|exact Hlt|exact Hna|exact I1|exact Hp1|].
+    intros ne' rem' Hz' Hlt' Hnt' Hp' I'.
+    unfold brefines; cbv beta. apply br_lift_l. intros uv Huv.
+    rewrite Htw1, Htw2 in Huv.
+    edestruct conv_correct as [Huv1 Huv2]; [exact Hc|exact Hw1|exact Hw2|exact Iv|exact Hv|exact Huv|].
+    unfold brefines; cbv beta. rewrite bind_ret_l.
+    eapply def_local_sim2; [exact Hdl|exact I'|exact Hp'|exact Hr|exact Hs|exact Hz'|exact Huv2|exact Hlt'|
+      left; exact Hnt'| |].
+    - intros t' Hx. exact (Hty t' Hx uv Huv1).
+    - intros r ne'' rem'' _ Hp'' I''. apply (K j); auto using jincl_refl. eapply xinv_mem; [|exact HX]; reflexivity.
   Qed.
 
   Lemma comment_sim2 x c md : isim2 ((IVoid x, INSTR_Comment c), md).
@@ -362,7 +505,7 @@ Section Blk.
     - eapply phis_ind; eauto.
   Qed.
 
-  Lemma block_sim2 (entry : bool) b sb nobj nobj' phis j s st from pred cur
+  Lemma block_sim2 (entry : bool) rt b sb nobj nobj' phis j s st from pred cur
       (K : lstate * (block_id + dvalue) -> itree (CallL +' CgE) R1) :
     build_block funs vr blks consts phis nobj b = OK (sb, nobj') ->
     bid_of blks (blk_id b) = OK cur ->
@@ -373,12 +516,12 @@ Section Blk.
     (blk_phis b = [] \/ cregs pred (s_regs st)) ->
     xinv objs sp spc j0 fs0 cm1 (frs objs entry nobj) j s (s_mem st) ->
     ((nobj + count_al (blk_code b) <= List.length objs)%nat \/ count_al (blk_code b) = O) ->
-    sup_term lty (map fst blks) (snd (fst (blk_term b))) = true ->
+    sup_term rt lty (map fst blks) (snd (fst (blk_term b))) = true ->
     Forall (isim2 RC RC' T e fc objs sp (sb_dag sb) g lty vr RR funs spc j0 fs0 cm1 entry) (blk_code b) ->
     (forall j' s' st' r o, jincl j j' ->
        xinv objs sp spc j0 fs0 cm1 (frs objs entry nobj') j' s' (s_mem st') ->
        regs_ok vr j' (l_env s') (s_regs st') -> typed_ok lty (l_env s') -> cregs cur (s_regs st') ->
-       term_rel objs sp blks j' st' r o -> BR (K (s', r)) (Ret o)) ->
+       term_rel objs sp blks rt j' st' r o -> BR (K (s', r)) (Ret o)) ->
     BR (ITree.bind (lm_block g b from s) K) (sd_block T e fc f sp pred cur st).
   Proof.
     intros Hb Hcur Hf Hph Hpred IR IT Hc X Hn Hsup Hcode Kc.

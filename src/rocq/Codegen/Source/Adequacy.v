@@ -29,30 +29,30 @@ Section Adequacy.
 
   Definition s0 : FusedS := (initial_state, ((Build_stack_frame Maps.empty None None, []), Maps.empty)).
 
-  Lemma interpreter_gen_split prog entry args p :
+  Lemma interpreter_gen_split prog entry rt args p :
     p = convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)) -> m_declarations p = [] ->
-    interpreter_gen (DTYPE_I 64) entry (Ret args) prog ≈ interp_mcfg (lm_init p entry >>= vellvm_k args) s0.
+    interpreter_gen rt entry (Ret args) prog ≈ interp_mcfg (lm_init p entry >>= vellvm_k rt args) s0.
   Proof.
     intros -> Hd.
-    assert (E : (ITree.bind (Ret args) (fun a => denote_vellvm (DTYPE_I 64) entry a
+    assert (E : (ITree.bind (Ret args) (fun a => denote_vellvm rt entry a
                   (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)))) : MCFGtop dvalue) ≈
-                lm_init (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog))) entry >>= vellvm_k args)
+                lm_init (convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog))) entry >>= vellvm_k rt args)
       by (rewrite Eqit.bind_ret_l; now apply denote_vellvm_split).
     unfold interp_mcfg, interp_intrinsics. rewrite <- E. reflexivity.
   Qed.
 
-  Theorem lmach_adequate prog entry args p :
+  Theorem lmach_adequate prog entry rt args p :
     p = convert_types (mcfg_of_tle (link PREDEFINED_FUNCTIONS prog)) -> supported p = true ->
     ruttc cutV FF1 FF4 FF6 (fun (x : Res dvalue) (y : dvalue * state) => snd x = fst y /\ fst (fst x) = snd y)
-      (interpreter_gen (DTYPE_I 64) entry (Ret args) prog) (lm_prog (DTYPE_I 64) p entry args).
+      (interpreter_gen rt entry (Ret args) prog) (lm_prog rt p entry args).
   Proof.
     intros Hp Hs. pose proof (supported_globals p Hs) as (_ & Hd & _).
-    rewrite (interpreter_gen_split prog entry args Hp Hd). unfold lm_prog.
+    rewrite (interpreter_gen_split prog entry rt args Hp Hd). unfold lm_prog.
     apply init_sim; [exact Hs | reflexivity |]. intros [m [ls g]] [defns addr] HQ.
     cbn [vellvm_k]. rewrite interp_mcfg_bind, denote_mcfg_vbody.
     set (tbl := IP.of_list defns). set (fundefs := IP.of_list (den_tbl defns)).
-    change (interp_mcfg (mrec (vbody fundefs) (Call (DTYPE_I 64) CC_Ccc addr args)) (m, (ls, g)))
-      with (interp_state interp_vellvm_h (interp ih (mrec (vbody fundefs) (Call (DTYPE_I 64) CC_Ccc addr args))) (m, (ls, g))).
+    change (interp_mcfg (mrec (vbody fundefs) (Call rt CC_Ccc addr args)) (m, (ls, g)))
+      with (interp_state interp_vellvm_h (interp ih (mrec (vbody fundefs) (Call rt CC_Ccc addr args))) (m, (ls, g))).
     rewrite interp_mrec_commute, (interp_state_mrec_split to_sf of_sf of_to_sf). unfold ITree.map.
     rewrite Eqit.bind_bind.
     eapply ruttc_bind.

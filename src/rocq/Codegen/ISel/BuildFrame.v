@@ -235,11 +235,20 @@ Qed.
 
 Lemma entry_tys_ok_sound {A} p entry (args : list (dtyp * A)) : entry_tys_ok p entry args = true ->
   forall k t a, nth_error (param_tys (call_sites p) entry) k = Some t -> nth_error args k = Some a ->
-    is_i64 t = true -> is_i64 (fst a) = true.
+    is_int t = true -> same_ty t (fst a) = true.
 Proof.
   unfold entry_tys_ok. generalize (param_tys (call_sites p) entry). intros ts.
   revert args. induction ts as [|t ts IH]; intros [|a0 args] H k t' a Ht Ha Hi;
     destruct k; cbn in *; try discriminate.
   - injection Ht as ->. injection Ha as ->. rewrite Hi in H. cbn in H. now apply andb_true_iff in H as [? _].
   - apply andb_true_iff in H as [_ H]. eauto.
+Qed.
+
+Lemma entry_ret_ok_sound p entry rt : entry_ret_ok p entry rt = true ->
+  is_int rt = true /\
+  forall d, In d (m_definitions p) -> dc_name (df_prototype d) = entry -> same_ty rt (ret_ty d) = true.
+Proof.
+  unfold entry_ret_ok. intros H. apply andb_true_iff in H as [Hi H]. split; [exact Hi|].
+  intros d Hd He. rewrite forallb_forall in H. specialize (H d Hd). rewrite He in H.
+  rewrite (proj2 (raw_eqb_eq entry entry) eq_refl) in H. exact H.
 Qed.

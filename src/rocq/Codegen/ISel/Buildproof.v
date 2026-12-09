@@ -334,7 +334,8 @@ Section Table.
   Lemma table_g : supported p = true ->
     forall f fn n, lookup_raw f (funs_of p) = Some fn -> arity_of (defs_of p) f = Some n ->
     exists fv, Maps.lookup f (snd (snd s)) = Some fv /\
-      forall df, lm_lookup fv (IP.of_list defns) = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n.
+      forall df, lm_lookup fv (IP.of_list defns) = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n /\
+        find_ty (rets_of p) f = Some (ret_ty df).
   Proof.
     intros Hs f fn n _ Hn. destruct (arity_of_def _ _ _ Hn) as (df0 & Hin & Hname & Hlen).
     pose proof HQ as (Hm & Ha & _).
@@ -343,6 +344,7 @@ Section Table.
     exists (DVALUE_Base (DVALUE_Pointer a)). split; [exact Hf|].
     intros df Hl. assert (En : dc_name (df_prototype df) = f) by (eapply lookup_name; eauto). split; [exact En|].
     assert (Hd : In df (m_definitions p)) by (eapply lm_lookup_in; eauto).
+    split; [|rewrite <- En; now apply rets_of_def].
     enough (df = df0) as -> by exact Hlen.
     apply (nodup_map_in (fun d => dc_name (df_prototype d)) (m_definitions p)); auto.
     - now apply names_nodup.
@@ -350,6 +352,26 @@ Section Table.
     - cbn. congruence.
   Qed.
 End Table.
+
+Lemma int_ops_int t es y u : In (y, u) (int_ops t es) -> is_int u = true.
+Proof.
+  unfold int_ops. destruct (is_int t) eqn:E; [|intros []]. intros H. apply in_flat_map in H as (e & _ & H).
+  repeat match type of H with In _ (match ?x with _ => _ end) => destruct x end;
+    try contradiction; destruct H as [H|[]]; injection H as _ <-; exact E.
+Qed.
+
+Lemma int_uses_int c y u : In (y, u) (int_uses c) -> is_int u = true.
+Proof.
+  unfold int_uses. intros H. apply in_flat_map in H as (b & _ & H).
+  apply in_app_or in H as [H|H]; [|apply in_app_or in H as [H|H]].
+  - apply in_flat_map in H as ([[x [fl t args]] md] & _ & H). eapply int_ops_int; eauto.
+  - apply in_flat_map in H as ([[iid i] md] & _ & H).
+    repeat match type of H with In _ (match ?x with _ => _ end) => destruct x end;
+      try contradiction; try (eapply int_ops_int; eassumption).
+    apply in_flat_map in H as ([[t e] attrs] & _ & H). eapply int_ops_int; eauto.
+  - repeat match type of H with In _ (match ?x with _ => _ end) => destruct x end;
+      try contradiction; eapply int_ops_int; eassumption.
+Qed.
 
 (** Call-site parameter types are words. *)
 Lemma param_word {opc} p sdp nm f k t : @build opc p = OK (sdp, nm) ->
@@ -359,7 +381,9 @@ Proof.
   unfold param_tys in Ht. destruct (find _ _) as [[f' ts]|] eqn:Hf; [|destruct k; discriminate].
   apply find_some in Hf as [Hin _]. unfold call_sites in Hin. apply in_app_or in Hin as [Hin|Hin].
   2:{ apply in_map_iff in Hin as (d & E & _). injection E as _ <-. unfold infer_tys in Ht. cbv zeta in Ht.
-      apply nth_error_In, in_map_iff in Ht as (x & <- & _). now destruct (mem_raw _ _). }
+      apply nth_error_In, in_map_iff in Ht as (x & <- & _).
+      destruct (find_ty _ x) as [t|] eqn:E; [|reflexivity]. rewrite find_ty_lookup in E. apply lookup_raw_in in E.
+      unfold is_word. now rewrite (int_uses_int _ _ _ E). }
   unfold real_sites in Hin.
   apply in_flat_map in Hin as (d & Hd & Hin). apply in_flat_map in Hin as (b & Hbk & Hin).
   apply in_flat_map in Hin as ([[iid ins] md] & Hi & Hin).
@@ -369,7 +393,7 @@ Proof.
   destruct ins; try contradiction. destruct fn0 as [tc fe].
   destruct fe; try contradiction. destruct id; try contradiction.
   destruct Hin as [E|[]]. injection E as <- <-.
-  assert (Hsi' : sup_instr (defs_of p) (lty_of p d) (raw_eqb (blk_id b) (init (df_instrs d)))
+  assert (Hsi' : sup_instr (defs_of p) (rets_of p) (lty_of p d) (raw_eqb (blk_id b) (init (df_instrs d)))
                    (IVoid 0%Z, INSTR_Call (tc, EXP_Ident (ID_Global id)) args anns obs, md) = true)
     by (destruct iid; exact Hsi). clear Hsi.
   destruct obs; [|discriminate]. cbn in Hsi'. repeat rewrite andb_true_iff in Hsi'.
@@ -392,21 +416,33 @@ Section Args.
   Context {Pa : Params}.
 
   Lemma ion_cases a : int_or_null a ->
-    (exists x : @bit_int 64, a = (DTYPE_Base (DTYPE_I 64), DVALUE_Base (DVALUE_I 64 x))) \/
+    (exists w (x : @bit_int w), a = (DTYPE_Base (DTYPE_I w), DVALUE_Base (DVALUE_I w x)) /\ In w [8; 16; 32; 64]%positive) \/
     (exists q, a = (DTYPE_Base DTYPE_Pointer, DVALUE_Base (DVALUE_Pointer q)) /\ ptr_to_int q = 0%Z).
   Proof.
     destruct a as [ta va]. unfold int_or_null. intros H.
     repeat (match goal with H : context [match ?x with _ => _ end] |- _ => destruct x; try contradiction end).
-    all: subst; eauto.
+    all: first [destruct H as [-> Hw]; left; do 2 eexists; split; [reflexivity|exact Hw]
+               | right; eexists; split; [reflexivity|assumption]].
   Qed.
 
-  Lemma ion_typed a : int_or_null a -> pv (snd a) /\ (is_i64 (fst a) = true -> i64v (snd a)).
-  Proof. intros H. destruct (ion_cases a H) as [(x & ->) | (q & -> & _)]; cbn; split; auto; discriminate. Qed.
+  Lemma ion_typed a : int_or_null a ->
+    pv (snd a) /\ forall t, is_int t = true -> same_ty t (fst a) = true -> vtyped t (snd a).
+  Proof.
+    intros H. destruct (ion_cases a H) as [(w & x & -> & Hw) | (q & -> & _)]; cbn [fst snd]; split.
+    - exact Hw.
+    - intros t _ Hs. eapply vtyped_same; [exact Hs|].
+      destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
+    - exact I.
+    - intros t Ht Hs. unfold is_int in Ht. unfold same_ty in Hs.
+      destruct (int_bits t); discriminate.
+  Qed.
 
   Lemma ion_vrel a : int_or_null a -> vrel (fun _ => Datatypes.None) (snd a) (unsigned (arg_word a)).
   Proof.
-    intros H. destruct (ion_cases a H) as [(x & ->) | (q & -> & Hq)]; cbn [snd arg_word vrel].
-    - change (repr (unsigned x)) with (u64 (unsigned x)). rewrite u64_small by apply unsigned64_range. reflexivity.
+    intros H. destruct (ion_cases a H) as [(w & x & -> & Hw) | (q & -> & Hq)]; cbn [snd arg_word vrel].
+    - change (repr (unsigned x)) with (u64 (unsigned x)). pose proof (unsigned_range_w x).
+      assert (2 ^ Zpos w <= 2 ^ 64)%Z by (apply Z.pow_le_mono_r; [lia|]; destruct Hw as [<-|[<-|[<-|[<-|[]]]]]; lia).
+      rewrite u64_small by lia. reflexivity.
     - unfold pimg. rewrite Hq. reflexivity.
   Qed.
 End Args.
@@ -421,18 +457,19 @@ Section Prog.
   Hypothesis sz_empty : store_size_dtyp (DTYPE_Struct true []) = 0%N.
   Context (T : TargetData).
 
-  Theorem build_correct (e : env) p entry args sdp nm main :
+  Theorem build_correct (e : env) p entry rt args sdp nm main :
     @build (opc T) p = OK (sdp, nm) -> fname_of p entry = Some main ->
     Forall int_or_null args ->
-    entry_arity_ok p entry args = true -> entry_tys_ok p entry args = true ->
+    entry_arity_ok p entry args = true -> entry_tys_ok p entry args = true -> entry_ret_ok p entry rt = true ->
     (0 <= stk_limit e <= stk_top e)%Z -> (stk_top e <= @max_unsigned 64)%Z ->
     (forall fn f, PositiveMap.find fn sdp = Some f -> (0 <= objs_size (sf_objs f) <= fsz e fn)%Z) ->
     ruttc (@TT1 CgE) cut_oom FF4 FF6
       (fun (x : dvalue * state) (y : i64 * cmem) => vrel_ret (fst x) (unsigned (fst y)))
-      (lm_prog (DTYPE_I 64) p entry args)
+      (lm_prog rt p entry args)
       (sd_prog T e sdp _ (CCall main (map arg_word args) cmem_empty (stk_top e))).
   Proof.
-    intros Hb Hm Hargs Har Hty [Hlim Hlt] Htop Hfsz.
+    intros Hb Hm Hargs Har Hty Hret [Hlim Hlt] Htop Hfsz.
+    destruct (entry_ret_ok_sound _ _ _ Hret) as [Hri Hrd].
     destruct (build_ok_funs _ _ _ Hb) as [Hs _].
     unfold lm_prog.
     eapply fin_ruttc with (Q := fun sx => Qinit p entry sx /\ ginv (fst sx)).
@@ -440,20 +477,21 @@ Section Prog.
     intros [[m [ls g]] [defns addr]] [HQ HG]. cbn beta iota.
     set (tbl := IP.of_list defns).
     set (j0 := fun _ : Z => @Datatypes.None Z).
-    assert (Hpre : cpre e tbl (funs_of p) (call_sites p) j0 (LCall (DTYPE_I 64) CC_Ccc addr args m)
+    assert (Hpre : cpre e tbl (funs_of p) (call_sites p) j0 (LCall rt CC_Ccc addr args m)
                      (CCall main (map arg_word args) cmem_empty (stk_top e))).
     { pose proof HQ as (_ & _ & He & _). cbn [snd] in He.
-      unfold cpre. split; [reflexivity|]. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
+      unfold cpre. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
       - intros df Hl.
         assert (En : dc_name (df_prototype df) = entry) by (eapply lookup_name; eauto).
         assert (Hd : In df (m_definitions p)) by (eapply lm_lookup_in; eauto).
         unfold callee_ok. rewrite En. split; [exact Hm|]. split; [eapply entry_arity_ok_sound; eauto|].
+        split; [|split; [exact Hri|exact (Hrd df Hd En)]].
         intros k t a Hk Ha.
         assert (Hw : is_word t = true) by (eapply param_word; eauto).
         assert (Hio : int_or_null a) by (rewrite Forall_forall in Hargs; eapply Hargs, nth_error_In; eauto).
-        destruct (ion_typed a Hio) as [Hpv Hi64].
-        unfold is_word in Hw. destruct (is_i64 t) eqn:Ei; cbn in Hw.
-        + apply is_i64_eq in Ei. subst t. apply Hi64. eapply entry_tys_ok_sound; eauto.
+        destruct (ion_typed a Hio) as [Hpv Hint].
+        unfold is_word in Hw. apply orb_true_iff in Hw as [Hw|Hw].
+        + apply Hint; [exact Hw|]. eapply entry_tys_ok_sound; eauto.
         + apply is_ptr_eq in Hw. subst t. exact Hpv.
       - clear -Hargs. induction Hargs; constructor; auto. now apply ion_vrel.
       - intros a b i Hj. discriminate.
@@ -474,6 +512,8 @@ Section Prog.
       + exists j0. exact Hpre.
     - intros [v sm] [w cm'] Hq. apply ruttc_ret. cbn.
       destruct (Hq j0 Hpre) as (Hv & Hi & _).
+      unfold is_int in Hri. destruct (int_bits rt) as [zr|] eqn:Hb0; [|discriminate].
+      pose proof Hb0 as Hb1. apply int_bits_eq in Hb1 as (wr & _ & -> & _). apply (vtyped_int _ _ Hb0) in Hi.
       destruct v as [[]| |]; cbn in Hv, Hi |- *; tauto.
   Qed.
 End Prog.

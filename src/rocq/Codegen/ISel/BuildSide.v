@@ -150,13 +150,23 @@ Lemma supported_inv p : supported p = true ->
   nodup_raw (map fst (defs_of p)) = true /\
   forallb (fun '(f, ts) => same_tys ts (param_tys (call_sites p) f)) (real_sites p) = true /\
   forall df, In df (m_definitions p) ->
-    sup_cfg (defs_of p) (param_tys (call_sites p) (dc_name (df_prototype df))) (df_args df) (df_instrs df) = true.
+    sup_cfg (defs_of p) (rets_of p) (param_tys (call_sites p) (dc_name (df_prototype df))) (df_args df)
+      (ret_ty df) (df_instrs df) = true.
 Proof.
   unfold supported. cbv zeta. intros H. andb. split; [assumption|]. split; [assumption|].
   intros df Hdf.
   match goal with H : forallb (fun d => _) (m_definitions p) = true |- _ =>
     eapply forallb_forall in H; [|exact Hdf] end.
   cbv beta in *. andb. assumption.
+Qed.
+
+Lemma rets_of_def p d : supported p = true -> In d (m_definitions p) ->
+  find_ty (rets_of p) (dc_name (df_prototype d)) = Some (ret_ty d).
+Proof.
+  intros Hs Hd. destruct (supported_inv p Hs) as [Hnd _]. apply nodup_raw_NoDup in Hnd.
+  rewrite find_ty_lookup. apply lookup_raw_nodup.
+  - unfold rets_of. unfold defs_of in Hnd. rewrite map_map in *. exact Hnd.
+  - unfold rets_of. apply in_map_iff. eauto.
 Qed.
 
 Lemma supported_args8 p df : supported p = true -> In df (m_definitions p) ->
@@ -265,9 +275,10 @@ Proof. unfold vreg_of. destruct (lookup_raw x vr); [intros H; apply ok_inj in H;
 
 (** ** One supported CFG *)
 Section Cfg.
-  Context (defs : list (function_id * nat)) (ptys : list dtyp) (args : list raw_id) (c : cfg dtyp).
+  Context (defs : list (function_id * nat)) (rets : list (function_id * dtyp)) (ptys : list dtyp)
+    (args : list raw_id) (rt : dtyp) (c : cfg dtyp).
   Local Abbreviation lty := (local_tys ptys args c).
-  Hypothesis Hsup : sup_cfg defs ptys args c = true.
+  Hypothesis Hsup : sup_cfg defs rets ptys args rt c = true.
 
   Lemma cfg_top : NoDup (map blk_id (CFG.blks c)) /\ In (init c) (map blk_id (CFG.blks c)) /\
     NoDup (args ++ map fst (body_tys c)).
@@ -278,8 +289,8 @@ Section Cfg.
 
   Lemma cfg_blk b : In b (CFG.blks c) ->
     (raw_eqb (blk_id b) (init c) = true -> blk_phis b = []) /\
-    forallb (sup_instr defs lty (raw_eqb (blk_id b) (init c))) (blk_code b) = true /\
-    sup_term lty (map blk_id (CFG.blks c)) (snd (fst (blk_term b))) = true /\
+    forallb (sup_instr defs rets lty (raw_eqb (blk_id b) (init c))) (blk_code b) = true /\
+    sup_term rt lty (map blk_id (CFG.blks c)) (snd (fst (blk_term b))) = true /\
     (forall x fl t pargs md, In (x, Phi fl t pargs, md) (blk_phis b) ->
        forallb (fun '(_, ex) => op_is lty t ex) pargs = true).
   Proof.
@@ -338,10 +349,10 @@ Section Cfg.
   Qed.
 End Cfg.
 
-Lemma sup_instr_noalloca defs lty i : is_alloca i = true -> sup_instr defs lty false i = false.
+Lemma sup_instr_noalloca defs rets lty i : is_alloca i = true -> sup_instr defs rets lty false i = false.
 Proof. destruct i as [[[x|x] ins] md]; destruct ins; cbn; congruence. Qed.
 
-Lemma count_al_zero defs lty code : forallb (sup_instr defs lty false) code = true -> count_al code = O.
+Lemma count_al_zero defs rets lty code : forallb (sup_instr defs rets lty false) code = true -> count_al code = O.
 Proof.
   induction code as [|i code IH]; cbn [forallb]; intros H; [reflexivity|]. andb.
   rewrite count_al_cons, IH by assumption.
@@ -406,7 +417,7 @@ Proof.
   - lia.
 Qed.
 
-Lemma arg_match_mono vr blks K K' a en : incl K K' -> arg_match vr blks K a en -> arg_match vr blks K' a en.
+Lemma arg_match_mono vr blks K K' w a en : incl K K' -> arg_match vr blks K w a en -> arg_match vr blks K' w a en.
 Proof.
   destruct a, en. unfold arg_match. intros Hi [H1 [H2|(n & H3 & H4)]]; split; auto. right; eauto.
 Qed.
@@ -437,9 +448,9 @@ Proof.
     apply res_bind_ok in Hs as (r & Hr & Hs). apply vreg_of_lookup in Hr.
     apply res_bind_ok in Hs as ([[ents k'] m'] & Hf & Hs). cbv beta iota in Hs.
     apply ok_inj in Hs. subst a'.
-    assert (G : Forall2 (arg_match vr blks (C ++ k')) pargs ents /\ cinv n0 (C ++ k') m' /\ incl k k').
+    assert (G : Forall2 (arg_match vr blks (C ++ k') (wbits t)) pargs ents /\ cinv n0 (C ++ k') m' /\ incl k k').
     { refine (fold_res_ind0 _ (fun pre '(es, k1, q) =>
-        Forall2 (arg_match vr blks (C ++ k1)) pre es /\ cinv n0 (C ++ k1) q /\ incl k k1) _ _ _ Hf _ _ _).
+        Forall2 (arg_match vr blks (C ++ k1) (wbits t)) pre es /\ cinv n0 (C ++ k1) q /\ incl k k1) _ _ _ Hf _ _ _).
       + intros s [q e]. eexists. reflexivity.
       + intros pre' [q e] suf' [[es k1] q1] a2 _ (HA & HC1 & Hk1) Hs.
         cbv beta iota in Hs.
@@ -509,7 +520,7 @@ Section Fun.
       exists r, nth_error (sf_params sf) k = Some r /\ lookup_raw x (vr_of df) = Some r.
   Proof.
     intros Hs Hdf H. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
-    destruct (cfg_top _ _ _ _ Hsup) as (_ & _ & Hloc). bf H. cbn [sf_params].
+    destruct (cfg_top _ _ _ _ _ _ Hsup) as (_ & _ & Hloc). bf H. cbn [sf_params].
     apply res_map_ok in Hpar. split; [now apply NoDup_app_remove_r in Hloc|]. split.
     - symmetry. eapply Forall2_length; eauto.
     - intros k x Hk. destruct (Forall2_nth_l _ _ _ Hpar k x Hk) as (r & Hr & E).
@@ -521,7 +532,7 @@ Section Fun.
       nth_error (param_tys (call_sites p) (dc_name (df_prototype df))) k = Some t.
   Proof.
     intros Hs Hdf. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
-    intros k x t. now apply (param_ty _ _ _ _ Hsup).
+    intros k x t. now apply (param_ty _ _ _ _ _ _ Hsup).
   Qed.
 
   Lemma build_blocks p df (sf : sfun opc) nms :
@@ -537,7 +548,7 @@ Section Fun.
         (blk_id b <> init (df_instrs df) -> count_al (blk_code b) = O).
   Proof.
     intros Hs Hdf H. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
-    destruct (cfg_top _ _ _ _ Hsup) as (Hnd & Hinit & Hloc).
+    destruct (cfg_top _ _ _ _ _ _ Hsup) as (Hnd & Hinit & Hloc).
     unfold vr_of, blks_of, lty_of in *. bf H. cbn [sf_blocks].
     set (c := df_instrs df) in *.
     set (vr := number 1 (locals_of (df_args df) c)) in *.
@@ -548,7 +559,7 @@ Section Fun.
       find_ty lty x = Some t /\ forallb (fun '(_, ex) => op_is lty t ex) pargs = true).
     { intros b Hb x fl t pargs md Hx. split.
       - eapply lty_body; [exact Hsup|]. eapply body_phi; eauto.
-      - eapply (cfg_blk _ _ _ _ Hsup b Hb); eauto. }
+      - eapply (cfg_blk _ _ _ _ _ _ Hsup b Hb); eauto. }
     assert (G1 : Forall2 (fun b ps => Forall2 (phi_match lty vr blks consts) (blk_phis b) ps) (CFG.blks c) phis
                  /\ cinv n0 consts next).
     { refine (fold_res_ind0 _ (fun pre '(phis, consts, next) =>
@@ -594,11 +605,11 @@ Section Fun.
         { intros y Hy. apply (NoDup_map_mid (fun q => blk_id (fst q)) pre (b, ps) suf); [|exact Hy].
           rewrite Hpre. exact Hndc. }
         pose proof (build_block_nobj _ _ _ _ _ _ _ _ _ Hbb) as En.
-        destruct (cfg_blk _ _ _ _ Hsup b Hb) as (_ & Hci & _ & _). fold c in Hci.
+        destruct (cfg_blk _ _ _ _ _ _ Hsup b Hb) as (_ & Hci & _ & _). fold c in Hci.
         split.
         + destruct (raw_eqb (blk_id b) (init c)) eqn:E.
           * right. apply raw_eqb_eq in E. rewrite map_app. apply in_or_app. right. now left.
-          * rewrite (count_al_zero _ _ _ Hci), Nat.add_0_r in En. subst n'.
+          * rewrite (count_al_zero _ _ _ _ Hci), Nat.add_0_r in En. subst n'.
             destruct HN as [HN|HN]; [now left|]. right. rewrite map_app. apply in_or_app. now left.
         + intros b0 ps0 Hin. apply in_app_or in Hin as [Hin|[[= <- <-]|[]]].
           * destruct (HB b0 ps0 Hin) as (cur & sb0 & nb & nb' & H1 & H2 & H3 & H4).
@@ -618,13 +629,13 @@ Section Fun.
       unfold n0 in *. rewrite Nat2Pos.id in * by discriminate. unfold vr in *. rewrite length_number in *. lia.
     - intros b Hb. destruct (Forall2_in_combine _ _ _ _ G1 Hb) as (ps & Hc & HP).
       destruct (G2 b ps Hc) as (cur & sb & nb & nb' & H1 & H2 & H3 & H4).
-      destruct (cfg_blk _ _ _ _ Hsup b Hb) as (Hph0 & Hci & _ & _). fold c in Hph0, Hci.
+      destruct (cfg_blk _ _ _ _ _ _ Hsup b Hb) as (Hph0 & Hci & _ & _). fold c in Hph0, Hci.
       exists cur, sb, ps, nb, nb'. repeat split; auto.
       + apply Hph0. now apply raw_eqb_eq.
       + rewrite count_allocas_al. symmetry. apply count_sum; auto.
-        intros b' Hb' Ne. destruct (cfg_blk _ _ _ _ Hsup b' Hb') as (_ & Hci' & _ & _). fold c in Hci'.
+        intros b' Hb' Ne. destruct (cfg_blk _ _ _ _ _ _ Hsup b' Hb') as (_ & Hci' & _ & _). fold c in Hci'.
         assert (Ef : raw_eqb (blk_id b') (init c) = false) by (apply raw_eqb_neq; congruence).
-        rewrite Ef in Hci'. exact (count_al_zero _ _ _ Hci').
+        rewrite Ef in Hci'. exact (count_al_zero _ _ _ _ Hci').
       + intros Ne. eapply count_al_zero. rewrite (proj2 (raw_eqb_neq _ _) Ne) in Hci. exact Hci.
   Qed.
 
@@ -632,15 +643,15 @@ Section Fun.
   Lemma build_sup p df (sf : sfun opc) nms :
     supported p = true -> In df (m_definitions p) -> build_fun (funs_of p) df = OK (sf, nms) ->
     forall b, In b (CFG.blks (df_instrs df)) ->
-      sup_term (lty_of p df) (map fst (blks_of df)) (snd (fst (blk_term b))) = true /\
+      sup_term (ret_ty df) (lty_of p df) (map fst (blks_of df)) (snd (fst (blk_term b))) = true /\
       forall i, In i (blk_code b) ->
-        sup_instr (defs_of p) (lty_of p df) (raw_eqb (blk_id b) (init (df_instrs df))) i = true /\
+        sup_instr (defs_of p) (rets_of p) (lty_of p df) (raw_eqb (blk_id b) (init (df_instrs df))) i = true /\
         defs_typed (lty_of p df) i /\
         (forall iid t f args anns md, i = (iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns [], md) ->
            same_tys (map (fun '((t, _), _) => t) args) (param_tys (call_sites p) f) = true).
   Proof.
     intros Hs Hdf _ b Hb. pose proof (proj2 (proj2 (supported_inv p Hs)) df Hdf) as Hsup.
-    destruct (cfg_blk _ _ _ _ Hsup b Hb) as (_ & Hci & Ht & _).
+    destruct (cfg_blk _ _ _ _ _ _ Hsup b Hb) as (_ & Hci & Ht & _).
     unfold blks_of. rewrite number_fst. split; [exact Ht|].
     intros i Hi. split; [|split].
     - eapply forallb_forall in Hci; [exact Hci|exact Hi].

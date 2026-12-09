@@ -327,13 +327,13 @@ Section Attrs.
   Lemma pz_trans u v w : pz u v -> pz v w -> pz u w.
   Proof. unfold pz. intros [->| ->] [->| ->]; auto. Qed.
 
-  Lemma pz_i64v v w : i64v v -> pz v w -> i64v w.
+  Lemma pz_intv w v v' : intv w v -> pz v v' -> intv w v'.
   Proof. intros H [->| ->]; cbn; auto. Qed.
 
   Lemma pz_vrel j v w z : vrel j v z -> pz v w -> vrel j w z.
   Proof. intros H [->| ->]; cbn; auto. Qed.
 
-  Lemma range_i64 rg dt v : i64v v -> pz v (value_metadata_range rg dt v).
+  Lemma range_int w rg dt v : intv w v -> pz v (value_metadata_range rg dt v).
   Proof.
     unfold pz. intros H. destruct v as [b| |]; [|contradiction|contradiction].
     destruct rg as [rs|]; [|auto]. cbn [value_metadata_range].
@@ -341,7 +341,7 @@ Section Attrs.
     destruct (in_metadata_ranges _ _ _); auto.
   Qed.
 
-  Lemma attrs_i64 attrs dt v : i64v v -> pz v (value_attrs_poison attrs dt v).
+  Lemma attrs_int w attrs dt v : intv w v -> pz v (value_attrs_poison attrs dt v).
   Proof.
     unfold pz. intros H. destruct v as [b| |]; [|contradiction|contradiction].
     destruct b; try contradiction; unfold value_attrs_poison, value_attr_nofpclass, value_attr_range,
@@ -351,10 +351,10 @@ Section Attrs.
     all: destruct dt; cbn; auto.
   Qed.
 
-  Lemma apply_attrs_i64 attrs msg dt v w : i64v v -> apply_value_attrs attrs msg dt v = raise_ret w -> pz v w.
+  Lemma apply_attrs_int w attrs msg dt v v' : intv w v -> apply_value_attrs attrs msg dt v = raise_ret v' -> pz v v'.
   Proof.
     unfold apply_value_attrs. intros H. destruct (_ && _); [discriminate|].
-    intros E. apply rr_inj in E. subst w. now apply attrs_i64.
+    intros E. apply rr_inj in E. subst v'. now apply (attrs_int w).
   Qed.
 End Attrs.
 
@@ -435,8 +435,8 @@ Section Sim4.
     pose proof (next_key_gt (mem_of m) al _ Hr). lia.
   Qed.
 
-  Lemma alloca_sim2 x t anns md defs :
-    sup_instr defs lty entry ((IId x, INSTR_Alloca t anns), md) = true ->
+  Lemma alloca_sim2 x t anns md defs rets :
+    sup_instr defs rets lty entry ((IId x, INSTR_Alloca t anns), md) = true ->
     defs_typed lty ((IId x, INSTR_Alloca t anns), md) ->
     isim2 RC RC' T e fc objs sp D g lty vr RR funs spc j0 fs0 cm1 entry ((IId x, INSTR_Alloca t anns), md).
   Proof.
@@ -444,7 +444,7 @@ Section Sim4.
     specialize (Hno eq_refl).
     cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Hen Hw] _].
     assert (Hsz : store_size_dtyp t = 8%N /\ dtyp_eqb t DTYPE_Void = false).
-    { unfold is_word in Hw. apply orb_true_iff in Hw as [Hw|Hw];
+    { unfold is_slot in Hw. apply orb_true_iff in Hw as [Hw|Hw];
         [apply is_i64_eq in Hw|apply is_ptr_eq in Hw]; subst t; split; auto. }
     cbn -[emit def_local] in Hbi.
     destruct (emit bs _) as [bs1 n] eqn:Hem. apply emit_eq in Hem as [-> ->].
@@ -530,8 +530,8 @@ Section Sim4.
     - intros r ne' rem' _ Hp' I'. apply (K j'); auto. eapply xinv_mem; [|exact X1]; reflexivity.
   Qed.
 
-  Lemma load_sim2 x t tp p anns md defs en :
-    sup_instr defs lty en ((IId x, INSTR_Load t (tp, p) anns), md) = true ->
+  Lemma load_sim2 x t tp p anns md defs rets en :
+    sup_instr defs rets lty en ((IId x, INSTR_Load t (tp, p) anns), md) = true ->
     defs_typed lty ((IId x, INSTR_Load t (tp, p) anns), md) ->
     isim2 RC RC' T e fc objs sp D g lty vr RR funs spc j0 fs0 cm1 entry ((IId x, INSTR_Load t (tp, p) anns), md).
   Proof.
@@ -543,7 +543,7 @@ Section Sim4.
     destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
     apply res_bind_ok in Hbi as (bs3 & Hdl & Hbi). apply ok_inj in Hbi. injection Hbi as <- <-.
     pose proof (i_wf IV) as W.
-    pose proof (@operand_grows T vr bs bs1 p na W Hop1) as G1. pose proof (proj2 (proj2 (proj2 G1)) W) as W1.
+    pose proof (@operand_grows T vr bs bs1 _ p na W Hop1) as G1. pose proof (proj2 (proj2 (proj2 G1)) W) as W1.
     pose proof (grows_emit T (mkNode SLoad [na] I64) W1) as G2.
     pose proof (emit_wf (mkNode SLoad [na] I64) W1) as W2.
     pose proof (@def_local_grows T vr _ x _ _ W2 Hdl) as G3.
@@ -577,17 +577,17 @@ Section Sim4.
     assert (Hld : load (s_mem st) za 8 = Some (decode_le ts)).
     { unfold load. rewrite all_acc_true; [now rewrite peek_eq|].
       intros i Hi. destruct (HM _ _ (Z.of_nat i) Hja ltac:(lia)) as [Ha _]. exact Ha. }
-    clearbody ts. assert (Hv : i64v v /\ vrel j v (decode_le ts)).
-    { destruct (load_bytes_i64 sz_i64 F Hlts Hdv) as [-> | ->]; cbn [vrel i64v]; split; auto.
+    clearbody ts. assert (Hv : intv 64 v /\ vrel j v (decode_le ts)).
+    { destruct (load_bytes_i64 sz_i64 F Hlts Hdv) as [-> | ->]; cbn [vrel intv]; split; auto.
       pose proof (decode_le_range ts) as Hrg. rewrite Hlts in Hrg. change (2 ^ (8 * Z.of_nat 8)) with (2 ^ 64) in Hrg.
       rewrite unsigned_repr_eq, mod64, Z.mod_small by lia. reflexivity. }
     destruct Hv as [Hiv Hvz].
     unfold brefines; cbv beta iota. rewrite ?bind_bind.
     apply br_lift_l. intros w Hw.
     assert (Hpw : pz v w).
-    { eapply pz_trans; [apply range_i64; exact Hiv|]. eapply apply_attrs_i64; [|exact Hw].
-      eapply pz_i64v; [exact Hiv|]. apply range_i64; exact Hiv. }
-    assert (Hiw : i64v w) by (eapply pz_i64v; eauto).
+    { eapply pz_trans; [apply (range_int 64); exact Hiv|]. eapply (apply_attrs_int 64); [|exact Hw].
+      eapply pz_intv; [exact Hiv|]. apply (range_int 64); exact Hiv. }
+    assert (Hiw : intv 64 w) by (eapply pz_intv; eauto).
     unfold brefines; cbv beta. rewrite ?bind_bind.
     unfold assert_load_dereferenceable. destruct (load_metadata_dereferenceable md) as [[on nb]|].
     { destruct w as [wb| |]; try contradiction. destruct wb as [wp| | | | | | |]; try contradiction;
@@ -615,8 +615,8 @@ Section Sim4.
     - intros r ne' rem' _ Hp' I'. apply (K j); auto using jincl_refl. eapply xinv_mem; [|exact HX]; reflexivity.
   Qed.
 
-  Lemma store_sim2 y t v tp p anns md defs en :
-    sup_instr defs lty en ((IVoid y, INSTR_Store (t, v) (tp, p) anns), md) = true ->
+  Lemma store_sim2 y t v tp p anns md defs rets en :
+    sup_instr defs rets lty en ((IVoid y, INSTR_Store (t, v) (tp, p) anns), md) = true ->
     isim2 RC RC' T e fc objs sp D g lty vr RR funs spc j0 fs0 cm1 entry ((IVoid y, INSTR_Store (t, v) (tp, p) anns), md).
   Proof.
     intros Hsup j s ne st bs bs' nobj nobj' rem K1 Hbi _ IV HX Hp Hr Hs K.
@@ -628,8 +628,8 @@ Section Sim4.
     destruct (emit bs1 _) as [bs2 n] eqn:He. apply emit_eq in He as [-> ->].
     apply ok_inj in Hbi. injection Hbi as <- <-.
     pose proof (i_wf IV) as W.
-    pose proof (@operand_grows T vr bs bsa v nv W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
-    pose proof (@operand_grows T vr bsa bs1 p na Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
+    pose proof (@operand_grows T vr bs bsa _ v nv W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+    pose proof (@operand_grows T vr bsa bs1 _ p na Wa H2) as G1. pose proof (proj2 (proj2 (proj2 G1)) Wa) as W1.
     pose proof (grows_emit T (mkNode SStore [nv; na] I64) W1) as G2.
     cbn [lm_instr]. unfold brefines. rewrite !bind_bind.
     eapply operand_sim; eauto.

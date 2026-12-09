@@ -27,18 +27,84 @@ Definition brefines {D1 D2 R1 R2} (RCall : prerel D1 D2) (RCall' : postrel D1 D2
   ruttc (sum_pred1 FF1 TT1) (sum_pred1 FF1 cut_oom)
     (sum_prerel RCall FF4) (sum_postrel RCall' FF6) RR src tgt.
 
-(** [Build] emits constants already reduced modulo [2^64]. *)
+(** ** What [build] computes on 64-bit words. *)
+Lemma eval_bin_range o a b : 0 <= eval_bin o 64 a b < 2 ^ 64.
+Proof. apply norm_range. lia. Qed.
+
 Lemma norm64_mod (x : Z) : norm 64 (x mod 2 ^ 64) = norm 64 x.
 Proof. unfold norm. apply Z.mod_mod. lia. Qed.
 
-Lemma signed_sgn (x : i64) : signed x = sgn 64 (unsigned x).
+(** [ext_in o w]: the low [w] bits extended to 64, by [SSrl] (zero) or [SSra] (sign). *)
+Definition ext_z (o : sbinop) (w z : Z) : Z :=
+  if w =? 64 then z else eval_bin o 64 (eval_bin SShl 64 z (norm 64 (64 - w))) (norm 64 (64 - w)).
+
+Lemma ext_srl w r : 0 < w <= 64 -> 0 <= r < 2 ^ 64 -> ext_z SSrl w r = norm w r.
 Proof.
-  unfold sgn, signed. change (@half_modulus 64) with (2 ^ (64 - 1)).
-  change (@modulus 64) with (2 ^ 64).
-  destruct (zlt (unsigned x) (2 ^ (64 - 1))) as [Hl|Hl];
-    [rewrite (proj2 (Z.ltb_lt _ _) Hl)
-    |rewrite (proj2 (Z.ltb_ge _ _) (Z.ge_le _ _ Hl))]; reflexivity.
+  intros Hw Hr. unfold ext_z. destruct (Z.eqb_spec w 64) as [->|Hne].
+  - unfold norm. now rewrite Z.mod_small.
+  - destruct (pow_split w Hw) as (E & _ & _ & _ & P).
+    assert (Hk : norm 64 (64 - w) = 64 - w) by (unfold norm; apply Z.mod_small; lia).
+    rewrite Hk. unfold eval_bin, norm. rewrite (Z.mod_small (64 - w) 64) by lia.
+    rewrite Z.shiftl_mul_pow2, Z.shiftr_div_pow2 by lia.
+    rewrite E, Z.mul_mod_distr_r by (try apply Z.pow_pos_nonneg; lia).
+    rewrite Z.div_mul by lia. apply Z.mod_small.
+    pose proof (Z.mod_pos_bound r (2 ^ w) ltac:(apply Z.pow_pos_nonneg; lia)). nia.
 Qed.
+
+Lemma ext_sra w z : 0 < w <= 64 -> 0 <= z < 2 ^ w -> ext_z SSra w z = norm 64 (sgn w z).
+Proof.
+  intros Hw Hz. unfold ext_z. destruct (Z.eqb_spec w 64) as [->|Hne].
+  - unfold norm, sgn. destruct (Z.ltb_spec z (2 ^ (64 - 1))).
+    + now rewrite Z.mod_small.
+    + rewrite <- Zminus_mod_idemp_r, Z_mod_same_full, Z.sub_0_r. now rewrite Z.mod_small.
+  - destruct (pow_split w Hw) as (E & E63 & Ew & P1 & P).
+    assert (Hk : norm 64 (64 - w) = 64 - w) by (unfold norm; apply Z.mod_small; lia).
+    rewrite Hk. unfold eval_bin. unfold norm at 2. rewrite (Z.mod_small (64 - w) 64) by lia.
+    rewrite Z.shiftl_mul_pow2, Z.shiftr_div_pow2 by lia.
+    rewrite (Z.mod_small (z * 2 ^ (64 - w))) by nia.
+    f_equal. unfold sgn. change (64 - 1) with 63. rewrite E63.
+    destruct (Z.ltb_spec (z * 2 ^ (64 - w)) (2 ^ (w - 1) * 2 ^ (64 - w)));
+      destruct (Z.ltb_spec z (2 ^ (w - 1))); try nia.
+    + now rewrite Z.div_mul by lia.
+    + rewrite E. replace (z * 2 ^ (64 - w) - 2 ^ w * 2 ^ (64 - w)) with ((z - 2 ^ w) * 2 ^ (64 - w)) by ring.
+      now rewrite Z.div_mul by lia.
+Qed.
+
+Lemma sgn64_ext w z : 0 < w <= 64 -> 0 <= z < 2 ^ w -> sgn 64 (norm 64 (sgn w z)) = sgn w z.
+Proof.
+  intros Hw Hz. destruct (pow_split w Hw) as (E & E63 & Ew & P1 & P).
+  assert (2 ^ (w - 1) <= 2 ^ 63) by (apply Z.pow_le_mono_r; lia).
+  change (2 ^ 64) with (2 * 2 ^ 63) in E.
+  unfold sgn at 2 3. destruct (Z.ltb_spec z (2 ^ (w - 1))).
+  - unfold norm. rewrite Z.mod_small by lia. unfold sgn. change (64 - 1) with 63.
+    destruct (Z.ltb_spec z (2 ^ 63)); lia.
+  - unfold norm. rewrite <- (Z_mod_plus_full _ 1). rewrite Z.mod_small by lia.
+    unfold sgn. change (64 - 1) with 63. destruct (Z.ltb_spec (z - 2 ^ w + 1 * 2 ^ 64) (2 ^ 63)); lia.
+Qed.
+
+Lemma norm_sgn_zero w z : 0 < w <= 64 -> 0 <= z < 2 ^ w -> (norm 64 (sgn w z) =? 0) = (sgn w z =? 0).
+Proof.
+  intros Hw Hz. pose proof (@sgn64_ext w z Hw Hz) as E.
+  destruct (Z.eqb_spec (norm 64 (sgn w z)) 0) as [H|H]; destruct (Z.eqb_spec (sgn w z) 0) as [H'|H']; auto.
+  - rewrite H in E. change (sgn 64 0) with 0 in E. congruence.
+  - rewrite H' in H. change (norm 64 0) with 0 in H. congruence.
+Qed.
+
+(** A [w]-bit binary operation, comparison and conversion as [build] emits them. *)
+Definition bin_z (o : sbinop) (w a b : Z) : Z :=
+  let '(s1, s2) := bin_ext o in
+  ext_z SSrl w (eval_bin o 64 (if s1 then ext_z SSra w a else a) (if s2 then ext_z SSra w b else b)).
+
+Definition cond_z (c : scond) (w a b : Z) : Z :=
+  let sg := cond_signed c in
+  b2z (eval_cond c 64 (if sg then ext_z SSra w a else a) (if sg then ext_z SSra w b else b)).
+
+Definition conv_z (c : pure_conversion) (w1 w2 z : Z) : Z :=
+  match c with
+  | Sext => ext_z SSrl w2 (ext_z SSra w1 z)
+  | Trunc _ _ => ext_z SSrl w2 z
+  | _ => z
+  end.
 
 Section Rel.
   Context {Pa : Params}.
@@ -84,85 +150,108 @@ Section Rel.
     unfold pimg. destruct (_ =? 0); auto.
   Qed.
 
-  (** Values of an [i1] local: an [i1] or poison. *)
-  Definition i1v (v : dvalue) : Prop :=
+  (** Values of an integer local of [w] bits: an [iw] or poison. *)
+  Definition intv (w : positive) (v : dvalue) : Prop :=
     match v with
-    | DVALUE_Base (DVALUE_I sz _) => sz = 1%positive
+    | DVALUE_Base (DVALUE_I sz _) => sz = w
     | DVALUE_Base DVALUE_Poison => True
     | _ => False
     end.
 
-  Definition i64v (v : dvalue) : Prop :=
-    match v with
-    | DVALUE_Base (DVALUE_I sz _) => sz = 64%positive
-    | DVALUE_Base DVALUE_Poison => True
-    | _ => False
-    end.
-
-  (** *** Integer constants: [SConst c] is normalised modulo [2^64]. *)
-  Lemma int_const_correct (n : int_syntax) v :
-    denote_int_syntax_as_int (DTYPE_I 64) n = raise_ret v ->
-    i64v v /\ vrel (fun _ => None) v (norm 64 (denote_int_syntax n)).
+  (** *** Integer constants: [SConst c] holds [c] modulo [2^w]. *)
+  Lemma int_const_correct (w : positive) (n : int_syntax) v :
+    denote_int_syntax_as_int (DTYPE_I w) n = raise_ret v ->
+    intv w v /\ vrel (fun _ => None) v (norm (Zpos w) (denote_int_syntax n)).
   Proof.
     cbn. intros H; inversion H; subst; cbn. split; auto.
-    exact (Logic.eq_sym (unsigned_repr_norm _)).
+    exact (Logic.eq_sym (unsigned_repr_w _)).
   Qed.
 
   (** *** Binary operations. *)
-  Lemma binop_correct j op v1 v2 z1 z2 v :
-    i64v v1 -> i64v v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
-    eval_iop op (DTYPE_I 64) v1 v2 = raise_ret v ->
-    i64v v /\ vrel j v (eval_bin (binop_of op) 64 z1 z2).
+  Lemma binop_correct j op (w : positive) v1 v2 z1 z2 v : Zpos w <= 64 ->
+    intv w v1 -> intv w v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
+    eval_iop op (DTYPE_I w) v1 v2 = raise_ret v -> intv w v /\ vrel j v (bin_z (binop_of op) (Zpos w) z1 z2).
   Proof.
-    intros H1 H2 R1 R2.
+    intros Hw H1 H2 R1 R2. assert (Hw' : 0 < Zpos w <= 64) by lia.
     destruct v1 as [[p|sz1 x1| | | | | |] | |]; cbn in H1; try contradiction;
     destruct v2 as [[q|sz2 x2| | | | | |] | |]; cbn in H2; try contradiction;
-    try subst sz1; try subst sz2;
-    destruct op; cbn;
-    intros H; repeat match type of H with
-                     | context [if ?b then _ else _] => destruct b eqn:?
-                     end;
-    inversion H; subst; cbn; split; auto; cbn in R1, R2; subst.
-    all: rewrite Z_mod_modulus_eq, mod64; unfold eval_bin, norm; try reflexivity.
-    (* division and remainder: the divisor is non-zero *)
-    all: try (rewrite ?signed_zero in *;
-              match goal with H : (unsigned ?y =? 0) = false |- _ => rewrite H end;
-              rewrite ?signed_sgn; reflexivity).
+    try subst sz1; try subst sz2.
+    2-4: destruct op; cbn; intros H; repeat match type of H with
+                       | context [if ?b then _ else _] => destruct b eqn:?
+                       end; inversion H; subst; cbn; auto.
+    cbn. destruct (Pos.eq_dec w w) as [E|]; [|congruence].
+    rewrite (Eqdep_dec.UIP_dec Pos.eq_dec E eq_refl). cbn. cbn in R1, R2; subst z1 z2.
+    pose proof (unsigned_range_w x1) as Hx1. pose proof (unsigned_range_w x2) as Hx2.
+    destruct op; cbn; intros H; repeat match type of H with
+                       | context [if ?b then _ else _] => destruct b eqn:?
+                       end; inversion H; subst; cbn; split; auto.
+    all: unfold bin_z; cbn [bin_ext binop_of].
+    all: rewrite ?ext_sra by assumption.
+    all: rewrite ext_srl by (try apply eval_bin_range; assumption).
+    all: unfold add, sub, mul, and, or, xor, shl, shru, shr, divu, modu, divs, mods.
+    all: try rewrite unsigned_repr_w; unfold eval_bin; try rewrite norm_norm64 by assumption.
+    all: rewrite ?signed_sgn_w in *.
+    all: rewrite ?sgn64_ext by assumption.
+    all: rewrite ?norm_sgn_zero by assumption.
+    all: rewrite Z_mod_modulus_eq, modulus_w; unfold norm.
+    all: try reflexivity.
+    all: try (match goal with H : (?a =? 0) = false |- context [?a =? 0] => rewrite H end; reflexivity).
     all: rewrite ?andb_true_r in *.
-    all: match goal with
-         | H : (unsigned ?y >=? 64) = false |- _ =>
-             rewrite Z.geb_leb, Z.leb_gt in H;
-             pose proof (unsigned64_range y) as Hr2;
-             rewrite (Z.mod_small (unsigned y) 64) by lia
-         end; try reflexivity.
-    now rewrite signed_sgn.
+    (* shifts: the amount is below [w] *)
+    all: match goal with H : Z.geb _ _ = false |- _ =>
+           rewrite Z.geb_leb, Z.leb_gt in H; rewrite (Z.mod_small (unsigned x2) 64) by lia end; reflexivity.
   Qed.
 
   (** *** Integer comparisons: [SSetcc] yields [0]/[1], VeLLVM an [i1] (or poison). *)
-  Lemma icmp_correct j ss c v1 v2 z1 z2 v :
-    i64v v1 -> i64v v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
-    eval_icmp ss c (DTYPE_I 64) v1 v2 = raise_ret v ->
-    i1v v /\ vrel j v (b2z (eval_cond (cmp_of c) 64 z1 z2)).
+  Lemma icmp_correct j ss c (w : positive) v1 v2 z1 z2 v : Zpos w <= 64 ->
+    intv w v1 -> intv w v2 -> vrel j v1 z1 -> vrel j v2 z2 ->
+    eval_icmp ss c (DTYPE_I w) v1 v2 = raise_ret v -> intv 1 v /\ vrel j v (cond_z (cmp_of c) (Zpos w) z1 z2).
   Proof.
-    intros H1 H2 R1 R2.
+    intros Hw H1 H2 R1 R2. assert (Hw' : 0 < Zpos w <= 64) by lia.
     destruct v1 as [[p|sz1 x1| | | | | |] | |]; cbn in H1; try contradiction;
     destruct v2 as [[q|sz2 x2| | | | | |] | |]; cbn in H2; try contradiction;
     try subst sz1; try subst sz2; destruct c; cbn;
+    try (destruct (Pos.eq_dec w w) as [E|]; [|congruence];
+         rewrite (Eqdep_dec.UIP_dec Pos.eq_dec E eq_refl); cbn);
     intros H; inversion H; subst; cbn; try (split; exact I);
     cbn in R1, R2; subst;
     (destruct (ss && _); [split; exact I|]);
     (split; [repeat match goal with |- context [if ?b then _ else _] => destruct b end;
             exact (@Logic.eq_refl positive 1%positive)|]);
-    unfold eval_cond, cmp_of, cmpu, cmp, eq, lt, ltu; rewrite ?signed_sgn;
+    pose proof (unsigned_range_w x1); pose proof (unsigned_range_w x2);
+    unfold cond_z, cond_signed, eval_cond, cmp_of, cmpu, cmp, eq, lt, ltu;
+      rewrite ?signed_sgn_w, ?ext_sra, ?sgn64_ext by assumption;
       repeat match goal with
-             | |- context [zeq ?a ?b] => destruct (zeq a b)
-             | |- context [zlt ?a ?b] => destruct (zlt a b)
+             | |- context [Rocqlib.zeq ?a ?b] => destruct (Rocqlib.zeq a b)
+             | |- context [Rocqlib.zlt ?a ?b] => destruct (Rocqlib.zlt a b)
              end; cbn;
       repeat match goal with
              | |- context [?a =? ?b] => destruct (Z.eqb_spec a b)
              | |- context [?a <? ?b] => destruct (Z.ltb_spec a b)
              | |- context [?a <=? ?b] => destruct (Z.leb_spec a b)
              end; cbn; try reflexivity; lia.
+  Qed.
+
+  (** *** Conversions between integer widths. *)
+  Lemma conv_correct j c (w1 w2 : positive) v z v' :
+    match c with Trunc _ _ => Zpos w2 < Zpos w1 | Zext _ | Sext => Zpos w1 < Zpos w2 | _ => False end ->
+    Zpos w1 <= 64 -> Zpos w2 <= 64 -> intv w1 v -> vrel j v z ->
+    convert_pure c (DTYPE_I w1) v (DTYPE_I w2) = raise_ret v' ->
+    intv w2 v' /\ vrel j v' (conv_z c (Zpos w1) (Zpos w2) z).
+  Proof.
+    intros Hc H1 H2 Hv R. assert (P1 : 0 < Zpos w1 <= 64) by lia. assert (P2 : 0 < Zpos w2 <= 64) by lia.
+    destruct v as [[p|sz x| | | | | |] | |]; cbn in Hv; try contradiction; [subst sz|];
+      destruct c; try contradiction; cbn; rewrite ?Pos.eqb_refl; cbn.
+    all: try (intros H; inversion H; subst; cbn; split; exact I).
+    all: rewrite ?(proj2 (Pos.ltb_lt _ _) ltac:(lia)); cbn.
+    all: intros H; repeat match type of H with context [if ?b then _ else _] => destruct b end;
+         inversion H; subst; cbn; split; auto.
+    all: cbn in R; subst z; pose proof (unsigned_range_w x) as Hx; unfold conv_z.
+    all: assert (2 ^ Zpos w1 <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia).
+    all: rewrite Z_mod_modulus_eq, modulus_w.
+    - rewrite ext_srl by lia. reflexivity.
+    - symmetry. apply Z.mod_small. assert (2 ^ Zpos w1 <= 2 ^ Zpos w2) by (apply Z.pow_le_mono_r; lia). lia.
+    - rewrite signed_sgn_w, ext_sra, ext_srl, norm_norm64 by (try apply norm_range; lia). reflexivity.
   Qed.
 End Rel.
 
@@ -328,31 +417,57 @@ Qed.
 Lemma is_ptr_eq t : is_ptr t = true -> t = DTYPE_Base DTYPE_Pointer.
 Proof. destruct t as [b| |]; try discriminate; destruct b; try discriminate; reflexivity. Qed.
 
-Lemma same_ty_cls t t' : same_ty t t' = true ->
-  is_i64 t = is_i64 t' /\ is_i1 t = is_i1 t' /\ is_ptr t = is_ptr t'.
+Lemma int_bits_eq t z : int_bits t = Some z ->
+  exists w, t = DTYPE_Base (DTYPE_I w) /\ z = Zpos w /\ Zpos w <= 64.
 Proof.
-  unfold same_ty. intros H. repeat rewrite Bool.orb_true_iff, ?Bool.andb_true_iff in H.
-  destruct H as [[[H1 H2]|[H1 H2]]|[H1 H2]];
-    first [apply is_i64_eq in H1, H2 | apply is_i1_eq in H1, H2 | apply is_ptr_eq in H1, H2];
-    subst; auto.
+  destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn; intros H;
+    repeat match type of H with context [match ?p with _ => _ end] => destruct p; try discriminate end;
+    injection H as <-; eexists; repeat split; lia.
+Qed.
+
+Lemma int_not_i1 t z : int_bits t = Some z -> is_i1 t = false.
+Proof.
+  destruct t as [b| |]; try discriminate; destruct b; try discriminate; cbn; intros H;
+    repeat match type of H with context [match ?p with _ => _ end] => destruct p; try discriminate end;
+    reflexivity.
+Qed.
+
+Lemma same_ty_cls t t' : same_ty t t' = true ->
+  int_bits t = int_bits t' /\ is_i1 t = is_i1 t' /\ is_ptr t = is_ptr t'.
+Proof.
+  unfold same_ty. destruct (int_bits t) as [z|] eqn:E1, (int_bits t') as [z'|] eqn:E2; try discriminate.
+  - intros H. apply Z.eqb_eq in H; subst z'.
+    apply int_bits_eq in E1 as (w & -> & -> & _). apply int_bits_eq in E2 as (w' & -> & E & _).
+    injection E as ->. auto.
+  - intros H. repeat rewrite Bool.orb_true_iff, ?Bool.andb_true_iff in H.
+    destruct H as [[H1 H2]|[H1 H2]]; [apply is_i1_eq in H1, H2|apply is_ptr_eq in H1, H2]; subst; auto.
 Qed.
 
 Section Typed.
   Context {Pa : Params}.
 
-  (** Values of a [ptr] local: pointers, poison, or (entry arguments only) [i64]s; never wider. *)
+  (** Values of a [ptr] local: pointers, poison, or (entry arguments only) integers of a supported width. *)
   Definition pv (v : dvalue) : Prop :=
     match v with
     | DVALUE_Base (DVALUE_Pointer _) | DVALUE_Base DVALUE_Poison => True
-    | DVALUE_Base (DVALUE_I sz _) => sz = 64%positive
+    | DVALUE_Base (DVALUE_I sz _) => In sz [8; 16; 32; 64]%positive
     | _ => False
     end.
 
   Definition vtyped (t : dtyp) (v : dvalue) : Prop :=
-    if is_i64 t then i64v v else if is_i1 t then i1v v else if is_ptr t then pv v else True.
+    match int_bits t with
+    | Some w => intv (Z.to_pos w) v
+    | None => if is_i1 t then intv 1 v else if is_ptr t then pv v else True
+    end.
 
   Lemma vtyped_same t t' v : same_ty t t' = true -> vtyped t' v -> vtyped t v.
   Proof. intros H. apply same_ty_cls in H as (H1 & H2 & H3). unfold vtyped. now rewrite H1, H2, H3. Qed.
+
+  Lemma vtyped_same_r t t' v : same_ty t t' = true -> vtyped t v -> vtyped t' v.
+  Proof. intros H. apply same_ty_cls in H as (H1 & H2 & H3). unfold vtyped. now rewrite H1, H2, H3. Qed.
+
+  Lemma vtyped_int t w v : int_bits t = Some (Zpos w) -> vtyped t v <-> intv w v.
+  Proof. unfold vtyped. intros ->. reflexivity. Qed.
 End Typed.
 
 (** ** Source: reading locals. *)
@@ -477,12 +592,12 @@ Section Sim.
 
   Lemma i1t_ty t : same_ty t i1t = true -> is_i1 t = true.
   Proof.
-    unfold same_ty. cbn. destruct (is_i64 t), (is_i1 t), (is_ptr t); cbn; congruence.
+    unfold same_ty. cbn. destruct (int_bits t), (is_i1 t), (is_ptr t); cbn; congruence.
   Qed.
 
   (** *** Operands. *)
   Lemma operand_sim j s ne st bs bs' t ex n rem (k : dvalue -> itree (CallL +' CgE) R1) :
-    operand vr bs ex = OK (bs', n) -> op_is lty t ex = true ->
+    operand vr bs (wbits t) ex = OK (bs', n) -> op_is lty t ex = true ->
     inv j s ne st bs -> pos bs rem -> reach bs' -> sub bs' ->
     (forall v z ne' rem', pos bs' rem' -> PositiveMap.find n ne' = Some z -> vrel j v z ->
        vtyped t v -> (n < b_next bs')%positive -> (node_ty T D n = I64 \/ is_i1 t = true) ->
@@ -522,15 +637,18 @@ Section Sim.
     - apply ok_inj in Hop. apply emit_eq in Hop as [-> ->].
       destruct (emit_step Hp Hr) as (rem' & -> & Hp').
       destruct (sub_emit (i_wf I) Hs) as [_ Hf].
-      cbn in Hty. apply is_i64_eq in Hty; subst t.
+      cbn in Hty. unfold is_int in Hty. destruct (int_bits t) as [z0|] eqn:Ht0; [|discriminate].
+      pose proof Ht0 as Hb. apply int_bits_eq in Hb as (w & -> & -> & Hw).
       cbn [lm_exp]. apply br_lift_l. intros a Ha.
       edestruct int_const_correct as [Ht Hv]; [exact Ha|].
       unfold brefines, TGT. rewrite (@eval_const T e fc objs sp D _ _ _ _ _ Hf).
-      change 18446744073709551616 with (2 ^ 64) in *. rewrite norm64_mod.
-      fold (TGT rem' (PositiveMap.add (b_next bs) (norm 64 (denote_int_syntax x)) ne) st).
-      apply K with (z := norm 64 (denote_int_syntax x)); auto.
+      unfold wbits. rewrite Ht0. fold (norm (Zpos w) (denote_int_syntax x)).
+      rewrite norm_w64 by lia.
+      fold (TGT rem' (PositiveMap.add (b_next bs) (norm (Zpos w) (denote_int_syntax x)) ne) st).
+      apply K with (z := norm (Zpos w) (denote_int_syntax x)); auto.
       + apply PositiveMap.gss.
       + eapply vrel_mono; [|exact Hv]. intros ? ? H; discriminate.
+      + eapply vtyped_int; eauto.
       + cbn; lia.
       + left; unfold node_ty; now rewrite Hf.
       + intros k0 Hk0. apply PositiveMap.gso. lia.
@@ -573,7 +691,7 @@ Section Sim.
   Lemma grows_sub a b : grows a b -> sub b -> sub a.
   Proof. intros (_ & N & _) S. eapply nodes_le_trans; eauto. Qed.
 
-  Lemma operand_grows (bs : @bst (opc T)) bs' ex n : bwf bs -> operand vr bs ex = OK (bs', n) -> grows bs bs'.
+  Lemma operand_grows (bs : @bst (opc T)) bs' w ex n : bwf bs -> operand vr bs w ex = OK (bs', n) -> grows bs bs'.
   Proof.
     intros W H. destruct ex; cbn -[emit] in H; try discriminate.
     - destruct id as [y|y]; try discriminate.
@@ -599,6 +717,103 @@ Section Sim.
     eapply grows_trans; [apply grows_define|]. now apply grows_emit.
   Qed.
 
+  Lemma emit_bin_grows (bs : @bst (opc T)) o a b bs' n : bwf bs -> emit_bin bs o a b = (bs', n) -> grows bs bs'.
+  Proof. intros W H. apply emit_eq in H as [-> _]. now apply grows_emit. Qed.
+
+  Lemma ext_in_ne o (bs : @bst (opc T)) w n : (w =? 64) = false ->
+    ext_in o bs w n =
+    emit_bin (fst (emit_bin (fst (emit bs (mkNode (SConst (64 - w)) [] I64))) SShl n (b_next bs)))
+      o (b_next (fst (emit bs (mkNode (SConst (64 - w)) [] I64)))) (b_next bs).
+  Proof. intros E. unfold ext_in. rewrite E. reflexivity. Qed.
+
+  Lemma ext_in_grows o (bs : @bst (opc T)) w n bs' n' : bwf bs -> ext_in o bs w n = (bs', n') -> grows bs bs'.
+  Proof.
+    intros W H. destruct (w =? 64) eqn:E.
+    - unfold ext_in in H. rewrite E in H. injection H as <- _. apply grows_refl.
+    - rewrite ext_in_ne in H by exact E. unfold emit_bin in H. apply emit_eq in H as [-> _].
+      eapply grows_trans; [apply grows_emit; exact W|].
+      eapply grows_trans; [apply grows_emit; apply emit_wf; exact W|].
+      apply grows_emit; apply emit_wf; apply emit_wf; exact W.
+  Qed.
+
+  Lemma ext_if_grows c o (bs : @bst (opc T)) w n bs' n' : bwf bs -> ext_if c o bs w n = (bs', n') -> grows bs bs'.
+  Proof.
+    destruct c; cbn [ext_if]; [apply ext_in_grows|]. intros _ H. injection H as <- _. apply grows_refl.
+  Qed.
+
+  (** *** The nodes of an operation and of an extension. *)
+  Lemma emit_bin_sim j s ne st bs o a b za zb rem (K : itree (CallL +' CgE) R1) :
+    inv j s ne st bs -> pos bs rem -> reach (fst (emit_bin bs o a b)) -> sub (fst (emit_bin bs o a b)) ->
+    PositiveMap.find a ne = Some za -> PositiveMap.find b ne = Some zb ->
+    (forall ne' rem', pos (fst (emit_bin bs o a b)) rem' ->
+       PositiveMap.find (b_next bs) ne' = Some (eval_bin o 64 za zb) -> node_ty T D (b_next bs) = I64 ->
+       (forall k, (k < b_next bs)%positive -> PositiveMap.find k ne' = PositiveMap.find k ne) ->
+       inv j s ne' st (fst (emit_bin bs o a b)) -> BR K (TGT rem' ne' st)) ->
+    BR K (TGT rem ne st).
+  Proof.
+    unfold emit_bin. intros I Hp Hr Hs Ha Hb K'.
+    destruct (emit_step Hp Hr) as (rem' & -> & Hp').
+    destruct (sub_emit (i_wf I) Hs) as [_ Hf].
+    unfold brefines, TGT at 1. rewrite (@eval_binnode T e fc objs sp D _ rem' _ _ _ _ _ _ _ Hf Ha Hb).
+    fold (TGT rem' (PositiveMap.add (b_next bs) (eval_bin o 64 za zb) ne) st).
+    apply K'; auto.
+    - apply PositiveMap.gss.
+    - unfold node_ty. now rewrite Hf.
+    - intros k Hk. apply PositiveMap.gso. lia.
+    - now apply inv_emit.
+  Qed.
+
+  Lemma ext_sim j s ne st bs bs' o w n n' z rem (K : itree (CallL +' CgE) R1) :
+    ext_in o bs w n = (bs', n') -> inv j s ne st bs -> pos bs rem -> reach bs' -> sub bs' ->
+    PositiveMap.find n ne = Some z -> (n < b_next bs)%positive -> node_ty T D n = I64 ->
+    (forall ne' rem', pos bs' rem' -> PositiveMap.find n' ne' = Some (ext_z o w z) ->
+       (n' < b_next bs')%positive -> node_ty T D n' = I64 ->
+       (forall k, (k < b_next bs)%positive -> PositiveMap.find k ne' = PositiveMap.find k ne) ->
+       inv j s ne' st bs' -> BR K (TGT rem' ne' st)) ->
+    BR K (TGT rem ne st).
+  Proof.
+    intros E I Hp Hr Hs Hz Hlt Hnt K'. destruct (w =? 64) eqn:Ew.
+    - unfold ext_in in E. rewrite Ew in E. injection E as <- <-.
+      apply K'; auto. unfold ext_z. now rewrite Ew.
+    - rewrite ext_in_ne in E by exact Ew. unfold emit_bin in E. apply emit_eq in E as [-> ->].
+      set (nd1 := mkNode (SConst (64 - w)) [] I64 : snode (opc T)).
+      set (bs1 := fst (emit bs nd1)).
+      pose proof (i_wf I) as W. pose proof (emit_wf nd1 W) as W1.
+      pose proof (grows_emit (mkNode (SBin SShl) [n; b_next bs] I64) W1) as G1.
+      pose proof (grows_emit (mkNode (SBin o) [b_next bs1; b_next bs] I64)
+        (emit_wf (mkNode (SBin SShl) [n; b_next bs] I64) W1)) as G2.
+      destruct (emit_step (s := bs) (nd := nd1) Hp (grows_reach G1 (grows_reach G2 Hr))) as (rem1 & -> & Hp1).
+      destruct (sub_emit W (grows_sub G1 (grows_sub G2 Hs))) as [_ Hf1].
+      unfold brefines, TGT at 1. rewrite (@eval_const T e fc objs sp D _ _ _ _ _ Hf1).
+      fold (TGT rem1 (PositiveMap.add (b_next bs) (norm 64 (64 - w)) ne) st).
+      eapply emit_bin_sim with (j := j) (s := s) (bs := bs1) (o := SShl) (a := n) (b := b_next bs);
+        [apply inv_emit; exact I|exact Hp1|
+        exact (grows_reach G2 Hr)|exact (grows_sub G2 Hs)|rewrite PositiveMap.gso by lia; exact Hz|
+        apply PositiveMap.gss|].
+      intros ne2 rem2 Hp2 Hf2 _ Hk2 I2.
+      eapply emit_bin_sim with (j := j) (s := s) (o := o) (a := b_next bs1) (b := b_next bs);
+        [exact I2|exact Hp2|exact Hr|exact Hs|exact Hf2|
+        rewrite Hk2 by (cbn; lia); apply PositiveMap.gss|].
+      intros ne3 rem3 Hp3 Hf3 Hn3 Hk3 I3.
+      apply K'; auto.
+      + unfold ext_z. rewrite Ew. exact Hf3.
+      + cbn; lia.
+      + intros k Hk. rewrite Hk3, Hk2 by (cbn; lia). apply PositiveMap.gso. lia.
+  Qed.
+
+  Lemma ext_if_sim j s ne st bs bs' c o w n n' z rem (K : itree (CallL +' CgE) R1) :
+    ext_if c o bs w n = (bs', n') -> inv j s ne st bs -> pos bs rem -> reach bs' -> sub bs' ->
+    PositiveMap.find n ne = Some z -> (n < b_next bs)%positive -> node_ty T D n = I64 ->
+    (forall ne' rem', pos bs' rem' -> PositiveMap.find n' ne' = Some (if c then ext_z o w z else z) ->
+       (n' < b_next bs')%positive -> node_ty T D n' = I64 ->
+       (forall k, (k < b_next bs)%positive -> PositiveMap.find k ne' = PositiveMap.find k ne) ->
+       inv j s ne' st bs' -> BR K (TGT rem' ne' st)) ->
+    BR K (TGT rem ne st).
+  Proof.
+    destruct c; cbn [ext_if]; [apply ext_sim|].
+    intros E I Hp _ _ Hz Hlt Hnt K'. injection E as <- <-. apply K'; auto.
+  Qed.
+
   Lemma lwrite_eq x v (s : lstate) : Maps.lookup x (l_env (lm_lwrite x v s)) = Some v.
   Proof. apply rm_lookup_add_eq. Qed.
 
@@ -615,8 +830,8 @@ Section Sim.
   Lemma jincl_refl j : jincl j j.
   Proof. unfold jincl; auto. Qed.
 
-  Lemma operands2 (bs : @bst (opc T)) e1 e2 bs1 ns : operands vr bs [e1; e2] = OK (bs1, ns) ->
-    exists bsa na nb, operand vr bs e1 = OK (bsa, na) /\ operand vr bsa e2 = OK (bs1, nb) /\ ns = [na; nb].
+  Lemma operands2 (bs : @bst (opc T)) w1 e1 w2 e2 bs1 ns : operands vr bs [(w1, e1); (w2, e2)] = OK (bs1, ns) ->
+    exists bsa na nb, operand vr bs w1 e1 = OK (bsa, na) /\ operand vr bsa w2 e2 = OK (bs1, nb) /\ ns = [na; nb].
   Proof.
     cbn -[operand]. intros H.
     apply res_bind_ok in H as ([bsa na] & H1 & H). apply res_bind_ok in H as ([bsb nb] & H2 & H).
@@ -628,12 +843,19 @@ Section Sim.
   (** *** Builder steps grow the state. *)
   Lemma operands_grows (bs : @bst (opc T)) es bs' ns : bwf bs -> operands vr bs es = OK (bs', ns) -> grows bs bs'.
   Proof.
-    revert bs ns. induction es as [|a es IH]; intros bs ns W H; cbn -[operand] in H.
+    revert bs ns. induction es as [|[w a] es IH]; intros bs ns W H; cbn -[operand] in H.
     - apply ok_inj in H. injection H as <- _. apply grows_refl.
     - apply res_bind_ok in H as ([b1 n1] & H1 & H). apply res_bind_ok in H as ([b2 n2] & H2 & H).
       apply ok_inj in H. injection H as <- _.
       pose proof H1 as G. eapply operand_grows in G; [|exact W].
       eapply grows_trans; [exact G|]. eapply IH; [exact (proj2 (proj2 (proj2 G)) W)|exact H2].
+  Qed.
+
+  Lemma tail_dl (b1 : @bst (opc T)) x n (nobj : nat) bs' nobj' : bwf b1 ->
+    res_bind (def_local vr b1 x n) (fun s => OK (s, nobj)) = OK (bs', nobj') -> grows b1 bs'.
+  Proof.
+    intros W H. apply res_bind_ok in H as (b3 & H3 & H). apply ok_inj in H. injection H as <- _.
+    eapply def_local_grows; [exact W|exact H3].
   Qed.
 
   Lemma tail_def (b1 : @bst (opc T)) nd x (nobj : nat) bs' nobj' : bwf b1 ->
@@ -653,24 +875,44 @@ Section Sim.
     apply ok_inj in H. injection H as <- _. apply grows_emit; exact W.
   Qed.
 
-  Ltac gfin W H :=
+  (** Each builder step grows the state: [gfin W H] closes [grows b bs'] from
+      [H : <steps from b> = OK (bs', _)] and [W : bwf b]. *)
+  Ltac gfin_step W H G :=
+    eapply grows_trans; [exact G|];
+    let W' := fresh "W" in pose proof (proj2 (proj2 (proj2 G)) W) as W';
+    cbn -[emit def_local operands operand ext_if ext_in emit_bin] in H; gfin W' H
+  with gfin W H :=
     first [ apply ok_inj in H; injection H as <- _; apply grows_refl
+          | eapply tail_dl; [exact W|exact H]
           | eapply tail_def; [exact W|exact H]
           | eapply tail_nodef; [exact W|exact H]
+          | lazymatch type of H with
+            | context [bin_ext ?o] => destruct (bin_ext o); gfin W H
+            | context [ext_if ?c ?o ?b ?w ?n] =>
+                let E := fresh "E" in destruct (ext_if c o b w n) eqn:E;
+                let G := fresh "G" in pose proof E as G; eapply ext_if_grows in G; [|exact W]; gfin_step W H G
+            | context [ext_in ?o ?b ?w ?n] =>
+                let E := fresh "E" in destruct (ext_in o b w n) eqn:E;
+                let G := fresh "G" in pose proof E as G; eapply ext_in_grows in G; [|exact W]; gfin_step W H G
+            | context [emit_bin ?b ?o ?x ?y] =>
+                let E := fresh "E" in destruct (emit_bin b o x y) eqn:E;
+                let G := fresh "G" in pose proof E as G; eapply emit_bin_grows in G; [|exact W]; gfin_step W H G
+            end
           | let b1 := fresh "b" in let ns := fresh "ns" in let H1 := fresh "H" in
-            apply res_bind_ok in H as ([b1 ns] & H1 & H); cbn -[emit def_local operands operand] in H;
+            apply res_bind_ok in H as ([b1 ns] & H1 & H);
             let G := fresh "G" in pose proof H1 as G;
             first [eapply operands_grows in G | eapply operand_grows in G]; [|exact W];
-            eapply grows_trans; [exact G|];
-            let W' := fresh "W" in pose proof (proj2 (proj2 (proj2 G)) W) as W'; gfin W' H ].
+            gfin_step W H G ].
 
   Lemma build_instr_grows (bs : @bst (opc T)) nobj i bs' nobj' : bwf bs ->
     build_instr funs vr bs nobj i = OK (bs', nobj') -> grows bs bs'.
   Proof.
     intros W H. destruct i as [[[x|x] ins] md]; destruct ins;
       repeat match goal with p : (_ * _)%type |- _ => destruct p | p : texp _ |- _ => destruct p end;
-      cbn -[emit def_local operands operand] in H; try discriminate.
-    - destruct op; cbn -[emit def_local operands operand] in H; try discriminate; gfin W H.
+      cbn -[emit def_local operands operand ext_if ext_in emit_bin] in H; try discriminate.
+    - destruct op; cbn -[emit def_local operands operand ext_if ext_in emit_bin] in H; try discriminate;
+        repeat match goal with c : conversion_type |- _ => destruct c | c : pure_conversion |- _ => destruct c end;
+        cbn -[emit def_local operands operand ext_if ext_in emit_bin] in H; try discriminate; gfin W H.
     - destruct e0; try discriminate. destruct id; try discriminate.
       destruct (lookup_raw id funs); [|discriminate]. gfin W H.
     - gfin W H.
@@ -714,8 +956,8 @@ Section Sim.
     sd_tail T objs sp D (ne, st) ≅ Ret (inl (if z =? 0 then bf else bt, st)).
   Proof. intros Ht Hz. unfold sd_tail. rewrite Ht, (get_some _ _ Hz). now rewrite bind_ret_l. Qed.
 
-  Definition term_rel j (st : SDagSem.sstate) (r : block_id + dvalue) (o : R2) : Prop :=
-    (exists dv x, r = inr dv /\ o = inr (u64 x, unmark_objs objs sp (s_mem st)) /\ vrel j dv x /\ i64v dv) \/
+  Definition term_rel rt j (st : SDagSem.sstate) (r : block_id + dvalue) (o : R2) : Prop :=
+    (exists dv x, r = inr dv /\ o = inr (u64 x, unmark_objs objs sp (s_mem st)) /\ vrel j dv x /\ vtyped rt dv) \/
     (exists b x, r = inl b /\ bid_of blks b = OK x /\ o = inl (x, st)).
 
   Lemma i1_branch {A} (b : @bit_int 1) (X Y : A) :
@@ -726,10 +968,10 @@ Section Sim.
     destruct (zeq (unsigned b) 1); destruct (Z.eqb_spec (unsigned b) 0); auto; lia.
   Qed.
 
-  Lemma term_sim j s ne st bs bs' tid tm md tt rem (K1 : block_id + dvalue -> itree (CallL +' CgE) R1) :
-    build_term vr blks bs tm = OK (bs', tt) -> d_term D = tt -> sup_term lty (map fst blks) tm = true ->
+  Lemma term_sim rt j s ne st bs bs' tid tm md tt rem (K1 : block_id + dvalue -> itree (CallL +' CgE) R1) :
+    build_term vr blks bs tm = OK (bs', tt) -> d_term D = tt -> sup_term rt lty (map fst blks) tm = true ->
     inv j s ne st bs -> pos bs rem -> pos bs' [] -> sub bs' ->
-    (forall r o, term_rel j st r o -> BR (K1 r) (Ret o)) ->
+    (forall r o, term_rel rt j st r o -> BR (K1 r) (Ret o)) ->
     BR (ITree.bind (lm_term g s (tid, tm, md)) K1) (TGT rem ne st).
   Proof.
     intros Hb Hdt Hsup I Hp Hp' Hs K.
@@ -737,13 +979,13 @@ Section Sim.
     - (* ret *)
       destruct v as [t ex]. apply res_bind_ok in Hb as ([b1 n] & Hop & Hb). cbn in Hb.
       apply ok_inj in Hb. injection Hb as <- <-.
-      cbn in Hsup. apply andb_true_iff in Hsup as [Ht Hop'].
+      cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[Hrt _] Hop'].
       cbn [lm_term]. unfold brefines. rewrite bind_bind.
       eapply operand_sim; eauto. { exists []; exact Hp'. }
       intros v z ne' rem' Hp1 Hz Hv Hty _ _ _ _.
       unfold brefines; cbv beta. rewrite (pos_uniq Hp1 Hp'), TGT_nil, (tail_ret ne' st Hdt Hz), bind_ret_l.
       apply K. left. exists v, z. repeat split; auto.
-      apply is_i64_eq in Ht; subst t. exact Hty.
+      eapply vtyped_same_r; eauto.
     - (* br *)
       destruct v as [t ex]. apply res_bind_ok in Hb as ([b1 n] & Hop & Hb). cbn in Hb.
       apply res_bind_ok in Hb as (x1 & Hx1 & Hb). apply res_bind_ok in Hb as (x2 & Hx2 & Hb).
@@ -751,7 +993,7 @@ Section Sim.
       cbn in Hsup. rewrite !andb_true_iff in Hsup. destruct Hsup as [[[Ht Hop'] _] _].
       apply is_i1_eq in Ht; subst t.
       cbn [lm_term]. unfold brefines. rewrite bind_bind.
-      eapply operand_sim; eauto. { exists []; exact Hp'. }
+      eapply operand_sim with (t := DTYPE_Base (DTYPE_I 1)); eauto. { exists []; exact Hp'. }
       intros v z ne' rem' Hp1 Hz Hv Hty _ _ _ _.
       unfold brefines; cbv beta. rewrite (pos_uniq Hp1 Hp'), TGT_nil, (tail_brcond ne' st Hdt Hz).
       destruct v as [[|sz bit| | | | | |] | |]; cbn in Hty; try contradiction.
@@ -848,16 +1090,16 @@ Section Sim.
   (** *** φ nodes: parallel assignment on block entry. *)
   Hypothesis bid_inj : forall a b x, bid_of blks a = OK x -> bid_of blks b = OK x -> a = b.
 
-  Definition arg_match (consts : list (bid * vreg * Z)) (a : block_id * exp dtyp) (en : bid * vreg) : Prop :=
+  Definition arg_match (consts : list (bid * vreg * Z)) (w : Z) (a : block_id * exp dtyp) (en : bid * vreg) : Prop :=
     let '(p, ex) := a in let '(pb, r) := en in
     bid_of blks p = OK pb /\
     ((exists y, ex = EXP_Ident (ID_Local y) /\ lookup_raw y vr = Some r) \/
-     (exists n, ex = EXP_Integer n /\ In (pb, r, denote_int_syntax n) consts)).
+     (exists n, ex = EXP_Integer n /\ In (pb, r, norm w (denote_int_syntax n)) consts)).
 
   Definition phi_match consts (ph : local_id * phi dtyp * list (metadata dtyp)) (pe : vreg * list (bid * vreg))
     : Prop :=
     let '(x, Phi _ t args, _) := ph in let '(r, ents) := pe in
-    lookup_raw x vr = Some r /\ Forall2 (arg_match consts) args ents /\ find_ty lty x = Some t /\
+    lookup_raw x vr = Some r /\ Forall2 (arg_match consts (wbits t)) args ents /\ find_ty lty x = Some t /\
     forallb (fun '(_, ex) => op_is lty t ex) args = true.
 
   Definition phi_sel (pred : bid) (regs : PositiveMap.tree Z) : vreg * list (bid * vreg) -> option (vreg * Z) :=
@@ -875,10 +1117,10 @@ Section Sim.
     end.
   Proof. reflexivity. Qed.
 
-  Lemma assoc_find consts from pred args ents op :
-    Forall2 (arg_match consts) args ents -> bid_of blks from = OK pred -> assoc from args = Some op ->
+  Lemma assoc_find consts w from pred args ents op :
+    Forall2 (arg_match consts w) args ents -> bid_of blks from = OK pred -> assoc from args = Some op ->
     exists pb r, find (fun '(p, _) => Pos.eqb p pred) ents = Some (pb, r) /\
-      arg_match consts (from, op) (pb, r) /\ In (from, op) args.
+      arg_match consts w (from, op) (pb, r) /\ In (from, op) args.
   Proof.
     induction 1 as [|[p ex] [pb r] args ents Hm Hf IH]; intros Hb Ha; cbn in Ha; [discriminate|].
     change (rel_dec from p) with (if RawIDOrd.eq_dec from p then true else false) in Ha.
@@ -902,7 +1144,7 @@ Section Sim.
     intros (Hr & Hargs & Hty & Hops) Hb IR IT Hc K. cbn [lm_phi].
     destruct (@assoc block_id (exp dtyp) _ from args) as [op|] eqn:Ha.
     2:{ apply br_raise_l. }
-    destruct (@assoc_find consts from pred args ents op Hargs Hb Ha) as (pb & r' & Hfind & [Hpb Hm] & Hin).
+    destruct (@assoc_find consts _ from pred args ents op Hargs Hb Ha) as (pb & r' & Hfind & [Hpb Hm] & Hin).
     rewrite Hb in Hpb. apply ok_inj in Hpb; subst pb.
     rewrite forallb_forall in Hops. specialize (Hops _ Hin). cbn in Hops.
     unfold brefines. rewrite bind_bind.
@@ -915,11 +1157,13 @@ Section Sim.
           apply vtyped_same with t'; [cbn in Hops; rewrite ?Hf in Hops; exact Hops|eapply IT; eauto].
       + apply br_lread_none. exact Hl.
     - cbn [lm_exp]. apply br_lift_l. intros a Ha'. unfold brefines; cbv beta. rewrite bind_ret_l.
-      apply is_i64_eq in Hops; subst t.
+      cbn in Hops. unfold is_int in Hops. destruct (int_bits t) as [z0|] eqn:Ht0; [|discriminate].
+      pose proof Ht0 as Hb'. apply int_bits_eq in Hb' as (w & -> & -> & Hw).
       edestruct int_const_correct as [Ht Hv]; [exact Ha'|].
-      apply K with (norm 64 (denote_int_syntax n)); auto.
-      + cbn. rewrite Hfind, (Hc _ _ _ Hn eq_refl). reflexivity.
+      apply K with (norm (Zpos w) (denote_int_syntax n)); auto.
+      + cbn. rewrite Hfind, (Hc _ _ _ Hn eq_refl). unfold wbits. rewrite Ht0, norm_w64 by lia. reflexivity.
       + eapply vrel_mono; [|exact Hv]. intros ? ? H; discriminate.
+      + eapply vtyped_int; eauto.
   Qed.
 
   Definition prel j (xv : local_id * dvalue) (rz : vreg * Z) : Prop :=

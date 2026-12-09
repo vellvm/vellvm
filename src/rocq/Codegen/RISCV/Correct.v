@@ -122,12 +122,12 @@ Qed.
 Section Top.
   Existing Instance MemoryModelPrimitivesV.
 
-  Theorem codegen_correct_riscv prog p entry args img s :
+  Theorem codegen_correct_riscv prog p entry rt args img s :
     p = convert_types (mcfg_of_tle (TopLevel.link PREDEFINED_FUNCTIONS prog)) ->
-    compile p entry = OK img -> entry_ok p entry args -> installed img (map arg_word args) s ->
+    compile p entry = OK img -> entry_ok p entry rt args -> installed img (map arg_word args) s ->
     ruttc (@AdequacyDefs.cutV PFin) (sum_pred1 FF1 cut_oom) FF4 FF6
       (fun (x : Res dvalue) w => vrel_ret (snd x) (bv_unsigned w))
-      (@interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog)
+      (@interpreter_gen PFin rt entry (Ret args) prog)
       (RV.sail_machine rv_step (halt_of img) (oom_of img) s).
   Proof.
     intros Hp Hc Hok Hins.
@@ -148,12 +148,12 @@ Section Top.
     pose proof (img_env_ok _ _ _ _ Ha L) as He.
     assert (Ha' : compile_asm T_rv (stk_limit e) p = OK ap) by exact (eq_trans (f_equal (fun l => compile_asm T_rv l p) Hlim) Ha).
     (* down to the assembly, then [main]'s result register *)
-    pose proof (Correctness.codegen_correct T_rv rv_target_proofs e prog p entry args ap main rs Hp Ha' Hm He
+    pose proof (Correctness.codegen_correct T_rv rv_target_proofs e prog p entry rt args ap main rs Hp Ha' Hm He
       (fun g a Hin => img_fsz_frame _ _ _ _ _ _ _ _ L W Hin) Hok
       ltac:(etransitivity; [exact Hlen | vm_compute; constructor]) Hregs Hspu) as H3.
     assert (H3' : ruttc (@AdequacyDefs.cutV PFin) cut_oom FF4 FF6
                     (fun (x : Res dvalue) w => vrel_ret (snd x) (unsigned w))
-                    (@interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog) (Flatten.asm_main ap main img argsw)).
+                    (@interpreter_gen PFin rt entry (Ret args) prog) (Flatten.asm_main ap main img argsw)).
     { eapply ruttc_eutt_l; [symmetry; apply eq_sub_eutt, Eqit.bind_ret_r|]. unfold Flatten.asm_main.
       eapply ruttc_bind; [exact H3|]. intros x [rs2 m2] Hx. apply ruttc_ret. exact Hx. }
     (* RVM, then Sail *)
@@ -175,12 +175,12 @@ Section Top.
   Qed.
 
   (** The same from Sail's boot state: no premise about the Sail state is left. *)
-  Theorem codegen_correct_riscv_boot prog p entry args img :
+  Theorem codegen_correct_riscv_boot prog p entry rt args img :
     p = convert_types (mcfg_of_tle (TopLevel.link PREDEFINED_FUNCTIONS prog)) ->
-    compile p entry = OK img -> entry_ok p entry args ->
+    compile p entry = OK img -> entry_ok p entry rt args ->
     ruttc (@AdequacyDefs.cutV PFin) (sum_pred1 FF1 cut_oom) FF4 FF6
       (fun (x : Res dvalue) w => vrel_ret (snd x) (bv_unsigned w))
-      (@interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog)
+      (@interpreter_gen PFin rt entry (Ret args) prog)
       (RV.sail_machine rv_step (halt_of img) (oom_of img) (rv_init img (map to_bv (map arg_word args)))).
   Proof.
     intros Hp Hc Hok. eapply codegen_correct_riscv; [exact Hp|exact Hc|exact Hok|].
@@ -189,15 +189,15 @@ Section Top.
 
   (** A source run that returns makes the machine halt with that value in [a0], or run out of
       stack. *)
-  Corollary codegen_correct_riscv_ret prog p entry args img (x : Res dvalue) :
+  Corollary codegen_correct_riscv_ret prog p entry rt args img (x : Res dvalue) :
     p = convert_types (mcfg_of_tle (TopLevel.link PREDEFINED_FUNCTIONS prog)) ->
-    compile p entry = OK img -> entry_ok p entry args ->
-    @interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog ≈ Ret x ->
+    compile p entry = OK img -> entry_ok p entry rt args ->
+    @interpreter_gen PFin rt entry (Ret args) prog ≈ Ret x ->
     let m := RV.sail_machine rv_step (halt_of img) (oom_of img) (rv_init img (map to_bv (map arg_word args))) in
     (exists w, m ≈ Ret w /\ vrel_ret (snd x) (bv_unsigned w)) \/ (exists s k, m ≈ Vis (inr1 (CgOOM s)) k).
   Proof.
     intros Hp Hc Hok Hx m.
-    destruct (ruttc_eutt_ret_l _ _ _ _ _ _ _ _ (codegen_correct_riscv_boot prog p entry args img Hp Hc Hok) Hx)
+    destruct (ruttc_eutt_ret_l _ _ _ _ _ _ _ _ (codegen_correct_riscv_boot prog p entry rt args img Hp Hc Hok) Hx)
       as [(w & Hm & Hv)|(B & e & k & Hcut & Hm)].
     - left. exists w. split; assumption.
     - right. destruct Hcut as [? ? []|? e' Hcut]. destruct Hcut as [s]. exists s, k. exact Hm.

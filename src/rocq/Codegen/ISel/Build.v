@@ -39,6 +39,21 @@ Definition binop_of (o : ibinop) : sbinop :=
   | UDiv _ => SUDiv | SDiv _ => SSDiv | URem => SURem | SRem => SSRem
   end.
 
+(** Bits of a register value of type [t]: the integer's width, else 64. *)
+Definition wbits (t : dtyp) : Z := match int_bits t with Some w => w | None => 64%Z end.
+
+(** A value of [w < 64] bits lives zero-extended in its 64-bit register.  An operation
+    sign-extends operand 1 and operand 2 as these flags say, and truncates its result. *)
+Definition bin_ext (o : sbinop) : bool * bool :=
+  match o with
+  | SSra => (true, false)
+  | SSDiv | SSRem => (true, true)
+  | _ => (false, false)
+  end.
+
+Definition cond_signed (c : scond) : bool :=
+  match c with CSlt | CSle | CSgt | CSge => true | _ => false end.
+
 Section Build.
   Context {opc : Type}.
   Context (funs : list (raw_id * fname)) (vr : list (raw_id * vreg)) (blks : list (raw_id * bid)).
@@ -60,22 +75,35 @@ Section Build.
   Definition bid_of (b : raw_id) : res bid :=
     match lookup_raw b blks with Some r => OK r | None => Error "build: unknown block" end.
 
-  Definition operand (s : bst) (e : exp dtyp) : res (bst * nid) :=
+  Definition emit_bin (s : bst) (o : sbinop) (a b : nid) : bst * nid :=
+    emit s (mkNode (SBin o) [a; b] I64).
+
+  (** [n] with its low [w] bits extended to 64 bits: by [SSrl] (zero) or [SSra] (sign). *)
+  Definition ext_in (o : sbinop) (s : bst) (w : Z) (n : nid) : bst * nid :=
+    if Z.eqb w 64 then (s, n) else
+    let '(s, k) := emit s (mkNode (SConst (64 - w)) [] I64) in
+    let '(s, a) := emit_bin s SShl n k in emit_bin s o a k.
+
+  Definition ext_if (c : bool) (o : sbinop) (s : bst) (w : Z) (n : nid) : bst * nid :=
+    if c then ext_in o s w n else (s, n).
+
+  (** Operand of [w] bits. *)
+  Definition operand (s : bst) (w : Z) (e : exp dtyp) : res (bst * nid) :=
     match e with
     | EXP_Ident (ID_Local y) =>
         match lookup_raw y (b_defs s) with
         | Some n => OK (s, n)
         | None => do r <- vreg_of y; OK (emit s (mkNode (SCopyFromReg r) [] I64))
         end
-    (* Constants are emitted in [0, 2^64): the semantics normalise anyway, the DAG checks require it. *)
-    | EXP_Integer n => OK (emit s (mkNode (SConst (Z.modulo (denote_int_syntax n) (Z.pow 2 64))) [] I64))
+    (* Constants are emitted in [0, 2^w): VeLLVM's value, zero-extended. *)
+    | EXP_Integer n => OK (emit s (mkNode (SConst (Z.modulo (denote_int_syntax n) (Z.pow 2 w))) [] I64))
     | _ => Error "build: unsupported operand"
     end.
 
-  Fixpoint operands (s : bst) (es : list (exp dtyp)) : res (bst * list nid) :=
+  Fixpoint operands (s : bst) (es : list (Z * exp dtyp)) : res (bst * list nid) :=
     match es with
     | [] => OK (s, [])
-    | e :: es => do '(s, n) <- operand s e; do '(s, ns) <- operands s es; OK (s, n :: ns)
+    | (w, e) :: es => do '(s, n) <- operand s w e; do '(s, ns) <- operands s es; OK (s, n :: ns)
     end.
 
   (** Define local [x] as node [n]: record it and copy it to its vreg. *)
@@ -87,29 +115,44 @@ Section Build.
   Definition build_instr (s : bst) (nobj : nat) (i : instr_id * instr dtyp * list (metadata dtyp))
     : res (bst * nat) :=
     match i with
-    | (IId x, INSTR_Op (OP_IBinop op _ e1 e2), _) =>
-        do '(s, ns) <- operands s [e1; e2];
-        let '(s, n) := emit s (mkNode (SBin (binop_of op)) ns I64) in
+    | (IId x, INSTR_Op (OP_IBinop op t e1 e2), _) =>
+        let o := binop_of op in let w := wbits t in let '(s1, s2) := bin_ext o in
+        do '(s, a) <- operand s w e1; do '(s, b) <- operand s w e2;
+        let '(s, a) := ext_if s1 SSra s w a in
+        let '(s, b) := ext_if s2 SSra s w b in
+        let '(s, n) := emit_bin s o a b in
+        let '(s, n) := ext_in SSrl s w n in
         do s <- def_local s x n; OK (s, nobj)
-    | (IId x, INSTR_Op (OP_ICmp _ c _ e1 e2), _) =>
-        do '(s, ns) <- operands s [e1; e2];
-        let '(s, n) := emit s (mkNode (SSetcc (cmp_of c)) ns I1) in
+    | (IId x, INSTR_Op (OP_ICmp _ c t e1 e2), _) =>
+        let w := wbits t in let sg := cond_signed (cmp_of c) in
+        do '(s, a) <- operand s w e1; do '(s, b) <- operand s w e2;
+        let '(s, a) := ext_if sg SSra s w a in
+        let '(s, b) := ext_if sg SSra s w b in
+        let '(s, n) := emit s (mkNode (SSetcc (cmp_of c)) [a; b] I1) in
+        do s <- def_local s x n; OK (s, nobj)
+    | (IId x, INSTR_Op (OP_Conversion (CONV_Pure c) t1 e t2), _) =>
+        do '(s, n) <- operand s (wbits t1) e;
+        let '(s, n) := match c with
+                       | Sext => let '(s, n) := ext_in SSra s (wbits t1) n in ext_in SSrl s (wbits t2) n
+                       | Trunc _ _ => ext_in SSrl s (wbits t2) n
+                       | _ => (s, n)
+                       end in
         do s <- def_local s x n; OK (s, nobj)
     | (IId x, INSTR_Alloca _ _, _) =>
         let '(s, n) := emit s (mkNode (SFrameIndex nobj) [] I64) in
         do s <- def_local s x n; OK (s, S nobj)
     | (IId x, INSTR_Load _ (_, p) _, _) =>
-        do '(s, a) <- operand s p;
+        do '(s, a) <- operand s 64 p;
         let '(s, n) := emit s (mkNode SLoad [a] I64) in
         do s <- def_local s x n; OK (s, nobj)
-    | (IVoid _, INSTR_Store (_, v) (_, p) _, _) =>
-        do '(s, ns) <- operands s [v; p];
+    | (IVoid _, INSTR_Store (t, v) (_, p) _, _) =>
+        do '(s, ns) <- operands s [(wbits t, v); (64%Z, p)];
         let '(s, _) := emit s (mkNode SStore ns I64) in OK (s, nobj)
     | (IVoid _, INSTR_Comment _, _) => OK (s, nobj)
     | (iid, INSTR_Call (_, EXP_Ident (ID_Global f)) args _ _, _) =>
         match lookup_raw f funs with
         | Some fn =>
-            do '(s, ns) <- operands s (map (fun '((_, e), _) => e) args);
+            do '(s, ns) <- operands s (map (fun '((t, e), _) => (wbits t, e)) args);
             let '(s, n) := emit s (mkNode (SCall fn) ns I64) in
             match iid with
             | IId x => do s <- def_local s x n; OK (s, nobj)
@@ -128,9 +171,9 @@ Section Build.
 
   Definition build_term (s : bst) (t : terminator dtyp) : res (bst * sterm opc) :=
     match t with
-    | TERM_Ret (_, e) => do '(s, n) <- operand s e; OK (s, STRet n)
+    | TERM_Ret (t, e) => do '(s, n) <- operand s (wbits t) e; OK (s, STRet n)
     | TERM_Br (_, e) b1 b2 =>
-        do '(s, n) <- operand s e; do x <- bid_of b1; do y <- bid_of b2; OK (s, STBrCond n x y)
+        do '(s, n) <- operand s 64 e; do x <- bid_of b1; do y <- bid_of b2; OK (s, STBrCond n x y)
     | TERM_Br_1 b => do x <- bid_of b; OK (s, STBr x)
     | _ => Error "build: unsupported terminator"
     end.
@@ -167,7 +210,7 @@ Definition count_allocas (c : cfg dtyp) : nat :=
 (** Phi entries of one block, allocating vregs for constant operands from [next]. *)
 Definition build_phis (vr : list (raw_id * vreg)) (blks : list (raw_id * bid)) (next : vreg)
   (b : block dtyp) : res (list (vreg * list (bid * vreg)) * list (bid * vreg * Z) * vreg) :=
-  fold_left (fun acc '(x, Phi _ _ args, _) =>
+  fold_left (fun acc '(x, Phi _ t args, _) =>
     do '(phis, consts, next) <- acc;
     do r <- vreg_of vr x;
     do '(ents, consts, next) <- fold_left (fun acc '(p, e) =>
@@ -175,7 +218,9 @@ Definition build_phis (vr : list (raw_id * vreg)) (blks : list (raw_id * bid)) (
          do pb <- bid_of blks p;
          match e with
          | EXP_Ident (ID_Local y) => do ry <- vreg_of vr y; OK (ents ++ [(pb, ry)], consts, next)
-         | EXP_Integer n => OK (ents ++ [(pb, next)], consts ++ [(pb, next, denote_int_syntax n)], Pos.succ next)
+         | EXP_Integer n =>
+             let c := Z.modulo (denote_int_syntax n) (Z.pow 2 (wbits t)) in
+             OK (ents ++ [(pb, next)], consts ++ [(pb, next, c)], Pos.succ next)
          | _ => Error "build: unsupported phi operand"
          end) args (OK ([], consts, next));
     OK (phis ++ [(r, ents)], consts, next)) (blk_phis b) (OK ([], [], next)).

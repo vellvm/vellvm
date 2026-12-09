@@ -136,6 +136,9 @@ Section LMach.
           v1 <- lm_exp g s (Some dt) op1 ;;
           v2 <- lm_exp g s (Some dt) op2 ;;
           lift (eval_icmp samesign cmp dt v1 v2)
+      | OP_Conversion (CONV_Pure c) dt_from op dt_to =>
+          v <- lm_exp g s (Some dt_from) op ;;
+          lift (convert_pure c dt_from v dt_to)
       | _ => raise "LMach: unsupported expression"
       end.
 

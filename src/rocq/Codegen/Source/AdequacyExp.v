@@ -141,6 +141,7 @@ Section Exp.
     match e with
     | EXP_Ident _ | EXP_Integer _ => True
     | OP_IBinop _ _ e1 e2 | OP_ICmp _ _ _ e1 e2 => lexp e1 /\ lexp e2
+    | OP_Conversion (CONV_Pure _) _ e _ => lexp e
     | _ => False
     end.
 
@@ -160,6 +161,9 @@ Section Exp.
     - destruct He as [H1 H2]. cbn. rewrite !translate_bind.
       eapply fsim_bind; [now apply IHe1 |]. intros ? ? ? [-> <-]. rewrite translate_bind.
       eapply fsim_bind; [now apply IHe2 |]. intros ? ? ? [-> <-].
+      rewrite tr_lift. apply fsim_lift.
+    - destruct conv; try contradiction. cbn. rewrite translate_bind.
+      eapply fsim_bind; [now apply IHe |]. intros ? ? ? [-> <-].
       rewrite tr_lift. apply fsim_lift.
   Qed.
 

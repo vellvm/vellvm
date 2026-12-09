@@ -164,10 +164,11 @@ Section Fact.
   Proof.
     eexists. split.
     { rewrite Conv.convert_types_cv by (vm_compute; reflexivity). vm_compute. reflexivity. }
-    eapply codegen_correct_riscv_boot; [reflexivity| |split; [|split]].
+    eapply codegen_correct_riscv_boot; [reflexivity| |split; [|split; [|split]]].
     - rewrite Conv.convert_types_cv by (vm_compute; reflexivity). vm_compute. reflexivity.
-    - constructor; [|constructor; [|constructor]]; vm_compute; reflexivity.
+    - constructor; [|constructor; [|constructor]]; vm_compute; auto 10.
     - vm_compute. reflexivity.
+    - rewrite Conv.convert_types_cv by (vm_compute; reflexivity). vm_compute. reflexivity.
     - rewrite Conv.convert_types_cv by (vm_compute; reflexivity). vm_compute. reflexivity.
   Qed.
 End Fact.

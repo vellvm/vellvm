@@ -200,6 +200,8 @@ Section NexcLeaves.
     - destruct He as [H1 H2]. cbn. rewrite !translate_bind.
       apply nexc_bind; [now apply IHe1 | intros]. rewrite translate_bind.
       apply nexc_bind; [now apply IHe2 | intros]. apply nexc_tr_lift.
+    - destruct conv; try contradiction. cbn. rewrite translate_bind.
+      apply nexc_bind; [now apply IHe | intros]. apply nexc_tr_lift.
   Qed.
 
   Lemma nexc_apply_attrs attrs msg t v : nexc (apply_attrs attrs msg t v : CFGtop dvalue).
@@ -526,9 +528,9 @@ Section Supp.
     apply (in_map fst) in Hin. exact Hin.
   Qed.
 
-  Lemma sup_instr_ok defs (cok : function_id -> Prop) lty entry i :
+  Lemma sup_instr_ok defs rets (cok : function_id -> Prop) lty entry i :
     (forall f, In f (map fst defs) -> cok f /\ IntrinsicsDefinitions.is_intrinsic f = false) ->
-    sup_instr defs lty entry i = true -> instr_ok cok i.
+    sup_instr defs rets lty entry i = true -> instr_ok cok i.
   Proof.
     intros Hd. destruct i as [[[id | id] ins] md]; destruct ins; cbn; try discriminate;
       repeat match goal with p : (_ * _)%type |- _ => destruct p | p : texp _ |- _ => destruct p end;
@@ -547,16 +549,16 @@ Section Supp.
          match goal with H : forallb _ ?l = true, Hx : In _ ?l |- _ => eapply forallb_forall in H; [| exact Hx] end;
          cbn in *; andb; split; [destruct attrs; congruence | eapply op_is_lexp; eauto].
   Qed.
-  Lemma sup_term_ok lty bids t : (let '(_, t, _) := t in sup_term lty bids t) = true -> term_ok t.
+  Lemma sup_term_ok rt lty bids t : (let '(_, t, _) := t in sup_term rt lty bids t) = true -> term_ok t.
   Proof.
     destruct t as [[iid t] md]; destruct t; cbn; try discriminate;
       repeat match goal with p : (_ * _)%type |- _ => destruct p | p : texp _ |- _ => destruct p end;
       intros H; andb; auto; eapply op_is_lexp; eauto.
   Qed.
 
-  Lemma sup_cfg_ok defs (cok : function_id -> Prop) ptys args c :
+  Lemma sup_cfg_ok defs rets (cok : function_id -> Prop) ptys args rt c :
     (forall f, In f (map fst defs) -> cok f /\ IntrinsicsDefinitions.is_intrinsic f = false) ->
-    sup_cfg defs ptys args c = true -> cfg_ok cok c.
+    sup_cfg defs rets ptys args rt c = true -> cfg_ok cok c.
   Proof.
     intros Hd H. unfold sup_cfg in H. andb. unfold cfg_ok. apply Forall_forall. intros b Hb.
     match goal with H : forallb _ (blks c) = true |- _ => eapply forallb_forall in H; [| exact Hb] end.

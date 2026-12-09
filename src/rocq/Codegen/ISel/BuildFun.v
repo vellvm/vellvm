@@ -89,13 +89,14 @@ Section Instrs.
   Context (spc : Z) (j0 : Z -> option Z) (fs0 : Framestack) (cm1 : cmem).
   Hypothesis Hspc : spc = sp - fsz e fc.
   Hypothesis Hspc_top : spc <= stk_top e.
-  Context (defs : list (raw_id * nat)).
+  Context (defs : list (raw_id * nat)) (rets : list (function_id * dtyp)).
   Hypothesis Hg : forall f fn n, lookup_raw f funs = Some fn -> arity_of defs f = Some n ->
     exists fv, Maps.lookup f g = Some fv /\
-      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n.
+      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n /\
+        find_ty rets f = Some (ret_ty df).
 
   Lemma isim2_of_sup en i :
-    sup_instr defs lty en i = true -> defs_typed lty i ->
+    sup_instr defs rets lty en i = true -> defs_typed lty i ->
     (forall iid t f args anns md, i = ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) ->
        same_tys (map (fun '((t, _), _) => t) args) (param_tys sites f) = true) ->
     isim2 (RCp e tbl funs sites) (RCq e tbl funs sites) T e fc objs sp D g lty vr RR funs spc j0 fs0 cm1 en i.
@@ -106,7 +107,8 @@ Section Instrs.
     - destruct iid as [x|x]; [|discriminate]. destruct op; try discriminate.
       + eapply binop_sim2; eauto.
       + eapply icmp_sim2; eauto.
-    - assert (Hs' : sup_instr defs lty en ((IVoid 0%Z, INSTR_Call (tf, fx) args anns obs), md) = true)
+      + destruct conv; try discriminate. eapply conv_sim2; eauto.
+    - assert (Hs' : sup_instr defs rets lty en ((IVoid 0%Z, INSTR_Call (tf, fx) args anns obs), md) = true)
         by (destruct iid; exact Hs).
       destruct fx; try (destruct iid; discriminate). destruct id as [f|f]; [|destruct iid; discriminate].
       destruct obs; [|destruct iid; discriminate].
@@ -280,7 +282,8 @@ Section FunSim.
   Hypothesis Htbl : forall fv df, lm_lookup fv tbl = Some df -> In df (m_definitions p).
   Hypothesis Hg : forall f fn n, lookup_raw f (funs_of p) = Some fn -> arity_of (defs_of p) f = Some n ->
     exists fv, Maps.lookup f g = Some fv /\
-      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n.
+      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n /\
+        find_ty (rets_of p) f = Some (ret_ty df).
 
   Abbreviation RC := (RCp e tbl (funs_of p) (call_sites p)).
   Abbreviation RC' := (RCq e tbl (funs_of p) (call_sites p)).
@@ -296,9 +299,9 @@ Section FunSim.
       (snd (fst x) = init \/ cregs consts (fst (fst y)) (s_regs (snd y))) /\
       xinv objs sp spc j0 fs0 cm1 (frs objs (raw_eqb (snd (fst x)) init) 0) j' (snd x) (s_mem (snd y)).
 
-  Definition FIN (objs : list fobj) (sp spc : Z) (j0 : Z -> option Z) (fs0 : Framestack) (cm1 : cmem)
+  Definition FIN (rt : dtyp) (objs : list fobj) (sp spc : Z) (j0 : Z -> option Z) (fs0 : Framestack) (cm1 : cmem)
       (s' : lstate) (dv : dvalue) (o : i64 * cmem) : Prop :=
-    exists j' st' x, o = (u64 x, unmark_objs objs sp (s_mem st')) /\ vrel j' dv x /\ i64v dv /\
+    exists j' st' x, o = (u64 x, unmark_objs objs sp (s_mem st')) /\ vrel j' dv x /\ vtyped rt dv /\
       xinv objs sp spc j0 fs0 cm1 (frs objs false 0) j' s' (s_mem st').
 
   Lemma fun_sim_j j t cc fv args m f ws cm sp :
@@ -306,10 +309,10 @@ Section FunSim.
     brefines RC RC' (fun a b => cpost j (LCall t cc fv args m) a (CCall f ws cm sp) b)
       (lm_call g tbl (LCall t cc fv args m)) (sd_fun T e sdp f ws cm sp).
   Proof.
-    intros (Ht & Hcal & Hargs & Hm & Hdisj & Hrng & Hz0 & Hacc & Hsp).
+    intros (Hcal & Hargs & Hm & Hdisj & Hrng & Hz0 & Hacc & Hsp).
     unfold lm_call. apply br_lift_l. intros _ _.
     destruct (lm_lookup fv tbl) as [df|] eqn:Hdf; [|apply br_raise_l0].
-    destruct (Hcal df eq_refl) as (Hcf & Hlen & Hty).
+    destruct (Hcal df eq_refl) as (Hcf & Hlen & Hty & Hit & Hrt).
     assert (Hin : In df (m_definitions p)) by (eapply Htbl; exact Hdf).
     destruct (build_ok_funs _ _ _ Hbuild) as [Hs Hall].
     destruct (Hall df Hin) as (fn & sf & nms & Hfn & Hsf & Hbf).
@@ -393,10 +396,10 @@ Section FunSim.
       by apply bid_of_inj.
     pose proof (build_entry p df sf nms Hbf) as Hent.
     eapply br_bind_l with (RT := fun (x : lstate * dvalue) o =>
-      FIN (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (fst x) (snd x) o).
+      FIN (ret_ty df) (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (fst x) (snd x) o).
     { unfold lm_cfg.
       eapply br_bind_l with (RT := fun (x : lstate * ((block_id * block_id) + dvalue)) o =>
-        exists dv, snd x = inr dv /\ FIN (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (fst x) dv o).
+        exists dv, snd x = inr dv /\ FIN (ret_ty df) (sf_objs sf) sp (sp - fsz e f) j (fs_of m) cm1 (fst x) dv o).
       2:{ intros [s' [?|dv]] o (dv' & E & H); cbn in E; [discriminate|]. injection E as <-. now apply ruttc_ret. }
       unfold lm_ocfg, run_cfg.
       eapply ruttc_iter with (II := II (vr_of df) (blks_of df) (lty_of p df) consts (init (df_instrs df))
@@ -460,9 +463,9 @@ Section FunSim.
     cbn beta iota. apply ruttc_ret.
     assert (Evm : forall dt, value_metadata_range None dt rv = rv) by (intros; destruct rv as [[]| |]; reflexivity).
     unfold cpost. cbn beta iota. cbn [fst snd]. rewrite Evm, of_to_sstate.
-    split; [|split; [exact Hi|split; [|split; [|split]]]].
-    - destruct rv as [b| |]; try (cbn in Hi; contradiction). destruct b; cbn in Hi, Hv; try exact I; try contradiction. cbn [vrel].
-      subst. rewrite u64_small; [reflexivity|apply unsigned64_range].
+    assert (Hvt : vtyped t rv) by (eapply vtyped_same; [exact Hrt|exact Hi]).
+    split; [|split; [exact Hvt|split; [|split; [|split]]]].
+    - eapply vrel_u64_int; [exact Hit|exact Hvt|exact Hv].
     - intros a b i Ha Hi8.
       assert (Hb8 : byte_rel0 (l_mem s') (s_mem st') (a + i) (b + i))
         by (eapply (x_mem X'); [eapply (x_incl X'); exact Ha|exact Hi8]).

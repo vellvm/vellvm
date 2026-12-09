@@ -26,23 +26,23 @@ Section Top.
 
   (** [rs] holds the arguments in the argument registers and the stack top in [sp]; [e] gives
       each function the frame [compile_asm] chose for it. *)
-  Theorem codegen_correct (T : TargetData) (TP : TargetProofs T) (e : env) prog p entry args ap main rs :
+  Theorem codegen_correct (T : TargetData) (TP : TargetProofs T) (e : env) prog p entry rt args ap main rs :
     p = convert_types (mcfg_of_tle (TopLevel.link PREDEFINED_FUNCTIONS prog)) ->
     compile_asm T (stk_limit e) p = OK ap -> fname_of p entry = Some main ->
     env_ok e -> (forall g a, In (g, a) (ap_funs ap) -> fsz e g = af_frame a) ->
-    entry_ok p entry args -> (List.length args <= List.length (arg_regs T))%nat ->
+    entry_ok p entry rt args -> (List.length args <= List.length (arg_regs T))%nat ->
     map rs (firstn (List.length args) (arg_regs T)) = map arg_word args -> unsigned (rs (sp T)) = stk_top e ->
     ruttc (@AdequacyDefs.cutV PFin) cut_oom FF4 FF6
       (fun (x : Res dvalue) (y : (preg T -> i64) * cmem) => vrel_ret (snd x) (unsigned (fst y (ret_reg T))))
-      (@interpreter_gen PFin (DTYPE_I 64) entry (Ret args) prog)
+      (@interpreter_gen PFin rt entry (Ret args) prog)
       (asm_prog T e ap _ (AbiCall T main rs cmem_empty)).
   Proof.
-    intros Hp Hc Hm He Hfsz (Hargs & Har & Hty) Hlen Hregs Hsp.
+    intros Hp Hc Hm He Hfsz (Hargs & Har & Hty & Hret) Hlen Hregs Hsp.
     destruct (build_of_asm _ _ _ _ Hc) as (sdp & nm & Hb).
     destruct BuildLoadStore.PFin_sizes as (Hb8 & Hi64 & Hptr & He0).
-    pose proof (Adequacy.lmach_adequate (Pa := PFin) prog entry args (p := p) Hp (supported_of_build _ _ Hb)) as H1.
-    assert (H2 := Buildproof.build_correct (Pa := PFin) Hb8 Hi64 Hptr He0 T e p entry
-      Hb Hm Hargs Har Hty ltac:(pose proof (eo_lo e He); pose proof (eo_le e He); lia) (eo_hi e He)
+    pose proof (Adequacy.lmach_adequate (Pa := PFin) prog entry rt args (p := p) Hp (supported_of_build _ _ Hb)) as H1.
+    assert (H2 := Buildproof.build_correct (Pa := PFin) Hb8 Hi64 Hptr He0 T e p entry rt
+      Hb Hm Hargs Har Hty Hret ltac:(pose proof (eo_lo e He); pose proof (eo_le e He); lia) (eo_hi e He)
       (fun fn f Hf => asm_objs _ _ _ _ _ _ _ _ _ Hc Hb Hfsz Hf)).
     assert (H3 := Middle.middle_entry T TP e He p ap sdp nm main (map arg_word args) rs Hc Hb Hfsz
       ltac:(now rewrite length_map) ltac:(now rewrite length_map) Hsp).

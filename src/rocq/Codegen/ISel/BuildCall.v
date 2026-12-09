@@ -29,17 +29,18 @@ Section Calls.
   Context (e : env) (tbl : IntMap (definition dtyp (cfg dtyp))) (funs : list (raw_id * fname))
     (sites : list (function_id * list dtyp)).
 
-  Definition callee_ok (df : definition dtyp (cfg dtyp)) (f : fname) (args : list (dtyp * dvalue)) : Prop :=
+  (** The callee: its name and arity, argument types, and a return type of the call's width. *)
+  Definition callee_ok (df : definition dtyp (cfg dtyp)) (f : fname) (t : dtyp) (args : list (dtyp * dvalue)) : Prop :=
     lookup_raw (dc_name (df_prototype df)) funs = Some f /\
     List.length (df_args df) = List.length args /\
-    (forall k t a, nth_error (param_tys sites (dc_name (df_prototype df))) k = Some t ->
-       nth_error args k = Some a -> vtyped t (snd a)).
+    (forall k t' a, nth_error (param_tys sites (dc_name (df_prototype df))) k = Some t' ->
+       nth_error args k = Some a -> vtyped t' (snd a)) /\
+    is_int t = true /\ same_ty t (ret_ty df) = true.
 
   Definition cpre (j : Z -> option Z) {A B} (c1 : CallL A) (c2 : CallC B) : Prop :=
     match c1, c2 with
     | LCall t _ fv args m, CCall f ws cm sp =>
-        t = DTYPE_Base (DTYPE_I 64) /\
-        (forall df, lm_lookup fv tbl = Some df -> callee_ok df f args) /\
+        (forall df, lm_lookup fv tbl = Some df -> callee_ok df f t args) /\
         Forall2 (fun a w => vrel j (snd a) (unsigned w)) args ws /\
         mrel8 j m cm /\ jdisj j /\ (forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64) /\
         read_byte_raw_mem (mem_of m) 0 = None /\
@@ -48,8 +49,8 @@ Section Calls.
 
   Definition cpost (j : Z -> option Z) {A B} (c1 : CallL A) (a : A) (c2 : CallC B) (b : B) : Prop :=
     match c1 in CallL A, c2 in CallC B return A -> B -> Prop with
-    | LCall _ _ _ _ m, CCall _ _ cm _ => fun '(v, sm) '(w, cm') =>
-        vrel j v (unsigned w) /\ i64v v /\ mrel8 j (of_sstate sm) cm' /\
+    | LCall t _ _ _ m, CCall _ _ cm _ => fun '(v, sm) '(w, cm') =>
+        vrel j v (unsigned w) /\ vtyped t v /\ mrel8 j (of_sstate sm) cm' /\
         read_byte_raw_mem (mem_of (of_sstate sm)) 0 = None /\ fs_of (of_sstate sm) = fs_of m /\
         (forall b, accessible cm' b = accessible cm b)
     end a b.
@@ -66,19 +67,38 @@ Section Facts.
   Lemma u64_small z : 0 <= z < 2 ^ 64 -> unsigned (u64 z) = z.
   Proof. intros H. unfold u64. rewrite unsigned_repr_norm. unfold norm. apply Z.mod_small. exact H. Qed.
 
-  Lemma vrel_u64 j v z : (forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64) ->
-    (i64v v \/ pv v) -> vrel j v z -> vrel j v (unsigned (u64 z)).
+  (** Integers are kept zero-extended in registers; their relation does not depend on the view. *)
+  Lemma vrel_u64_int j j' t v z : is_int t = true -> vtyped t v -> vrel j v z -> vrel j' v (unsigned (u64 z)).
   Proof.
-    intros Hr Hv H. destruct v as [b| |]; [|cbn in Hv; tauto|cbn in Hv; tauto].
-    destruct b; cbn in H, Hv; try tauto.
+    intros Hi Hty H. unfold is_int in Hi. destruct (int_bits t) as [z0|] eqn:Hb; [|discriminate].
+    pose proof Hb as Hb'. apply int_bits_eq in Hb' as (w & _ & -> & Hw).
+    apply (vtyped_int _ _ Hb) in Hty.
+    destruct v as [b| |]; try exact H. destruct b; cbn in Hty; try contradiction; try exact H.
+    subst. cbn [vrel] in H |- *. subst z. pose proof (unsigned_range_w x).
+    assert (2 ^ Zpos w <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia).
+    rewrite u64_small by lia. reflexivity.
+  Qed.
+
+  Lemma vrel_u64 j t v z : (forall a b, j a = Some b -> 0 <= b /\ b + 8 <= 2 ^ 64) ->
+    is_word t = true -> vtyped t v -> vrel j v z -> vrel j v (unsigned (u64 z)).
+  Proof.
+    intros Hr Hw Hty H. unfold is_word in Hw. apply orb_true_iff in Hw as [Hw|Hw]; [eapply vrel_u64_int; eauto|].
+    apply is_ptr_eq in Hw. subst t. cbn in Hty.
+    destruct v as [b| |]; [|contradiction|contradiction].
+    destruct b; cbn [vrel] in H |- *; cbn in Hty; try contradiction; try exact I.
     - rewrite u64_small; [exact H|]. unfold pimg in H. destruct (_ =? 0).
       + injection H as <-. lia.
       + destruct (Hr _ _ H). lia.
-    - destruct Hv as [Hv|Hv]; subst; rewrite u64_small by apply unsigned64_range; reflexivity.
+    - subst z. pose proof (unsigned_range_w x).
+      assert (2 ^ Zpos sz <= 2 ^ 64) by (apply Z.pow_le_mono_r; [lia|]; destruct Hty as [<-|[<-|[<-|[<-|[]]]]]; lia).
+      rewrite u64_small by lia. reflexivity.
   Qed.
 
   Lemma same_ty_sym a b : same_ty a b = same_ty b a.
-  Proof. unfold same_ty. now rewrite (andb_comm (is_i64 a)), (andb_comm (is_i1 a)), (andb_comm (is_ptr a)). Qed.
+  Proof.
+    unfold same_ty. destruct (int_bits a), (int_bits b); try reflexivity; [apply Z.eqb_sym|].
+    now rewrite (andb_comm (is_i1 a)), (andb_comm (is_ptr a)).
+  Qed.
 
   Lemma same_tys_nth : forall ts us k a b, same_tys ts us = true -> nth_error ts k = Some a ->
     nth_error us k = Some b -> same_ty a b = true.
@@ -178,7 +198,7 @@ Section CallSim.
   Proof. destruct iid; reflexivity. Qed.
 
   Lemma operands_sim : forall args j s ne st bs bs' ns rem (k : list (dtyp * dvalue) -> itree (CallL +' CgE) R1),
-    operands vr bs (map (fun '((_, ex), _) => ex) args) = OK (bs', ns) ->
+    operands vr bs (map (fun '((t, ex), _) => (wbits t, ex)) args) = OK (bs', ns) ->
     forallb (fun '((ta, ea), attrs) => is_word ta && op_is lty ta ea &&
                                        match attrs with [] => true | _ => false end) args = true ->
     INV j s ne st bs -> POS bs rem -> REACH bs' -> SUB bs' ->
@@ -202,7 +222,7 @@ Section CallSim.
       apply res_bind_ok in Hops as ([bsa na] & H1 & Hops).
       apply res_bind_ok in Hops as ([bsb nsb] & H2 & Hops). apply ok_inj in Hops. injection Hops as <- <-.
       pose proof (i_wf I) as W.
-      pose proof (@operand_grows T vr bs bsa ea na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
+      pose proof (@operand_grows T vr bs bsa _ ea na W H1) as Ga. pose proof (proj2 (proj2 (proj2 Ga)) W) as Wa.
       pose proof (@operands_grows T vr bsa _ bsb nsb Wa H2) as Gb.
       cbn [map_monad bind ret Monad_itree argf]. unfold brefines. rewrite !bind_bind.
       eapply operand_sim; eauto.
@@ -225,25 +245,22 @@ Section CallSim.
     Forall2 (fun a w => vrel j (snd a) (unsigned w)) vs (map u64 zs).
   Proof.
     intros Hr H. revert args. induction H as [|a z vs zs Hv _ IH]; intros args Ht; cbn; constructor.
-    - inversion Ht as [|? x ? ? (_ & Hw & Hty)]; subst.
-      apply vrel_u64; auto. unfold is_word in Hw.
-      destruct (is_i64 (fst (fst x))) eqn:E1.
-      + left. unfold vtyped in Hty. now rewrite E1 in Hty.
-      + right. cbn in Hw. apply is_ptr_eq in Hw. rewrite Hw in Hty. exact Hty.
+    - inversion Ht as [|? x ? ? (_ & Hw & Hty)]; subst. eapply vrel_u64; eauto.
     - inversion Ht; subst. eauto.
   Qed.
 
-  Context (defs : list (raw_id * nat)).
+  Context (defs : list (raw_id * nat)) (rets : list (function_id * dtyp)).
   (** Every callee the DAG names is a global that the table resolves to its definition. *)
   Hypothesis Hg : forall f fn n, lookup_raw f funs = Some fn -> arity_of defs f = Some n ->
     exists fv, Maps.lookup f g = Some fv /\
-      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n.
+      forall df, lm_lookup fv tbl = Some df -> dc_name (df_prototype df) = f /\ List.length (df_args df) = n /\
+        find_ty rets f = Some (ret_ty df).
 
   Lemma build_instr_call bs nobj iid t f args anns md :
     build_instr funs vr bs nobj ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) =
     match lookup_raw f funs with
     | Some fn =>
-        do '(s, ns) <- operands vr bs (map (fun '((_, e), _) => e) args);
+        do '(s, ns) <- operands vr bs (map (fun '((t, e), _) => (wbits t, e)) args);
         let '(s, n) := emit s (mkNode (opc := opc T) (SCall fn) ns I64) in
         match iid with
         | IId x => do s <- def_local vr s x n; OK (s, nobj)
@@ -254,18 +271,20 @@ Section CallSim.
   Proof. destruct iid; reflexivity. Qed.
 
   Lemma call_sim2 iid t f args anns md en :
-    sup_instr defs lty en ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) = true ->
+    sup_instr defs rets lty en ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) = true ->
     defs_typed lty ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) ->
     same_tys (map (fun '((t, _), _) => t) args) (param_tys sites f) = true ->
     isim2 RC RC' T e fc objs sp D g lty vr RR funs spc j0 fs0 cm1 entry
       ((iid, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md).
   Proof.
     intros Hsup Hdt Hst j s ne st bs bs' nobj nobj' rem K1 Hbi _ I HX Hp Hr Hs K.
-    assert (Hsup' : sup_instr defs lty en ((IVoid 0%Z, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) = true)
+    assert (Hsup' : sup_instr defs rets lty en ((IVoid 0%Z, INSTR_Call (t, EXP_Ident (ID_Global f)) args anns []), md) = true)
       by (destruct iid; exact Hsup). clear Hsup. rename Hsup' into Hsup.
     cbn in Hsup. repeat rewrite andb_true_iff in Hsup.
-    destruct Hsup as [[[[Ht _] Har] Hargs] Hanns].
-    apply is_i64_eq in Ht; subst t.
+    destruct Hsup as [[[[[Hit Hrt] _] Har] Hargs] Hanns].
+    destruct (find_ty rets f) as [rt|] eqn:Hft; [|discriminate].
+    pose proof Hit as Hti. unfold is_int in Hti. destruct (int_bits t) as [z0|] eqn:Hb0; [|discriminate].
+    pose proof Hb0 as Hw. apply int_bits_eq in Hw as (wi & _ & -> & _).
     destruct (arity_of defs f) as [n|] eqn:Hn; [|discriminate]. apply Nat.eqb_eq in Har.
     rewrite build_instr_call in Hbi.
     destruct (lookup_raw f funs) as [fn|] eqn:Hfn; [|unfold Error in Hbi; discriminate].
@@ -294,11 +313,11 @@ Section CallSim.
     destruct (emit_step Hp' Hr1) as (rem'' & -> & Hp'').
     destruct (sub_emit W1 Hs1) as [_ Hnd].
     unfold TGT. erewrite eval_callnode; [|exact Hnd|exact Hzs]. rewrite !bind_bind.
-    assert (Hpre : cpre e tbl funs sites j (LCall (DTYPE_Base (DTYPE_I 64)) (anns_cconv anns) fv vs (l_mem s))
+    assert (Hpre : cpre e tbl funs sites j (LCall t (anns_cconv anns) fv vs (l_mem s))
                      (CCall fn (map u64 zs) (s_mem st) (sp - fsz e fc))).
     { pose proof HX as [Xd Xr _ _ Xm Xz Xa Xg _ _ _].
-      cbn. split; [reflexivity|]. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]; auto.
-      - intros df Hl. destruct (Hdf df Hl) as [E1 E2]. split; [|split].
+      cbn. split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]; auto.
+      - intros df Hl. destruct (Hdf df Hl) as (E1 & E2 & E3). split; [|split; [|split; [|split]]].
         + now rewrite E1.
         + rewrite E2, Har. symmetry. now apply Forall2_length in Hts.
         + intros k0 ta a Hpt Ha. rewrite E1 in Hpt.
@@ -306,10 +325,12 @@ Section CallSim.
           assert (Hk : nth_error (map (fun '((t, _), _) => t) args) k0 = Some (fst (fst x))).
           { rewrite (map_nth_error _ _ _ Hx). now destruct x as [[? ?] ?]. }
           eapply vtyped_same; [|exact Hty]. rewrite same_ty_sym. eapply same_tys_nth; eauto.
+        + exact Hit.
+        + rewrite Hft in E3. injection E3 as <-. exact Hrt.
       - eapply args_rel; eauto.
       - intros b Hb. rewrite Xa in Hb. apply Xg in Hb. lia.
       - lia. }
-    eapply ruttc_bind with (RR := fun a b => RC' (LCall (DTYPE_Base (DTYPE_I 64)) (anns_cconv anns) fv vs (l_mem s)) a
+    eapply ruttc_bind with (RR := fun a b => RC' (LCall t (anns_cconv anns) fv vs (l_mem s)) a
                                                  (CCall fn (map u64 zs) (s_mem st) (sp - fsz e fc)) b).
     { apply ruttc_trigger.
       - apply sum_prerel_inl. exists j. exact Hpre.
@@ -321,8 +342,9 @@ Section CallSim.
     cbn beta iota.
     set (s1 := {| l_env := l_env s; l_mem := of_sstate sm |}).
     set (st1 := mkSt (s_regs st) cm').
-    set (rv := value_metadata_range (metadata_range md) (DTYPE_Base (DTYPE_I 64)) v).
-    assert (Hpz : pz v rv) by (apply range_i64; exact Hi).
+    set (rv := value_metadata_range (metadata_range md) t v).
+    apply (vtyped_int _ _ Hb0) in Hi.
+    assert (Hpz : pz v rv) by (apply (range_int wi); exact Hi).
     assert (I1 : INV j s1 (PositiveMap.add (b_next bs1) (unsigned w) ne') st1 (fst (emit bs1 nd))).
     { eapply inv_mem'; [apply inv_emit; exact I'|reflexivity|reflexivity|]. now apply mrel8_mrel. }
     assert (X1 : X (FR nobj) j s1 (s_mem st1)) by (eapply xinv_call; eauto).
@@ -335,8 +357,8 @@ Section CallSim.
       + eapply pz_vrel; eauto.
       + cbn. lia.
       + left. unfold node_ty. rewrite Hnd. reflexivity.
-      + intros ty Hty. rewrite (Hdt x (DTYPE_Base (DTYPE_I 64)) ltac:(now left)) in Hty.
-        injection Hty as <-. cbn. eapply pz_i64v; eauto.
+      + intros ty Hty. rewrite (Hdt x t ltac:(now left)) in Hty.
+        injection Hty as <-. apply (vtyped_int _ _ Hb0). eapply pz_intv; eauto.
       + intros r ne2 rem2 _ Hp2 I2. apply (K j); auto using jincl_refl.
         eapply xinv_mem; [|exact X1]. reflexivity.
     - rewrite (surjective_pairing (emit bs1 nd)) in Hbi. apply ok_inj in Hbi. injection Hbi as <-.

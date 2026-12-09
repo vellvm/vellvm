@@ -35,6 +35,50 @@ Proof.
   destruct (Z.eqb_spec (unsigned y - 2 ^ 64) 0), (Z.eqb_spec (unsigned y) 0); first [reflexivity | exfalso; lia].
 Qed.
 
+(** ** Words of [w] bits *)
+
+Lemma modulus_w (w : positive) : @modulus w = 2 ^ Zpos w.
+Proof. rewrite modulus_power. apply two_p_equiv. Qed.
+
+Lemma half_modulus_w (w : positive) : @half_modulus w = 2 ^ (Zpos w - 1).
+Proof. rewrite half_modulus_power. apply two_p_equiv. Qed.
+
+Lemma unsigned_range_w {w} (x : @bit_int w) : 0 <= unsigned x < 2 ^ Zpos w.
+Proof. rewrite <- modulus_w. apply unsigned_range. Qed.
+
+Lemma unsigned_repr_w {w} v : unsigned (repr v : @bit_int w) = norm (Zpos w) v.
+Proof. now rewrite unsigned_repr_eq, modulus_w. Qed.
+
+Lemma signed_sgn_w {w} (x : @bit_int w) : signed x = sgn (Zpos w) (unsigned x).
+Proof.
+  unfold signed, sgn. rewrite half_modulus_w, modulus_w.
+  destruct (Rocqlib.zlt _ _) as [H|H];
+    [rewrite (proj2 (Z.ltb_lt _ _) H) | rewrite (proj2 (Z.ltb_ge _ _) (Z.ge_le _ _ H))]; reflexivity.
+Qed.
+
+Lemma pow_split w : 0 < w <= 64 -> 2 ^ 64 = 2 ^ w * 2 ^ (64 - w) /\ 2 ^ 63 = 2 ^ (w - 1) * 2 ^ (64 - w) /\
+  2 ^ w = 2 * 2 ^ (w - 1) /\ 0 < 2 ^ (w - 1) /\ 0 < 2 ^ (64 - w).
+Proof.
+  intros H. rewrite <- !Z.pow_add_r by lia. repeat split.
+  - f_equal; lia.
+  - f_equal; lia.
+  - rewrite <- (Z.pow_1_r 2) at 2. rewrite <- Z.pow_add_r by lia. f_equal; lia.
+  - apply Z.pow_pos_nonneg; lia.
+  - apply Z.pow_pos_nonneg; lia.
+Qed.
+
+Lemma norm_norm64 w x : 0 < w <= 64 -> norm w (norm 64 x) = norm w x.
+Proof.
+  intros H. destruct (pow_split w H) as (E & _ & _ & _ & P). unfold norm.
+  apply Z.mod_mod_divide. exists (2 ^ (64 - w)). lia.
+Qed.
+
+Lemma norm_w64 w x : 0 < w <= 64 -> norm 64 (norm w x) = norm w x.
+Proof.
+  intros H. pose proof (norm_range w x ltac:(lia)). assert (2 ^ w <= 2 ^ 64) by (apply Z.pow_le_mono_r; lia).
+  unfold norm at 1. apply Z.mod_small. lia.
+Qed.
+
 Lemma and63 (y : i64) : unsigned (and y (repr 63)) = unsigned y mod 64.
 Proof.
   unfold and. rewrite unsigned_repr_eq, mod64, (unsigned_repr_eq 63), mod64.

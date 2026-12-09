@@ -36,8 +36,8 @@ Section Sup.
     | H : op_is _ _ ?e = true |- _ => rewrite (op_is_nba _ _ _ H); clear H
     end.
 
-  Lemma sup_instr_nba defs lty entry i :
-    sup_instr defs lty entry i = true -> (let '(_, i, _) := i in instr_block_addresses i) = [].
+  Lemma sup_instr_nba defs rets lty entry i :
+    sup_instr defs rets lty entry i = true -> (let '(_, i, _) := i in instr_block_addresses i) = [].
   Proof.
     destruct i as [[[x | x] ins] md]; destruct ins; cbn; intros H; try discriminate; try reflexivity;
       repeat match goal with
@@ -49,13 +49,14 @@ Section Sup.
            cbn in *; nba; auto).
   Qed.
 
-  Lemma sup_term_nba lty bids t : sup_term lty bids t = true -> term_block_addresses t = [].
+  Lemma sup_term_nba rt lty bids t : sup_term rt lty bids t = true -> term_block_addresses t = [].
   Proof.
     destruct t as [[? ?] | | [? ?] ? ? | | | | | | ]; cbn; intros H; try discriminate; try reflexivity;
       cbn; nba; cbn; reflexivity.
   Qed.
 
-  Lemma sup_cfg_nba defs ptys args c : sup_cfg defs ptys args c = true -> flat_map (@block_block_addresses dtyp) (blks c) = [].
+  Lemma sup_cfg_nba defs rets ptys args rt c :
+    sup_cfg defs rets ptys args rt c = true -> flat_map (@block_block_addresses dtyp) (blks c) = [].
   Proof.
     unfold sup_cfg. intros H. apply andb_prop in H as [_ H]. rewrite forallb_forall in H.
     apply flat_map_nil. intros b Hb. specialize (H b Hb). repeat rewrite andb_true_iff in H.
@@ -360,16 +361,16 @@ Section Split.
   Qed.
 
   (** The rest of [denote_vellvm] after the prefix. *)
-  Definition vellvm_k (args : list (dtyp * dvalue)) : list (Z * definition dtyp (cfg dtyp)) * dvalue -> MCFGtop dvalue :=
+  Definition vellvm_k (rt : dtyp) (args : list (dtyp * dvalue)) : list (Z * definition dtyp (cfg dtyp)) * dvalue -> MCFGtop dvalue :=
     fun '(defns, addr) =>
-      rv <- denote_mcfg (IP.of_list (den_tbl defns)) (DTYPE_I 64) addr args ;;
+      rv <- denote_mcfg (IP.of_list (den_tbl defns)) rt addr args ;;
       match rv with
       | inl exc => raiseLLVM exc
       | inr rv => Ret rv
       end.
 
-  Lemma denote_vellvm_split p entry args : m_declarations p = [] ->
-    denote_vellvm (DTYPE_I 64) entry args p ≈ lm_init p entry >>= vellvm_k args.
+  Lemma denote_vellvm_split rt p entry args : m_declarations p = [] ->
+    denote_vellvm rt entry args p ≈ lm_init p entry >>= vellvm_k rt args.
   Proof.
     intros Hd. unfold denote_vellvm, lm_init. rewrite Hd. cbn.
     rewrite !Eqit.bind_bind. symmetry. rewrite !Eqit.bind_bind. symmetry.
