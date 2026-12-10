@@ -3,8 +3,8 @@
     [memS] is a free monad over the state and the choices of the memory
     model.  Two computations are related, source first as in
     [I2FValues], when they agree step by step: the source may have
-    undefined behaviour, and the target may run out of memory or have
-    no behaviour ([Mstuck]), whatever the other does.  Both make the
+    undefined behaviour, and the target may run out of memory, whatever the
+    other does.  Both make the
     same choices; that a choice of the target is one the source may
     make is shown where the choices become branches ([I2FInterp]). *)
 
@@ -28,7 +28,6 @@ Section I2F_MemS.
   | I2F_Merr  s1 s2 : I2F_memS RS RR (Merr s1) (Merr s2)
   | I2F_Mub_l s m2  : I2F_memS RS RR (Mub s) m2
   | I2F_Moom_r m1 s : I2F_memS RS RR m1 (Moom s)
-  | I2F_Mstuck_r m1 : I2F_memS RS RR m1 Mstuck
   | I2F_Mget  k1 k2 :
       (forall σ1 σ2, RS σ1 σ2 -> I2F_memS RS RR (k1 σ1) (k2 σ2)) ->
       I2F_memS RS RR (Mget k1) (Mget k2)
@@ -70,7 +69,6 @@ Section I2F_MemS.
   Proof.
     intros H HK; induction H; cbn.
     - apply HK; auto.
-    - constructor.
     - constructor.
     - constructor.
     - constructor.

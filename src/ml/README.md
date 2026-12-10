@@ -79,8 +79,8 @@ This represents a test case asserting that the result of calling function
 ```
 
 Asserts that the call has no behaviour: the interpreter gets stuck, which
-is neither an error nor UB. Under the ordinary scheduler this only happens
-at a `freeze` whose type has no default value.
+is neither an error nor UB. The executable semantics is proved never to
+get stuck, so no test uses this at present.
 
 ## ASSERT OOM
 
@@ -90,30 +90,21 @@ at a `freeze` whose type has no default value.
 
 Asserts that the call stops with an out-of-memory event.
 
-## ASSERT GHOST, ASSERT NOSTACK, ASSERT HEAPGHOST, ASSERT NOHEAP
+## ASSERT NOSTACK, ASSERT NOHEAP
 
 ```
-; ASSERT GHOST EQ: ...
-; ASSERT GHOST STUCK: ...
 ; ASSERT NOSTACK OOM: ...
-; ASSERT HEAPGHOST EQ: ...
 ; ASSERT NOHEAP EQ: ...
 ```
 
 Any assertion, run under another scheduler of the model:
 
-- `GHOST`: every `alloca` is a ghost. The object takes no memory, and
-  accessing it is stuck (see `tests/memory/ghost-alloca.ll`).
 - `NOSTACK`: every `alloca` fails, out of memory (see
   `tests/memory/alloca-fail.ll`).
-
-- `HEAPGHOST`: every `malloc` is a ghost. Accessing it is stuck; freeing
-  it is allowed (see `tests/memory/malloc-ghost.ll`).
 - `NOHEAP`: every `malloc` returns null (see
   `tests/memory/malloc-null.ll`).
 
-The flags `-ghost-allocas`, `-fail-allocas`, `-ghost-mallocs` and
-`-fail-mallocs` do the same for `-interpret`.
+The flags `-fail-allocas` and `-fail-mallocs` do the same for `-interpret`.
 
 ## ASSERT FINITE
 

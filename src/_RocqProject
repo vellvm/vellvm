@@ -86,7 +86,6 @@
 
 ./rocq/Theory/FreezeFacts.v
 ./rocq/Theory/Refinement/ExecRefinement.v
-./rocq/Theory/Progress/MemoryProgress.v
 ./rocq/Theory/Refinement/MemoryExec.v
 ./rocq/Theory/Progress/ExecProgress.v
 ./rocq/Theory/Progress/DenotationProgress.v

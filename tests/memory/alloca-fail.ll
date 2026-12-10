@@ -99,8 +99,7 @@ define i32 @heap_only() {
 
 ; A call puts its variadic arguments in a stack object of the callee's
 ; frame.  With none there is nothing to allocate; with some, the call
-; itself may fail.  (As a ghost that object is written at once, so the
-; ghost branch has no behaviour.)
+; itself may fail.
 define i32 @variadic(i32 %n, ...) {
   ret i32 %n
 }
@@ -117,7 +116,5 @@ define i32 @calls_variadic_some() {
 
 ; ASSERT EQ: i32 1 = call i32 @calls_variadic_none()
 ; ASSERT NOSTACK EQ: i32 1 = call i32 @calls_variadic_none()
-; ASSERT GHOST EQ: i32 1 = call i32 @calls_variadic_none()
 ; ASSERT EQ: i32 1 = call i32 @calls_variadic_some()
 ; ASSERT NOSTACK OOM: call i32 @calls_variadic_some()
-; ASSERT GHOST STUCK: call i32 @calls_variadic_some()

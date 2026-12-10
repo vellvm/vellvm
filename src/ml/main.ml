@@ -155,19 +155,9 @@ let args =
     , "enable debugging trace output"
     )
 
-  ; ( "-ghost-allocas"
-    , Unit (fun () -> Interpreter.stack_sched := Interpreter.Ghost)
-    , "make every alloca a ghost: it takes no memory, and accessing it is stuck"
-    )
-
   ; ( "-finite"
     , Unit (fun () -> Interpreter.finite := true; Test.finite_flag := true)
     , "run in the finite model: addresses are bounded by the layout's pointer width"
-    )
-
-  ; ( "-ghost-mallocs"
-    , Unit (fun () -> Interpreter.stack_sched := Interpreter.HeapGhost)
-    , "make every malloc a ghost: it takes no memory, and accessing it is stuck"
     )
 
   ; ( "-fail-mallocs"

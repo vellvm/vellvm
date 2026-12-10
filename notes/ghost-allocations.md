@@ -1,5 +1,11 @@
 # Ghost allocations
 
+**Status (2026-12-10): removed.** The branch `no-ghosts` takes ghost
+allocations out of the model; this note describes the design as it is on
+the branch `ctrees`, and is kept for reference. What stays on
+`no-ghosts`: allocation records, failure of `alloca` as out of memory,
+and `malloc` returning null.
+
 Notes on the third outcome of `alloca` in the ctrees memory model: what it
 is, why it is `Stuck` and not UB or poison, what it justifies, and what it
 obliges us to prove. Written 2026-12-03, branch `ctrees`. This file is the

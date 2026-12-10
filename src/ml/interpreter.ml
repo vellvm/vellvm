@@ -76,15 +76,13 @@ let string_of_bytes (bytes : Integers.bit_int list) : bytes =
 let debug_flag = ref false
 
 (* How the scheduler places objects (see [mem_sched] in
-   Handlers/Memory.v): as usual; every alloca a ghost, or failing; every
-   malloc a ghost, or returning null. *)
-type stack_sched = Place | Ghost | Fail | HeapGhost | HeapFail
+   Handlers/Memory.v): as usual; every alloca failing; every malloc
+   returning null. *)
+type stack_sched = Place | Fail | HeapFail
 let stack_sched = ref Place
 let coq_stack_sched = function
   | Place -> TopLevel.sched_place
-  | Ghost -> TopLevel.sched_ghost
   | Fail -> TopLevel.sched_fail
-  | HeapGhost -> TopLevel.sched_heap_ghost
   | HeapFail -> TopLevel.sched_heap_fail
 
 (** Print a debug message to stdout if the `debug_flag` is enabled.
@@ -123,11 +121,11 @@ let single_step (m : exec_tree)
   (* No choice is left in the executable semantics *)
   | BrF (_, _) ->
      failwith "single_step: unresolved choice in the executable semantics"
-  (* A stuck tree: no behaviour.  The executable semantics only gets here
-     under a scheduler that makes ghosts (Theory/Progress/ExecProgress.v) *)
+  (* A stuck tree: no behaviour.  The executable semantics never gets
+     here (Theory/Progress/DenotationProgress.v) *)
   | StuckF ->
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
-     print_string (loc_str ^ ": stuck: no behaviour (an access through a ghost pointer)\n");
+     print_string (loc_str ^ ": stuck: no behaviour\n");
      Either.right (Error (Stuck loc_str))
   (* Internal steps compute as nothing *)
   | StepF x | GuardF x ->

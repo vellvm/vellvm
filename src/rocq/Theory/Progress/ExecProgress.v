@@ -2,10 +2,9 @@
 
     The executable semantics never reaches [Stuck].
 
-    [Stuck] is "no behaviour"; the model has it in two places: an access
-    through a ghost pointer, and a [freeze] whose drawn value is rejected.
-    The executable semantics makes no ghost and draws the default value,
-    which is accepted ([default_dvalue_draw_ok]).
+    [Stuck] is "no behaviour"; the model has it in one place: a [freeze]
+    whose drawn value is rejected.  The executable semantics draws the
+    default value, which is accepted ([default_dvalue_draw_ok]).
 
     The statement is [NoStuck.nostuck]: no [Stuck] node is reachable.  It
     does not say that the tree is productive (see [NoStuck]). *)
@@ -40,8 +39,7 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.InterpretationStack
   Semantics.TopLevel
-  Theory.FreezeFacts
-  Theory.Progress.MemoryProgress.
+  Theory.FreezeFacts.
 
 From CTree Require Import
   Interp.NoStuck.
@@ -165,7 +163,6 @@ Section withParams.
 
   Section Model.
     Variable ss : stack_sched.
-    Hypothesis NG : no_ghost_sched ss.
 
     #[local] Abbreviation chm := (ch_model ss).
 
@@ -173,33 +170,26 @@ Section withParams.
       nostuck chm Q (trigger_cast' e : MCFGbot X).
     Proof. apply nostuck_vis. intros []. Qed.
 
-    (* The memory monad: [safe] says that no answer but a ghost leads to
-       [Mstuck]; the scheduler's answers are not ghosts. *)
-    Lemma nostuck_memM_model {X} (Q : state -> X -> Prop) (m : memM X) σ :
-      safe Q σ m ->
-      nostuck chm (fun sx => Q (fst sx) (snd sx)) (memM_model m σ : MCFGbot _).
+    (* The memory monad has no stuck computation: whatever the answers to
+       its choices, it returns or raises a visible failure. *)
+    Lemma nostuck_memM_model {X} (m : memM X) σ :
+      nostuck chm (fun _ => True) (memM_model m σ : MCFGbot _).
     Proof.
-      induction 1; cbn.
+      revert σ. induction m as [x | s | s | s | k IH | σ' k IH | c k IH];
+        intros σ; cbn.
       - now apply nostuck_ret.
       - apply nostuck_trigger_cast.
       - apply nostuck_trigger_cast.
       - apply nostuck_trigger_cast.
-      - assumption.
-      - assumption.
-      - eapply nostuck_bind with (S := eq (mem_answer ss (NextKey _ size align))).
-        + eapply nostuck_br; [reflexivity | now apply nostuck_ret].
-        + intros ? <-. apply H0.
-      - eapply nostuck_bind with (S := eq (mem_answer ss (Place pk _ size align))).
-        + eapply nostuck_br; [reflexivity | now apply nostuck_ret].
-        + intros ? <-. apply H0. now apply mem_answer_not_a_ghost.
-      - eapply nostuck_bind with (S := eq (mem_answer ss (FreshProv _))).
-        + eapply nostuck_br; [reflexivity | now apply nostuck_ret].
-        + intros ? <-. apply H0.
-      - assumption.
+      - apply IH.
+      - apply IH.
+      - destruct c; cbn; try apply IH.
+        all: eapply nostuck_bind_weak; [| intros; apply IH].
+        all: eapply nostuck_br; [reflexivity | now apply nostuck_ret].
     Qed.
 
-    (* The state invariant: no ghost in the memory. *)
-    Definition gf_fused (s : FusedS) : Prop := ghost_free (fst s).
+    (* No invariant of the state is needed. *)
+    Definition gf_fused (s : FusedS) : Prop := True.
 
     Ltac ns :=
       repeat (cbn;
@@ -221,21 +211,19 @@ Section withParams.
       gf_fused s ->
       nostuck chm (fun sx => gf_fused (fst sx)) (interp_vellvm_h e s).
     Proof.
-      unfold gf_fused. destruct s as [m [ls g]]. cbn. intros GF.
+      unfold gf_fused. destruct s as [m [ls g]]. cbn. intros _.
       destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]].
       all: cbn.
       all: unfold fused_trigger, fused_intrinsic, fused_global, fused_local,
              fused_stack, fused_memory, on_mem, on_genv, on_ls.
       - ns.
-      - eapply nostuck_bind;
-          [apply nostuck_memM_model, handle_intrinsicM_safe; exact GF |].
-        intros [m' r] GF'. ns.
+      - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
+        intros [m' r]. ns.
       - unfold handle_global_debug, handle_global, update_globals_ref. ns.
       - unfold handle_local_stack, handle_local_debug, handle_local, update_locals_ref. ns.
       - unfold handle_stack. ns.
-      - eapply nostuck_bind;
-          [apply nostuck_memM_model, handle_memoryM_safe; exact GF |].
-        intros [m' r] GF'. ns.
+      - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
+        intros [m' r]. ns.
       - ns.
       - ns.
       - ns.
@@ -298,7 +286,7 @@ Section withParams.
 
     (** From the initial state. *)
     Lemma initial_gf_fused : gf_fused initial_fused_state.
-    Proof. apply initial_state_ghost_free. Qed.
+    Proof. exact I. Qed.
 
     Theorem interpreter_gen_nostuck ret_typ entry arg_gen prog :
       nostuck ch_draw (fun _ => True) (denote_gen ret_typ entry arg_gen prog) ->

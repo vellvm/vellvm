@@ -134,9 +134,8 @@ Section I2F.
     @I2F_memory dl m1 m2 ->
     @place_ok PF _ m2 size align a -> @place_ok PI _ m1 size align a.
   Proof.
-    intros Hm. destruct a as [z | z |]; cbn; auto.
-    - intros [K _]. split; [eapply I2F_key_ok; eauto | split; apply addr_ok_inf].
-    - intros [K _]. split; [eapply I2F_key_ok; eauto | split; apply addr_ok_inf].
+    intros Hm. destruct a as [z |]; cbn; auto.
+    intros [K _]. split; [eapply I2F_key_ok; eauto | split; apply addr_ok_inf].
   Qed.
 
   Definition st_rel {X1 X2} (RR : X1 -> X2 -> Prop) :
@@ -159,14 +158,13 @@ Section I2F.
         (memM_model (Pa := PF) (E := @MCFGEbot PF) (B := @ModelB PF) m2 σ2)
         (memM_model (Pa := PI) (E := @MCFGEbot PI) (B := @ModelB PI) m1 σ1).
   Proof.
-    induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | m1 | k1 k2 HK IH
+    induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 HK IH
                    | σa σb k1 k2 HS HK IH | c k1 k2 HK IH];
       intros σ1 σ2 Hσ; cbn.
     - apply F2I_bot_ret. split; auto.
     - apply F2I_bot_raise.
     - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
     - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
-    - apply wsim_stuck_Seq. reflexivity.
     - apply IH; auto.
     - apply IH; auto.
     - pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.

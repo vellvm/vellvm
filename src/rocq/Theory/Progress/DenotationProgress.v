@@ -40,7 +40,6 @@ From Vellvm Require Import
   Semantics.Libraries
   Semantics.TopLevel
   Semantics.Interfaces.Memory
-  Theory.Progress.MemoryProgress
   Theory.Progress.ExecProgress.
 
 From CTree Require Import
@@ -514,31 +513,28 @@ Section TopLevel.
 
   (** ** Progress of the executable semantics
 
-      For every program and every scheduler that makes no ghost, the tree
+      For every program and every setting of the scheduler, the tree
       the driver runs has no reachable [Stuck]. *)
   Theorem interpreter_gen_progress ss ret_typ entry arg_gen prog :
-    no_ghost_sched ss ->
     ns arg_gen ->
     nostuck ch_none (fun _ => True)
       (interpreter_gen ss ret_typ entry arg_gen prog).
   Proof.
-    intros NG Hargs. apply interpreter_gen_nostuck; [exact NG |].
+    intros Hargs. apply interpreter_gen_nostuck.
     now apply denote_gen_nostuck.
   Qed.
 
   (* the tree the driver runs, with the arguments of [main] it builds *)
   Corollary interpreter_param_progress ss args prog :
-    no_ghost_sched ss ->
     nostuck ch_none (fun _ => True) (interpreter_param ss args prog).
   Proof.
-    intros NG. unfold interpreter_param.
-    apply interpreter_gen_progress; [exact NG | apply ns_build_main_args].
+    unfold interpreter_param.
+    apply interpreter_gen_progress. apply ns_build_main_args.
   Qed.
 
 End TopLevel.
 
 (** In either model, with the layout of the program. *)
 Corollary interpreter_progress finite dl ss args prog :
-  no_ghost_sched ss ->
   nostuck ch_none (fun _ => True) (interpreter finite dl ss args prog).
-Proof. intros NG. unfold interpreter. now apply interpreter_param_progress. Qed.
+Proof. unfold interpreter. apply interpreter_param_progress. Qed.

@@ -41,14 +41,9 @@ Open Scope Z.
 (* Where a new stack or heap object is put.
    - [Placed z]: at address [z].
    - [NoPlace]: nowhere.  For a stack object the allocation fails and the
-     program stops with an out-of-memory event; [malloc] returns null.
-   - [Ghost z]: the object takes no address range; its pointer has the
-     address [z] all the same, which stays free for later allocations, and
-     using the pointer to access memory has no behaviour ([Mstuck]).
-   See notes/ghost-allocations.md. *)
+     program stops with an out-of-memory event; [malloc] returns null. *)
 Variant placement : Set :=
 | Placed (z : Z)
-| Ghost (z : Z)
 | NoPlace.
 
 (* What is being placed.  The model's answers do not depend on it; a
@@ -57,11 +52,10 @@ Variant place_kind : Set := PK_stack | PK_heap.
 
 (* How a scheduler answers placements.  [SS_place]: at the bump allocator's
    address (the executable semantics).  The others are there to exercise
-   the other branches of the model in tests: every stack object a ghost,
-   every stack allocation failing, every heap object a ghost, every
-   [malloc] returning null. *)
+   the other branches of the model in tests: every stack allocation
+   failing, every [malloc] returning null. *)
 Variant stack_sched : Set :=
-  SS_place | SS_ghost | SS_fail | SS_heap_ghost | SS_heap_fail.
+  SS_place | SS_fail | SS_heap_fail.
 
 (* Memory choices *)
 Variant memC : Type :=
@@ -85,9 +79,6 @@ Inductive memS {S A P : Type} (X : Type) : Type :=
 | Moom (s : string) : memS X
 | Mub  (s : string) : memS X
 | Merr (s : string) : memS X
-(* No behaviour: this execution does not exist.  Not an error and not UB;
-   used for an access through a ghost pointer. *)
-| Mstuck : memS X
 | Mget (k : S -> memS X) : memS X
 (* [k] is thunked ([unit -> memS X], not a bare [memS X]) so that
    [memS_bind]'s [Mput] arm can defer its recursive call inside a closure
@@ -102,7 +93,6 @@ Arguments memS : clear implicits.
 Arguments Moom {S A P} [X].
 Arguments Mub  {S A P} [X].
 Arguments Merr {S A P} [X].
-Arguments Mstuck {S A P} {X}.
 Arguments Mget {S A P} [X].
 Arguments Mput {S A P} [X].
 Arguments Mchoose {S A P} [X].
@@ -126,7 +116,6 @@ Fixpoint memS_bind {S A P X Y} (c : memS S A P X) (k : X -> memS S A P Y) : memS
   | Moom s => Moom s
   | Mub s => Mub s
   | Merr s => Merr s
-  | Mstuck => Mstuck
   | Mget g => Mget (fun σ => memS_bind (g σ) k)
   (* Closure-wrapped like every other case: constructing this [Mput]
      must not force [memS_bind (g tt) k] eagerly. A long chain of writes
@@ -152,7 +141,6 @@ Definition lift {S A P} : EOU ~> memS S A P :=
 Definition mub        {S A P X} s : memS S A P X := Mub s.
 Definition merr       {S A P X} s : memS S A P X := Merr s.
 Definition moom       {S A P X} s : memS S A P X := Moom s.
-Definition mstuck     {S A P X} : memS S A P X := Mstuck.
 Definition put {S A P} (σ: S) : memS S A P unit := Mput σ (fun _ => ret tt).
 Definition get {S A P}  : memS S A P S := Mget (fun σ => ret σ).
 Definition next_key {S A P} size align : memS S A P Z := Mnext_key size align (fun a => ret a). 
@@ -241,8 +229,5 @@ Class MemoryModelPrimitives {Pa : Params} :=
     seal_object : ptr -> memM unit ;
     (* [llvm.lifetime.start] ([true]) and [llvm.lifetime.end] ([false]) *)
     set_lifetime : bool -> ptr -> memM unit ;
-    (* No behaviour if the pointer is based on a ghost object; to be used
-       where the address of the object is needed for real. *)
-    not_ghost : ptr -> memM unit ;
 
   }.

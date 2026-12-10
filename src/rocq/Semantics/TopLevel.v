@@ -379,9 +379,7 @@ Definition modules_layout (ms : list ll_toplevel_entities) : string + data_layou
 
 (* For the driver *)
 Definition sched_place := SS_place.
-Definition sched_ghost := SS_ghost.
 Definition sched_fail := SS_fail.
-Definition sched_heap_ghost := SS_heap_ghost.
 Definition sched_heap_fail := SS_heap_fail.
 (* The parameters of the executable semantics: the program's layout, in the
    finite or the infinite model. *)

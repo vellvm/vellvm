@@ -125,15 +125,6 @@ Section MemoryModel.
     | _, _ => mub "inttoptr: illegal type cast"
     end.
   
-  (* [ptrtoint] exposes the provenance of the pointer, which lets a later
-     [inttoptr] access the object: not for a ghost.  [ptrtoaddr] only reads
-     the address, which a ghost has. *)
-  Definition ghost_check (conv : impure_conversion) (p : ptr) : memM unit :=
-    match conv with
-    | Ptrtoint => not_ghost p
-    | _ => ret tt
-    end.
-
   Definition convert_impure_base (conv : impure_conversion) (t_from : dtyp_base) (dv : dvalue_base) (t_to : dtyp_base) : memM dvalue_base :=
     match conv with
     | Inttoptr =>
@@ -147,10 +138,8 @@ Section MemoryModel.
     (* In this memory model there is no difference because we don't (yet) "leak" any state by these casts *)                      
        match dv, t_to with
         | DVALUE_Pointer ptr, DTYPE_I sz =>
-            ghost_check conv ptr ;;
             lift (coerce_integer_to_int (Some sz) (ptr_to_int ptr))
         | DVALUE_Pointer ptr, DTYPE_Iptr =>
-            ghost_check conv ptr ;;
             lift (coerce_integer_to_int None (ptr_to_int ptr))
         | DVALUE_Poison, (DTYPE_I _ | DTYPE_Iptr) => lift (ret DVALUE_Poison)
         | _, _ => mub "Invalid PTOI conversion"
@@ -462,10 +451,6 @@ Section Implementation.
         (* [false] for a stack object outside its lifetime
            ([llvm.lifetime.start] / [llvm.lifetime.end]) *)
         ar_alive : bool;
-        (* [true] for a ghost: the object takes no address range.  It has
-           no bytes: [ar_base] is only the address of its pointer, and may
-           lie inside another object. *)
-        ar_ghost : bool;
       }.
 
   Definition Allocs := IntMap AllocRecord.
@@ -651,30 +636,11 @@ Section Implementation.
     | Snoc s f => ret s
     end.
 
-  Definition is_ghost (p : ptr) (al : Allocs) : bool :=
-    match alloc_of_ptr p al with
-    | Some (_, r) => r.(ar_ghost)
-    | None => false
-    end.
-
-  Definition Not_ghost (p : ptr) : memM unit :=
-    al <- get_allocs ;;
-    if is_ghost p al then mstuck else ret tt.
-
-  (* A failed access through [p]: no behaviour if [p] is based on a ghost,
-     UB otherwise.  A ghost has no bytes, so an access through its pointer
-     always fails (no byte at the address, or the byte of another object,
-     which the provenance check rejects): it is enough to look for the
-     ghost here, and a successful access pays nothing for it. *)
-  Definition access_ub {X} (p : ptr) (msg : string) : memM X :=
-    al <- get_allocs ;;
-    if is_ghost p al then mstuck else mub msg.
-
   Definition read_byte_raw (p : ptr) (msg : string) : memM byte :=
     s <- get ;;
     match read_byte_raw_mem (Memory_stack_memory (state_get_memory s)) (ptr_to_int p) with
     | Some b => ret b
-    | None => access_ub p msg
+    | None => mub msg
     end.
   
   Definition set_byte_raw (phys_addr : Z) (byte : byte) : memM unit :=
@@ -718,7 +684,7 @@ Section Implementation.
     '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
     if access_allowed pr aid
     then ret byte
-    else access_ub p "Read from memory with invalid provenance".
+    else mub "Read from memory with invalid provenance".
 
   (** Writes *)
   Definition Write_byte (p : ptr) (byte : memory_byte) : memM unit :=
@@ -736,12 +702,11 @@ Section Implementation.
                else set_byte_raw addr (byte,aid)
       | None => set_byte_raw addr (byte,aid)
       end
-    else access_ub p "Trying to write to memory with invalid provenance".
+    else mub "Trying to write to memory with invalid provenance".
 
-  (* A stack object is put where the model chooses ([place]), or nowhere:
-     a ghost gets a record and a pointer, but no bytes, and nothing in the
-     frame.  Or the allocation fails.  Two kinds of object are always
-     placed, as by [next_key]:
+  (* A stack object is put where the model chooses ([place]), or the
+     allocation fails.  Two kinds of object are always placed, as by
+     [next_key]:
      - one allocated in the bottom frame, which has static storage;
      - one of size 0, which needs no memory.  (Every call allocates one, for
        its variadic arguments: see [push_call_frame].) *)
@@ -761,11 +726,7 @@ Section Implementation.
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         ptrs <- lift (get_consecutive_ptrs ptr size);;
         add_block_to_stack aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true false));;
-        ret ptr
-    | Ghost addr =>
-        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Stack true true true));;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true));;
         ret ptr
     (* nothing was done yet but taking a fresh provenance *)
     | NoPlace => moom "Out of stack memory."
@@ -784,11 +745,7 @@ Section Implementation.
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         ptrs <- lift (get_consecutive_ptrs ptr size);;
         add_block_to_heap aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
-        ret ptr
-    | Ghost addr =>
-        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true true));;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true));;
         ret ptr
     | NoPlace => ret null
     end.
@@ -838,16 +795,14 @@ Section Implementation.
         upd_heap h'
     end.
 
-  (* A heap object with no bytes, a ghost or a block of size 0, is not in
-     the heap map: freeing it drops its record, as freeing a real block
-     does, so a later use or a second [free] is UB.  Freeing a ghost is not
-     an access.  The record is looked at first: a ghost's address is not
-     reserved, and a real block may start there. *)
+  (* A heap block of size 0 has no bytes and is not in the heap map:
+     freeing it drops its record, as freeing any other block does, so a
+     later use or a second [free] is UB. *)
   Definition Free (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
     | Some (aid, r) =>
-        if (r.(ar_ghost) || (r.(ar_size) =? 0)%N)%bool
+        if (r.(ar_size) =? 0)%N
         then match r.(ar_kind) with
              | AK_Heap =>
                  if (ptr_to_int p =? r.(ar_base))%Z
@@ -868,7 +823,7 @@ Section Implementation.
     match alloc_of_ptr p al with
     | Some (aid, r) =>
         app_allocs (set_alloc aid
-                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive) r.(ar_ghost)))
+                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive)))
     | None => ret tt
     end.
 
@@ -885,13 +840,9 @@ Section Implementation.
         match r.(ar_kind) with
         | AK_Stack =>
             app_allocs (set_alloc aid
-                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive
-                             r.(ar_ghost)));;
-            (* a ghost has no bytes to reset: the markers only set the flag *)
-            if r.(ar_ghost) then ret tt
-            else
-              let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
-              app_mem (add_all_index_acc bytes r.(ar_base))
+                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive));;
+            let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
+            app_mem (add_all_index_acc bytes r.(ar_base))
         | AK_Heap | AK_Global => ret tt
         end
     | None => ret tt
@@ -909,8 +860,7 @@ Section Implementation.
       free := Free ;
       object_bounds := Object_bounds ;
       seal_object := Seal_object ;
-      set_lifetime := Set_lifetime ;
-      not_ghost := Not_ghost
+      set_lifetime := Set_lifetime
     |}.
   
 End Implementation.

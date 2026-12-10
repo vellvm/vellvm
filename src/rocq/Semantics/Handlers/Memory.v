@@ -93,15 +93,10 @@ Section MemB.
   (* [a] may be where a new stack object goes.
      - [Placed z]: [z] is a free address for it ([key_ok]) and the object's
        addresses exist.  In the finite model this is what bounds the stack.
-     - [Ghost z]: the address is as that of an object of size 0 (not
-       null's, aligned, and nothing more, since the ghost takes no room),
-       but the addresses of the object it stands for must exist too: they
-       are those of the pointers derived from it.
      - [NoPlace]: failing is always allowed, whatever the memory. *)
   Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
     match a with
     | Placed z => key_ok m size align z /\ object_addr_ok z size
-    | Ghost z => key_ok m 0 align z /\ object_addr_ok z size
     | NoPlace => True
     end.
 
@@ -190,7 +185,6 @@ Section withParams.
               | Moom s => raiseOOM s
               | Mub s => raiseUB s
               | Merr s => raise s
-              | Mstuck => Stuck
               | Mget   k => memM_model (k σ) σ
               | Mput σ' k => memM_model (k tt) σ'
               | Mchoose (Cnext_key size align) k =>
@@ -211,18 +205,15 @@ Section withParams.
   (** The scheduler: the address and provenance of a bump allocator.
 
       [ss] says how objects are placed.  [SS_place], the setting of the
-      executable semantics: at the bump allocator's address; never a
-      ghost, and a failure only when the object's addresses do not exist
-      there, which happens in the finite model alone.  [SS_ghost]: every
-      stack object is a ghost, at the address the bump allocator would have
-      used (so the next object placed gets the same address).  [SS_fail]:
-      every stack allocation fails.  [SS_heap_ghost], [SS_heap_fail]: the
-      same for heap objects.  All refine the model; the last four are
-      there to exercise those branches in tests. *)
-  (* The setting for one kind of object, as one of the first three. *)
+      executable semantics: at the bump allocator's address, and a
+      failure only when the object's addresses do not exist there, which
+      happens in the finite model alone.  [SS_fail]: every stack
+      allocation fails.  [SS_heap_fail]: every heap allocation fails.
+      All refine the model; the last two are there to exercise those
+      branches in tests. *)
+  (* The setting for one kind of object: [SS_place] or [SS_fail]. *)
   Definition sched_for (ss : stack_sched) (k : place_kind) : stack_sched :=
     match ss, k with
-    | SS_ghost, PK_stack | SS_heap_ghost, PK_heap => SS_ghost
     | SS_fail, PK_stack | SS_heap_fail, PK_heap => SS_fail
     | _, _ => SS_place
     end.
@@ -242,9 +233,6 @@ Section withParams.
           | SS_place, Datatypes.Some lo, Datatypes.Some hi =>
               exist (place_ok m size align) (Placed z)
                 (conj (next_key_with_alignment_ok m size align) (conj lo hi))
-          | SS_ghost, Datatypes.Some lo, Datatypes.Some hi =>
-              exist (place_ok m size align) (Ghost z)
-                (conj (next_key_with_alignment_ok m 0 align) (conj lo hi))
           | _, _, _ => exist (place_ok m size align) NoPlace I
           end
       | FreshProv cur =>

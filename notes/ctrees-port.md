@@ -47,17 +47,19 @@ Silent steps:
 
 Allocation:
 
-- A stack allocation has three outcomes: placed, a ghost (takes no
-  memory; using it has no behaviour), or failure (out of memory).
-  Stack objects of size 0 are always placed, and allocations of the
-  bottom frame are never ghosts.
-- `malloc` has three outcomes: placed, a null return, or a ghost.
+- A stack allocation has two outcomes: placed, or failure (out of
+  memory). Stack objects of size 0 and allocations of the bottom frame
+  are always placed.
+- `malloc` has two outcomes: placed, or a null return.
   `free(malloc(0))` is now defined.
+- Ghost allocations (a third outcome: an object that takes no memory,
+  with `Stuck` on access) were removed on the branch `no-ghosts`; the
+  branch `ctrees` and `notes/ghost-allocations.md` have them.
 - In the finite model, placement is at addresses that exist, the one
   past the end included.
 
 Allocation records (for each allocation: base, size, kind, writable,
-alive, ghost):
+alive):
 
 - Constant globals are sealed after initialization; a write is UB.
 - `llvm.lifetime.start` and `llvm.lifetime.end` are built in: a store
@@ -89,8 +91,9 @@ Data layout:
   every setting of the scheduler. No angel: no choice here is angelic.
 - Progress: `interpreter_progress`
   (`Theory/Progress/DenotationProgress.v`). For every program and every
-  scheduler that makes no ghost, the tree the driver runs has no
-  reachable `Stuck`.
+  setting of the scheduler, the tree the driver runs has no reachable
+  `Stuck`. The memory model has no stuck computation; the only `Stuck`
+  of the model is the filter after `freeze`'s draw.
 - Infinite to finite (`Theory/I2F`, see its README): `F2I_model_gen`,
   the finite model refines the infinite model, with no hypothesis;
   `F2I_interpreter_gen`, the finite interpreter refines the infinite
@@ -117,10 +120,8 @@ Data layout:
 
 ### 5. Driver, tests, layout
 
-- Driver: `-finite`, `-ghost-allocas`, `-fail-allocas`,
-  `-ghost-mallocs`, `-fail-mallocs`.
-- Harness: `ASSERT STUCK`, `GHOST`, `OOM`, `NOSTACK`, `HEAPGHOST`,
-  `NOHEAP`, `FINITE`. New: `tests/datalayout`.
+- Driver: `-finite`, `-fail-allocas`, `-fail-mallocs`.
+- Harness: `ASSERT STUCK`, `OOM`, `NOSTACK`, `NOHEAP`, `FINITE`. New: `tests/datalayout`.
 - With `-finite`: 41 failures of 4068 when last run (2026-12-03).
 - `make perf`: 44.0 s before the step after every event, about 50 s
   after.

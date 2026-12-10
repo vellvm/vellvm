@@ -11,7 +11,7 @@ semantics to one another.
   cuts for undefined behaviour and running out of memory) and its rules through the
   interpretation stack (`InterpRefinement.v`); the interpreter refines the model
   (`ExecRefinement.v`, `MemoryExec.v`); examples (`RefinementExamples.v`).
-- `Progress/`     no program gets stuck: the memory model (`MemoryProgress.v`), the
+- `Progress/`     no program gets stuck: the
   denotation (`DenotationProgress.v`), the interpreter (`ExecProgress.v`,
   `interpreter_progress`).
 - `FreezeFacts.v`, `MemoryBytesFacts.v`  facts about `freeze` and about the
