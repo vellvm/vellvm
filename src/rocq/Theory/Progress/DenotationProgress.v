@@ -515,6 +515,8 @@ Section TopLevel.
 
       For every program and every setting of the scheduler, the tree
       the driver runs has no reachable [Stuck]. *)
+  Context {Ob : InterpretationStack.ExtObs}.
+
   Theorem interpreter_gen_progress ss ret_typ entry arg_gen prog :
     ns arg_gen ->
     nostuck ch_none (fun _ => True)

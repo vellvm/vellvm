@@ -47,7 +47,7 @@ From CTree Require Import
 Import EquNotations.
 
 Section withParams.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Existing Instance MemoryModelPrimitivesV.
 
   (** ** The answers of the executable scheduler *)
@@ -166,7 +166,7 @@ Section withParams.
 
     #[local] Abbreviation chm := (ch_model ss).
 
-    Lemma nostuck_trigger_cast {X} (Q : X -> Prop) (e : MCFGEbot void) :
+    Lemma nostuck_trigger_cast {X} (Q : X -> Prop) (e : (MCFGEbot obs) void) :
       nostuck chm Q (trigger_cast' e : MCFGbot X).
     Proof. apply nostuck_vis. intros []. Qed.
 
@@ -216,7 +216,7 @@ Section withParams.
       all: cbn.
       all: unfold fused_trigger, fused_intrinsic, fused_global, fused_local,
              fused_stack, fused_memory, on_mem, on_genv, on_ls.
-      - ns.
+      - unfold fused_ext. destruct e; ns.
       - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
         intros [m' r]. ns.
       - unfold handle_global_debug, handle_global, update_globals_ref. ns.

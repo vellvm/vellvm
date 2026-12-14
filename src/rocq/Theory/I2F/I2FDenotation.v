@@ -41,6 +41,7 @@ Import ListNotations.
 
 Section I2F.
   Variable dl : data_layout.
+  Context {OR : ObsRel dl}.
 
   Abbreviation PI := (PInf dl).
   Abbreviation PF := (PFin dl).
@@ -376,9 +377,12 @@ Section I2F.
     destruct (lookup_defn fv fd1), (lookup_defn fv' fd2); try contradiction.
     - apply HL. exact HAs.
     - unfold CTree.map, external_call.
-      eapply F2I_cfg_bind with (SS := @F2I_dvalue dl).
-      + f2i_event; auto. intros x. apply F2I_dvalue_total.
-      + intros x y HXY. apply F2I_cfg_ret. exact HXY.
+      eapply F2I_cfg_bind
+        with (SS := fun a b => Ro_top (fst a) (fst b) /\ F2I_dvalue (dl := dl) (snd a) (snd b)).
+      + f2i_event; unfold Ro_top; auto. intros [u x].
+        destruct (F2I_dvalue_total (dl := dl) x) as [y Hy].
+        exists (tt, y). cbn. auto.
+      + intros x y [_ HXY]. apply F2I_cfg_ret. exact HXY.
   Qed.
 
   (** Two tables of related functions give related programs, once the

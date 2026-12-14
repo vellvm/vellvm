@@ -62,10 +62,26 @@ Section withParams.
   (** The choices of the model: the value [freeze] gives to poison, and the
       addresses and provenances of the memory model. *)
   Definition ModelB := DrawB +' MemB.
-  Definition MCFGbot := ctree MCFGEbot ModelB.
 
   (* Product of the three threaded states. *)
   Definition FusedS := (state * ((stack_frame * stack) * global_env))%type.
+
+  (** What an external call observes of the state, and how the state it
+      answers with is put back: a lens on [FusedS].  The semantics is
+      parameterized by it.  [no_obs]: an external call neither sees nor
+      changes the state. *)
+  Class ExtObs := {
+      obs : Type;
+      obs_get : FusedS -> obs;
+      obs_put : obs -> FusedS -> FusedS
+    }.
+
+  Definition no_obs : ExtObs :=
+    {| obs := unit; obs_get := fun _ => tt; obs_put := fun _ σ => σ |}.
+
+  Context {Ob : ExtObs}.
+
+  Definition MCFGbot := ctree (MCFGEbot obs) ModelB.
 
   Definition Res X := (FusedS * X)%type.
 
@@ -82,11 +98,26 @@ Section withParams.
     : stateT FusedS MCFGbot T :=
     fun '(m, (ls, g)) => '(g', r) <- f g;; ret ((m, (ls, g')), r).
 
-  (* Events not interpreted here (external calls, aborts, debug) are
-     re-emitted unchanged. *)
-  Definition fused_trigger {F} `{F -< MCFGEbot}
+  (* Events not interpreted here (aborts, debug) are re-emitted unchanged.
+     For the external calls, see [fused_ext]. *)
+  Definition fused_trigger {F} `{F -< MCFGEbot obs}
     : forall T, F T -> stateT FusedS MCFGbot T :=
     fun _ e s => r <- trigger e;; ret (s, r).
+
+  (* An external call is asked again with what it observes of the state,
+     and the observation it answers with is put back.  The output events
+     have no state. *)
+  Definition fused_ext : ExternalCallE unit ~> stateT FusedS MCFGbot :=
+    fun T e =>
+      match e in ExternalCallE _ T return stateT FusedS MCFGbot T with
+      | ExternalCall _ t f args => fun σ =>
+          '(o, v) <- trigger (ExternalCall (obs_get σ) t f args);;
+          ret (obs_put o σ, (tt, v))
+      | IO_stdout str => fun σ =>
+          r <- trigger (IO_stdout (O := obs) str);; ret (σ, r)
+      | IO_stderr str => fun σ =>
+          r <- trigger (IO_stderr (O := obs) str);; ret (σ, r)
+      end.
 
   Definition fused_intrinsic : IntrinsicE ~> stateT FusedS MCFGbot :=
     fun T e => on_mem (handle_intrinsic memM_model e).
@@ -100,7 +131,7 @@ Section withParams.
     fun T e => on_mem (handle_memory memM_model e).
 
   Definition interp_vellvm_h : MCFGEtop ~> stateT FusedS MCFGbot :=
-    case_ (fused_trigger (F := ExternalCallE))
+    case_ fused_ext
    (case_ fused_intrinsic
    (case_ fused_global
    (case_ (case_ fused_local fused_stack)
@@ -121,7 +152,7 @@ Section withParams.
     interp_state stepping_h (interp_intrinsics t) s.
 
   (** The executable semantics: the model, with its choices resolved. *)
-  Definition MCFGexec := ctree MCFGEbot void1.
+  Definition MCFGexec := ctree (MCFGEbot obs) void1.
 
   (* [freeze] gives the default value of the type ([draw_default]); memory
      is allocated by a bump allocator ([mem_sched]). *)

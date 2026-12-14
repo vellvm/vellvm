@@ -164,24 +164,29 @@ Section I2F.
     | Call _ _ _ _, Call _ _ _ _ => F2I_exc_dvalue
     end.
 
-  Definition ask_ExternalCall [A B]
-    (e : @ExternalCallE PFin A) (f : @ExternalCallE PInf B) : Prop :=
+  (* [Ro] relates what the calls observe of the two states: nothing,
+     before the states are interpreted ([Ro_top]). *)
+  Definition ask_ExternalCall {O O'} (Ro : O -> O' -> Prop) [A B]
+    (e : @ExternalCallE PFin O A) (f : @ExternalCallE PInf O' B) : Prop :=
     match e, f with
-    | ExternalCall t1 f1 args1, ExternalCall t2 f2 args2 =>
-        t1 = t2 /\ F2I_dvalue f1 f2 /\ F2I_targs args1 args2
+    | ExternalCall o1 t1 f1 args1, ExternalCall o2 t2 f2 args2 =>
+        Ro o1 o2 /\ t1 = t2 /\ F2I_dvalue f1 f2 /\ F2I_targs args1 args2
     | IO_stdout s1, IO_stdout s2 => s1 = s2
     | IO_stderr s1, IO_stderr s2 => s1 = s2
     | _, _ => False
     end.
 
-  Definition ans_ExternalCall [A B]
-    (e : @ExternalCallE PFin A) (f : @ExternalCallE PInf B) : A -> B -> Prop :=
-    match e in ExternalCallE A, f in ExternalCallE B return A -> B -> Prop with
-    | ExternalCall _ _ _, ExternalCall _ _ _ => F2I_dvalue
+  Definition ans_ExternalCall {O O'} (Ro : O -> O' -> Prop) [A B]
+    (e : @ExternalCallE PFin O A) (f : @ExternalCallE PInf O' B) : A -> B -> Prop :=
+    match e in ExternalCallE _ A, f in ExternalCallE _ B return A -> B -> Prop with
+    | ExternalCall _ _ _ _, ExternalCall _ _ _ _ =>
+        fun a b => Ro (fst a) (fst b) /\ F2I_dvalue (snd a) (snd b)
     | IO_stdout _, IO_stdout _ => fun _ _ => True
     | IO_stderr _, IO_stderr _ => fun _ _ => True
     | _, _ => fun _ _ => False
     end.
+
+  Definition Ro_top : unit -> unit -> Prop := fun _ _ => True.
 
   Definition ask_Intrinsic [A B]
     (e : @IntrinsicE PFin A) (f : @IntrinsicE PInf B) : Prop :=
@@ -286,24 +291,41 @@ Section I2F.
   Definition ans_any {E F : Type -> Type} [A B] (e : E A) (f : F B) : A -> B -> Prop :=
     fun _ _ => True.
 
+  (** ** What the external calls observe
+
+      The two models are run with an observation each ([ExtObs]), and the
+      observations of related states are to be related: [obs_rel]. *)
+  Class ObsRel := {
+      obsF : @ExtObs PFin;
+      obsI : @ExtObs PInf;
+      obs_rel : @obs PFin obsF -> @obs PInf obsI -> Prop
+    }.
+  #[local] Existing Instance obsF.
+  #[local] Existing Instance obsI.
+
+  Context {OR : ObsRel}.
+
+  Abbreviation EbotF := (@MCFGEbot PFin (@obs PFin obsF)).
+  Abbreviation EbotI := (@MCFGEbot PInf (@obs PInf obsI)).
+
   (** ** The three signatures *)
 
-  Definition ask_bot : forall [A B], @MCFGEbot PFin A -> @MCFGEbot PInf B -> Prop :=
-    sum_ask ask_ExternalCall
+  Definition ask_bot : forall [A B], EbotF A -> EbotI B -> Prop :=
+    sum_ask (ask_ExternalCall obs_rel)
       (sum_ask (@ask_any OOME)
          (sum_ask ask_Exc
             (sum_ask (@ask_any UBE)
                (sum_ask (@ask_any DebugE) (@ask_any FailureE))))).
 
-  Definition ans_bot : forall [A B], @MCFGEbot PFin A -> @MCFGEbot PInf B -> A -> B -> Prop :=
-    sum_rcv ans_ExternalCall
+  Definition ans_bot : forall [A B], EbotF A -> EbotI B -> A -> B -> Prop :=
+    sum_rcv (ans_ExternalCall obs_rel)
       (sum_rcv (@ans_none OOME OOME)
          (sum_rcv (@ans_none _ _)
             (sum_rcv (@ans_none UBE UBE)
                (sum_rcv (@ans_any DebugE DebugE) (@ans_none FailureE FailureE))))).
 
   Definition ask_top : forall [A B], @MCFGEtop PFin A -> @MCFGEtop PInf B -> Prop :=
-    sum_ask ask_ExternalCall
+    sum_ask (ask_ExternalCall Ro_top)
       (sum_ask ask_Intrinsic
          (sum_ask ask_Global
             (sum_ask (sum_ask ask_Local ask_Stack)
@@ -314,7 +336,7 @@ Section I2F.
                            (sum_ask (@ask_any DebugE) (@ask_any FailureE))))))))).
 
   Definition ans_top : forall [A B], @MCFGEtop PFin A -> @MCFGEtop PInf B -> A -> B -> Prop :=
-    sum_rcv ans_ExternalCall
+    sum_rcv (ans_ExternalCall Ro_top)
       (sum_rcv ans_Intrinsic
          (sum_rcv ans_Global
             (sum_rcv (sum_rcv ans_Local ans_Stack)
@@ -326,7 +348,7 @@ Section I2F.
                               (@ans_none FailureE FailureE))))))))).
 
   (** With calls: [CFGEtop] is [CallE +' MCFGEtop]. *)
-  Definition L_bot {X Y} (RR : rel X Y) : lrel (@MCFGEbot PFin) (@MCFGEbot PInf) X Y :=
+  Definition L_bot {X Y} (RR : rel X Y) : lrel EbotF EbotI X Y :=
     {| RR := RR; Rask := ask_bot; Rrcv := ans_bot |}.
 
   Definition L_top {X Y} (RR : rel X Y) : lrel (@MCFGEtop PFin) (@MCFGEtop PInf) X Y :=
@@ -349,8 +371,8 @@ Section I2F.
       (@no_ang _) (@no_ang _) (Active t) (Active s).
 
   Definition F2I_bot {X Y} (RR : rel X Y)
-    (t : @MCFGbot PFin X) (s : @MCFGbot PInf Y) : Prop :=
-    wsim (L_bot RR) (@oom_bot PFin) (@ub_bot PInf)
+    (t : @MCFGbot PFin obsF X) (s : @MCFGbot PInf obsI Y) : Prop :=
+    wsim (L_bot RR) (@oom_bot PFin obsF) (@ub_bot PInf obsI)
       (@no_ang _) (@no_ang _) (Active t) (Active s).
 
   (** ** The knot of the calls
@@ -446,7 +468,8 @@ Section I2F.
     forall A B (e : @MCFGEtop PFin A) (f : @MCFGEtop PInf B) σ σ',
       ask_top e f -> Rs σ σ' ->
       F2I_bot (res_rel2 (ans_top e f))
-        (interp_vellvm_h (Pa := PFin) e σ) (interp_vellvm_h (Pa := PInf) f σ').
+        (interp_vellvm_h (Pa := PFin) (Ob := obsF) e σ)
+        (interp_vellvm_h (Pa := PInf) (Ob := obsI) f σ').
 
   Theorem F2I_interp_state {X Y} (RR : rel X Y)
     (t : @MCFGtop PFin X) (s : @MCFGtop PInf Y) σ σ' :
@@ -463,21 +486,21 @@ Section I2F.
     - intros Z Z' e f σ1 σ2 HA HS. now apply HH.
     - intros Z e σ1 O. split_top e; try contradiction.
       cbn. unfold fused_trigger.
-      change (ooms (@oom_bot PFin) (@no_ang (@MCFGEbot PFin))
+      change (ooms (@oom_bot PFin obsF) (@no_ang EbotF)
                 (WBisim.bindS
                    (Active (Vis (subevent Z e) (fun x => Ret x)
-                            : ctree (@MCFGEbot PFin) (@ModelB PFin) Z))
+                            : ctree EbotF (@ModelB PFin) Z))
                    (fun r : Z => (Ret (σ1, r)
-                               : ctree (@MCFGEbot PFin) (@ModelB PFin) (@FusedS PFin * Z))))).
+                               : ctree EbotF (@ModelB PFin) (@FusedS PFin * Z))))).
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U. split_top e; try contradiction.
       cbn. unfold fused_trigger.
-      change (reaches_ub (@ub_bot PInf) (@no_ang (@MCFGEbot PInf))
+      change (reaches_ub (@ub_bot PInf obsI) (@no_ang EbotI)
                 (WBisim.bindS
                    (Active (Vis (subevent Z e) (fun x => Ret x)
-                            : ctree (@MCFGEbot PInf) (@ModelB PInf) Z))
+                            : ctree EbotI (@ModelB PInf) Z))
                    (fun r : Z => (Ret (σ1, r)
-                               : ctree (@MCFGEbot PInf) (@ModelB PInf) (@FusedS PInf * Z))))).
+                               : ctree EbotI (@ModelB PInf) (@FusedS PInf * Z))))).
       apply reaches_ub_bindS, reaches_ub_vis. exact I.
   Qed.
 

@@ -1098,7 +1098,7 @@ Section Denotation.
   Definition denote_mcfg
     (fundefs : fn_table function_denotation) (dt : dtyp)
     (f_value : dvalue) (args : list (dtyp * dvalue)) : MCFGtop (dvalue + dvalue) :=
-    @mrecS CallE (ExternalCallE +' _) DrawB
+    @mrecS CallE (ExternalCallE unit +' _) DrawB
       (fun T call =>
          match call with
          | Call dt cc fv args =>
@@ -1117,7 +1117,10 @@ Section Denotation.
                     (CTree.Interp.WSimRec).  The first call (the entry
                     point) is not a call of the knot and takes none. *)
                  f_den cc dt args
-             | None => inr <$> external_call dt fv args
+             | None =>
+                 (* The denotation has no state for the call to observe
+                    (see [ExternalCallE]). *)
+                 (fun x => inr (snd x)) <$> external_call tt dt fv args
              end
          end) _ (Call dt CC_Ccc f_value args).
   

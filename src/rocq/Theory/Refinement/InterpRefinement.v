@@ -110,7 +110,7 @@ End Generic.
 
 (** ** The cuts *)
 Section withParams.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
 
 (** Out of memory and undefined behaviour, before interpretation... *)
 Definition oom_top : forall Z, MCFGEtop Z -> Prop :=
@@ -128,14 +128,14 @@ Definition ub_top : forall Z, MCFGEtop Z -> Prop :=
     end.
 
 (** ... and after. *)
-Definition oom_bot : forall Z, MCFGEbot Z -> Prop :=
+Definition oom_bot : forall Z, (MCFGEbot obs) Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inl1 _) => True
     | _ => False
     end.
 
-Definition ub_bot : forall Z, MCFGEbot Z -> Prop :=
+Definition ub_bot : forall Z, (MCFGEbot obs) Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inr1 (inr1 (inl1 _))) => True
@@ -154,7 +154,7 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     fun a b => fst a = fst b /\ RR (snd a) (snd b).
 
   Definition refine_bot {R} (RR : rel (Res R) (Res R)) (t s : MCFGbot (Res R)) : Prop :=
-    wsim (Lvrel RR) oom_bot ub_bot (@no_ang MCFGEbot) (@no_ang MCFGEbot)
+    wsim (Lvrel RR) oom_bot ub_bot (@no_ang (MCFGEbot obs)) (@no_ang (MCFGEbot obs))
       (Active t) (Active s).
 
   (** *** The pass of the intrinsics *)
@@ -195,17 +195,17 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
         try contradiction.
       cbn. unfold fused_trigger.
-      change (ooms oom_bot (@no_ang MCFGEbot)
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEbot ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEbot ModelB (FusedS * Z))))).
+      change (ooms oom_bot (@no_ang (MCFGEbot obs))
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree (MCFGEbot obs) ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
         try contradiction.
       cbn. unfold fused_trigger.
-      change (reaches_ub ub_bot (@no_ang MCFGEbot)
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEbot ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEbot ModelB (FusedS * Z))))).
+      change (reaches_ub ub_bot (@no_ang (MCFGEbot obs))
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree (MCFGEbot obs) ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
       apply reaches_ub_bindS, reaches_ub_vis. exact I.
   Qed.
 
@@ -225,7 +225,7 @@ End withParams.
     Before the knot of the calls is tied, a tree also asks [CallE]
     events; they are neither out of memory nor undefined behaviour. *)
 Section Denotation.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
 
   Definition oom_cfg : forall Z, CFGEtop Z -> Prop :=
     fun Z e => match e with inl1 _ => False | inr1 e => oom_top e end.
@@ -293,7 +293,7 @@ Section Denotation.
           (EOU_to_ctree (check_callee fv) : CFGtop unit);;
           match lookup_defn fv fundefs with
           | Some f_den => f_den cc dt args
-          | None => inr <$> external_call dt fv args
+          | None => (fun x => inr (snd x)) <$> external_call tt dt fv args
           end
       end.
 

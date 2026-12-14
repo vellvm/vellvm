@@ -141,20 +141,32 @@ Section withParams.
        - [IO_stderr] represents bytes sent to [stderr]
 
        The latter two are actually printed to the console by [interpreter.ml]
+
+       [O] is what an external call observes of the state of the program:
+       [ExternalCall o t f args] is the call made when the observable state
+       is [o], and its answer is the observable state in which it returns,
+       with the returned value.  The denotation has no state: its events
+       are at [O := unit] ([CFGEtop], [MCFGEtop]).  The interpretation of
+       the state re-asks them at the observation it is run with
+       ([MCFGEbot O], see [fused_ext] in InterpretationStack.v).  The
+       output events carry their bytes, and no state.
    *)
-  Variant ExternalCallE : Type -> Type :=
+  Variant ExternalCallE (O : Type) : Type -> Type :=
     (* [t] and the argument types are as for [Call] *)
-    | ExternalCall (t : dtyp) (f : dvalue) (args : list (dtyp * dvalue)) :
-      ExternalCallE dvalue
+    | ExternalCall (o : O) (t : dtyp) (f : dvalue) (args : list (dtyp * dvalue)) :
+      ExternalCallE O (O * dvalue)
     (* This event corresponds to writing to the [stdout] channel. ] *)                              
     | IO_stdout (str : list int8) :
-      ExternalCallE unit
+      ExternalCallE O unit
     (* This event corresponds to writing to the [stderr] channel. ] *)
     | IO_stderr (str : list int8) :
-      ExternalCallE unit.
-  Definition external_call {E B} `{ExternalCallE -< E} t f args : ctree E B _ := trigger (ExternalCall t f args).
-  Definition io_stdout     {E B} `{ExternalCallE -< E} str      : ctree E B _ := trigger (IO_stdout str).
-  Definition io_stderr     {E B} `{ExternalCallE -< E} str      : ctree E B _ := trigger (IO_stderr str).
+      ExternalCallE O unit.
+  #[global] Arguments ExternalCall {O} o t f args.
+  #[global] Arguments IO_stdout {O} str.
+  #[global] Arguments IO_stderr {O} str.
+  Definition external_call {O E B} `{ExternalCallE O -< E} o t f args : ctree E B _ := trigger (ExternalCall o t f args).
+  Definition io_stdout     {E B} `{ExternalCallE unit -< E} str      : ctree E B _ := trigger (IO_stdout (O := unit) str).
+  Definition io_stderr     {E B} `{ExternalCallE unit -< E} str      : ctree E B _ := trigger (IO_stderr (O := unit) str).
 
   (* Call to an intrinsic whose implementation do not rely on the implementation of the memory model *)
   (* Intrinsics may raise an exception by returning inl *)
@@ -232,8 +244,8 @@ Section withParams.
     trigger (Debug (print_msg msg)).
 
   (* Core effects. *)
-  Definition CFGEtop  := CallE +' ExternalCallE +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
-  Definition MCFGEtop :=          ExternalCallE +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition CFGEtop  := CallE +' ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition MCFGEtop :=          ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
   (* The denotation's only choices are [freeze]'s. *)
   Definition CFGtop   := ctree CFGEtop DrawB.
   Definition MCFGtop  := ctree MCFGEtop DrawB.
@@ -241,13 +253,18 @@ Section withParams.
   
   (* For multiple CFG, after interpreting [LocalE] and [MemoryE] and [IntrinsicE] that are memory intrinsics.
      The trees over these events ([MCFGbot], [MCFGexec]) are defined in
-     InterpretationStack.v: their choices include the memory model's. *)
-  Definition CFGEbot  := CallE +' ExternalCallE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
-  Definition MCFGEbot :=          ExternalCallE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+     InterpretationStack.v: their choices include the memory model's.
+     [O]: what an external call observes of the state (see [ExternalCallE]). *)
+  Definition CFGEbot  (O : Type) := CallE +' ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition MCFGEbot (O : Type) :=          ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
 
 End withParams.
 
 Arguments DrawB {_} _.
+(* The signatures with a parameter are not unfolded by the resolution of
+   [-<] by itself. *)
+#[export] Hint Extern 1 (_ -< MCFGEbot _) => unfold MCFGEbot : typeclass_instances.
+#[export] Hint Extern 1 (_ -< CFGEbot _) => unfold CFGEbot : typeclass_instances.
 
 #[export] Hint Unfold CFGEtop CFGtop MCFGEtop MCFGtop MCFGEbot : core.
 

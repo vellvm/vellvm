@@ -33,7 +33,7 @@ Import SSimNotations.
 Import SBisimNotations.
 
 Section withParams.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
 
   (** The scheduler answers each choice with one of its branches or, for a
       [Draw] at a type with no default value, not at all. *)

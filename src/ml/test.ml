@@ -37,7 +37,8 @@ let make_test name link_files ll_ast t : (string * assertion) option =
     List.iter (fun s -> Platform.verb (Printf.sprintf "warning: linked module has a different datalayout: %s\n" s))
       (Interpreter.set_layout ~finite:(finite || !finite_flag) (ll_ast :: link_files));
     Interpreter.step
-      (TopLevel.interpreter_gen !Interpreter.params (Interpreter.coq_stack_sched
+      (TopLevel.interpreter_gen !Interpreter.params
+         (InterpretationStack.no_obs !Interpreter.params) (Interpreter.coq_stack_sched
             (match sched with Some s -> s | None -> !Interpreter.stack_sched)) dtyp
          entry
          (Monad.ret (Obj.magic CTreeDefinitions.coq_Monad_ctree) args) linked_ast )

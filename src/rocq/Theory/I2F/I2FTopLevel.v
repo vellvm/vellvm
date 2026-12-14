@@ -66,6 +66,7 @@ Existing Instance MemoryModelPrimitivesV.
 
 Section I2F.
   Variable dl : data_layout.
+  Context {OR : ObsRel dl}.
 
   Abbreviation PI := (PInf dl).
   Abbreviation PF := (PFin dl).
@@ -504,18 +505,21 @@ Section I2F.
     - apply F2I_top_ret. exact Hrv.
   Qed.
 
+  (* the observations of the two models are compatible (I2FInterp.v) *)
+  Context {ORK : @ObsRelOK dl OR}.
+
   (** The model of a program in the finite memory refines its model in
       the infinite one: related final states, and related results. *)
   Theorem F2I_model_gen ret_typ entry arg_gen arg_gen' prog :
     F2I_top (dl := dl) (@F2I_targs dl) arg_gen arg_gen' ->
     F2I_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl))
-      (model_gen (Pa := PF) ret_typ entry arg_gen prog)
-      (model_gen (Pa := PI) ret_typ entry arg_gen' prog).
+      (model_gen (Pa := PF) (Ob := @obsF dl OR) ret_typ entry arg_gen prog)
+      (model_gen (Pa := PI) (Ob := @obsI dl OR) ret_typ entry arg_gen' prog).
   Proof.
     intros HG. unfold model_gen.
     apply F2I_interp_mcfg.
     - apply F2I_intrinsics_handlers_all.
-    - apply F2I_state_handlers_all.
+    - apply F2I_state_handlers_all. exact ORK.
     - unfold denote_gen. eapply F2I_top_bind; [exact HG |].
       intros args args' HA. apply F2I_denote_vellvm. exact HA.
     - apply F2I_initial_fused_state.
@@ -524,8 +528,8 @@ Section I2F.
   (* from [main], with the arguments of the command line *)
   Corollary F2I_model_main args prog :
     F2I_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl))
-      (model_gen (Pa := PF) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog)
-      (model_gen (Pa := PI) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog).
+      (model_gen (Pa := PF) (Ob := @obsF dl OR) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog)
+      (model_gen (Pa := PI) (Ob := @obsI dl OR) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog).
   Proof. apply F2I_model_gen, F2I_build_main_args. Qed.
 
   (** The interpreter in the finite memory refines the model in the
@@ -533,10 +537,10 @@ Section I2F.
       ([interpreter_gen_refines]), which refines the infinite one. *)
   Corollary F2I_interpreter_gen ss ret_typ entry arg_gen arg_gen' prog :
     F2I_top (dl := dl) (@F2I_targs dl) arg_gen arg_gen' ->
-    wsim (L_bot dl (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
-      (@oom_bot PF) (@ub_bot PI) (@no_ang _) (@no_ang _)
-      (Active (interpreter_gen (Pa := PF) ss ret_typ entry arg_gen prog))
-      (Active (model_gen (Pa := PI) ret_typ entry arg_gen' prog)).
+    wsim (L_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
+      (@oom_bot PF _) (@ub_bot PI _) (@no_ang _) (@no_ang _)
+      (Active (interpreter_gen (Pa := PF) (Ob := @obsF dl OR) ss ret_typ entry arg_gen prog))
+      (Active (model_gen (Pa := PI) (Ob := @obsI dl OR) ret_typ entry arg_gen' prog)).
   Proof.
     intros HG. eapply ssim_wsim_trans.
     - apply interpreter_gen_refines.
@@ -544,11 +548,11 @@ Section I2F.
   Qed.
 
   Corollary F2I_interpreter_main ss args prog :
-    wsim (L_bot dl (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
-      (@oom_bot PF) (@ub_bot PI) (@no_ang _) (@no_ang _)
-      (Active (interpreter_gen (Pa := PF) ss (DTYPE_I 32%positive) (Name "main")
+    wsim (L_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
+      (@oom_bot PF _) (@ub_bot PI _) (@no_ang _) (@no_ang _)
+      (Active (interpreter_gen (Pa := PF) (Ob := @obsF dl OR) ss (DTYPE_I 32%positive) (Name "main")
                  (build_main_args args) prog))
-      (Active (model_gen (Pa := PI) (DTYPE_I 32%positive) (Name "main")
+      (Active (model_gen (Pa := PI) (Ob := @obsI dl OR) (DTYPE_I 32%positive) (Name "main")
                  (build_main_args args) prog)).
   Proof. apply F2I_interpreter_gen, F2I_build_main_args. Qed.
 

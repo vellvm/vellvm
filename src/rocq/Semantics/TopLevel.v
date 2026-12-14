@@ -329,6 +329,9 @@ Section withParams.
   Definition initial_fused_state : FusedS :=
     (initial_state, ((Build_stack_frame Maps.empty None None,[]), Maps.empty)).
 
+  (* What an external call observes of the state (see [ExtObs]). *)
+  Context {Ob : ExtObs}.
+
   Definition model_gen
     (ret_typ : dtyp)
     (entry : function_id)
@@ -386,7 +389,10 @@ Definition sched_heap_fail := SS_heap_fail.
 Definition exec_params (finite : bool) (dl : data_layout) : Params :=
   if finite then ParamsFinite dl else ParamsInfinite dl.
 
-Definition interpreter finite dl := interpreter_param (Pa := exec_params finite dl).
+(* The reference interpreter answers no external call (see interpreter.ml):
+   it runs with [no_obs]. *)
+Definition interpreter finite dl :=
+  interpreter_param (Pa := exec_params finite dl) (Ob := no_obs).
 Definition dvalue_eqb finite dl := @DynamicValues.dvalue_eqb (exec_params finite dl).
 (* [dvalue_is_canonical t v]: [v] is a value of type [t] in canonical form;
    the test harness checks it of every result it compares. *)

@@ -45,7 +45,7 @@ Ltac dec :=
   end.
 
 Section Unfold.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Lemma denote_ocfg_map_unfold (bmap : rmap (block dtyp)) varg from src :
     denote_ocfg_map bmap varg (from, src)
     ≅ CTree.bind
@@ -72,7 +72,7 @@ End Unfold.
     target returns from [a].  Each refines the other: the refinement is
     weak in silent steps, and a jump is one. *)
 Section JumpRemoved.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Variables (a b : block_id).
   Variable ps : list (local_id * phi dtyp * list (metadata dtyp)).
   Variable c : code dtyp.
@@ -226,7 +226,7 @@ End JumpRemoved.
     A source whose entry block is [unreachable] is refined by every
     target. *)
 Section Unreachable.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Variable a : block_id.
   Variables (iid : instr_id) (md : list (metadata dtyp)).
   Variable bmap : rmap (block dtyp).

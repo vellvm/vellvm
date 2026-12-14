@@ -112,7 +112,7 @@ let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_obje
 type interp_state =
   (Memory.state * ((Stack.stack_frame * Stack.stack) * Global.global_env)) * DV.dvalue
 
-type exec_tree = (__ coq_MCFGEbot, __, interp_state) ctree
+type exec_tree = ((__, __) coq_MCFGEbot, __, interp_state) ctree
 
 let single_step (m : exec_tree)
     : (exec_tree, (DV.dvalue, exit_condition) result) Either.t =
@@ -141,7 +141,9 @@ let single_step (m : exec_tree)
   (* We finished the computation *)
   | RetF (_, v) -> Either.right (Ok v)
   (* The ExternalCallE effect *)
-  | VisF (Sum.Coq_inl1 (ExternalCall (t, _, dvs)), _) ->
+  (* The first component is what the call observes of the state: nothing,
+     for this interpreter ([InterpretationStack.no_obs]). *)
+  | VisF (Sum.Coq_inl1 (ExternalCall (_, t, _, dvs)), _) ->
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      let typ_str = Camlcoq.camlstring_of_coqstring (ReprAST.repr_dtyp t) in
      let args_str = string_of_int (List.length dvs) in

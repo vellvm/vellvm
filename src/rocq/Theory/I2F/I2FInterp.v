@@ -86,9 +86,12 @@ Ltac raise_both :=
 
 Section I2F.
   Variable dl : data_layout.
+  Context {OR : ObsRel dl}.
 
   Abbreviation PI := (PInf dl).
   Abbreviation PF := (PFin dl).
+  Abbreviation ObF := (@obsF dl OR).
+  Abbreviation ObI := (@obsI dl OR).
 
   (** ** Rules, at the signature of the model *)
 
@@ -97,8 +100,8 @@ Section I2F.
   Proof. intros HR. apply wsim_ret. exact HR. Qed.
 
   Lemma F2I_bot_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
-    (t : @MCFGbot PF X) (s : @MCFGbot PI Y)
-    (k : X -> @MCFGbot PF X') (k' : Y -> @MCFGbot PI Y') :
+    (t : @MCFGbot PF ObF X) (s : @MCFGbot PI ObI Y)
+    (k : X -> @MCFGbot PF ObF X') (k' : Y -> @MCFGbot PI ObI Y') :
     F2I_bot (dl := dl) SS t s ->
     (forall x y, SS x y -> F2I_bot (dl := dl) RR (k x) (k' y)) ->
     F2I_bot (dl := dl) RR (CTree.bind t k) (CTree.bind s k').
@@ -109,8 +112,8 @@ Section I2F.
 
   Lemma F2I_bot_raise {X Y} (RR : rel X Y) s s' :
     F2I_bot (dl := dl) RR
-      (raise (E := @MCFGEbot PF) (B := @ModelB PF) s)
-      (raise (E := @MCFGEbot PI) (B := @ModelB PI) s').
+      (raise (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) s)
+      (raise (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) s').
   Proof.
     unfold raise, trigger_cast'. apply wsim_event; auto; try exact I; intros [].
   Qed.
@@ -155,8 +158,8 @@ Section I2F.
     I2F_memS (@I2F_State dl) RR m1 m2 ->
     forall σ1 σ2, @I2F_State dl σ1 σ2 ->
       F2I_bot (dl := dl) (st_rel RR)
-        (memM_model (Pa := PF) (E := @MCFGEbot PF) (B := @ModelB PF) m2 σ2)
-        (memM_model (Pa := PI) (E := @MCFGEbot PI) (B := @ModelB PI) m1 σ1).
+        (memM_model (Pa := PF) (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) m2 σ2)
+        (memM_model (Pa := PI) (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) m1 σ1).
   Proof.
     induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 HK IH
                    | σa σb k1 k2 HS HK IH | c k1 k2 HK IH];
@@ -204,6 +207,22 @@ Section I2F.
     fun σ σ' => I2F_FusedS σ' σ.
 
   Abbreviation RES RR := (@res_rel2 dl F2I_FusedS _ _ RR).
+
+  (** What the observations of the two models are to satisfy: related
+      states are observed as related, putting related observations back
+      keeps the states related, and an observation of the finite model
+      has a related one in the infinite model (an external call that
+      answers in the first can answer in the second). *)
+  Class ObsRelOK : Prop := {
+      obs_rel_get : forall σ σ',
+        F2I_FusedS σ σ' ->
+        obs_rel (obs_get (ExtObs := ObF) σ) (obs_get (ExtObs := ObI) σ');
+      obs_rel_put : forall o o' σ σ',
+        obs_rel o o' -> F2I_FusedS σ σ' ->
+        F2I_FusedS (obs_put (ExtObs := ObF) o σ) (obs_put (ExtObs := ObI) o' σ');
+      obs_rel_total : forall o : @obs PF ObF, exists o' : @obs PI ObI, obs_rel o o'
+    }.
+  Context {ORK : ObsRelOK}.
 
   (** ** Globals *)
   Lemma F2I_fused_global A B (e : @GlobalE PF A) (f : @GlobalE PI B) σ σ' :
@@ -298,8 +317,8 @@ Section I2F.
   (** ** Memory and the intrinsics that use it *)
 
   Lemma F2I_on_mem {X Y} (RR : rel X Y)
-    (t : @State PF -> @MCFGbot PF (@State PF * X))
-    (s : @State PI -> @MCFGbot PI (@State PI * Y)) σ σ' :
+    (t : @State PF -> @MCFGbot PF ObF (@State PF * X))
+    (s : @State PI -> @MCFGbot PI ObI (@State PI * Y)) σ σ' :
     F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (st_rel (fun a b => RR b a)) (t (fst σ)) (s (fst σ')) ->
     F2I_bot (dl := dl) (RES RR) (on_mem t σ) (on_mem s σ').
@@ -338,17 +357,53 @@ Section I2F.
 
   (** ** The events that the model does not interpret *)
 
-  Lemma F2I_fused_trigger A B (e : @MCFGEbot PF A) (f : @MCFGEbot PI B) σ σ' :
-    @ask_bot dl _ _ e f -> F2I_FusedS σ σ' ->
-    (forall x, exists y, @ans_bot dl _ _ e f x y) ->
-    F2I_bot (dl := dl) (RES (@ans_bot dl _ _ e f))
+  Lemma F2I_fused_trigger A B (e : @MCFGEbot PF (@obs PF ObF) A) (f : @MCFGEbot PI (@obs PI ObI) B) σ σ' :
+    @ask_bot dl OR _ _ e f -> F2I_FusedS σ σ' ->
+    (forall x, exists y, @ans_bot dl OR _ _ e f x y) ->
+    F2I_bot (dl := dl) (RES (@ans_bot dl OR _ _ e f))
       (r <- CTree.trigger e;; Ret (σ, r)) (r <- CTree.trigger f;; Ret (σ', r)).
   Proof.
     intros H HS TOT.
-    eapply F2I_bot_bind with (SS := @ans_bot dl _ _ e f).
+    eapply F2I_bot_bind with (SS := @ans_bot dl OR _ _ e f).
     - unfold CTree.trigger, F2I_bot. apply wsim_event; auto.
       intros x y Hxy. apply wsim_ret. exact Hxy.
     - intros x y Hxy. apply F2I_bot_ret. split; auto.
+  Qed.
+
+  (** ** The external calls *)
+
+  Lemma F2I_fused_ext A B (e : @ExternalCallE PF unit A) (f : @ExternalCallE PI unit B) σ σ' :
+    ask_ExternalCall (dl := dl) Ro_top e f -> F2I_FusedS σ σ' ->
+    F2I_bot (dl := dl) (RES (ans_ExternalCall (dl := dl) Ro_top e f))
+      (fused_ext (Pa := PF) (Ob := ObF) e σ) (fused_ext (Pa := PI) (Ob := ObI) f σ').
+  Proof.
+    intros H HS. destruct e, f; cbn in H; try contradiction.
+    - destruct H as (_ & <- & HF & HA). unfold fused_ext.
+      eapply F2I_bot_bind
+        with (SS := fun a b => obs_rel (fst a) (fst b) /\ F2I_dvalue (dl := dl) (snd a) (snd b)).
+      + unfold CTree.trigger, F2I_bot. apply wsim_event.
+        * cbn. split; [apply obs_rel_get; exact HS | auto].
+        * intros [].
+        * intros [].
+        * intros [o1 v1].
+          destruct (obs_rel_total o1) as [o2 Ho].
+          destruct (F2I_dvalue_total (dl := dl) v1) as [v2 Hv].
+          exists (o2, v2). cbn. auto.
+        * intros x y Hxy. apply wsim_ret. exact Hxy.
+      + intros [o1 v1] [o2 v2] [Ho Hv]. cbn in Ho, Hv. apply F2I_bot_ret.
+        split; cbn; [apply obs_rel_put; assumption | split; [exact I | exact Hv]].
+    - subst. unfold fused_ext.
+      eapply F2I_bot_bind with (SS := fun _ _ : unit => True).
+      + unfold CTree.trigger, F2I_bot. apply wsim_event; cbn; auto.
+        * intros _. exists tt. exact I.
+        * intros x y Hxy. apply wsim_ret. exact Hxy.
+      + intros x y Hxy. apply F2I_bot_ret. split; cbn; auto.
+    - subst. unfold fused_ext.
+      eapply F2I_bot_bind with (SS := fun _ _ : unit => True).
+      + unfold CTree.trigger, F2I_bot. apply wsim_event; cbn; auto.
+        * intros _. exists tt. exact I.
+        * intros x y Hxy. apply wsim_ret. exact Hxy.
+      + intros x y Hxy. apply F2I_bot_ret. split; cbn; auto.
   Qed.
 
   (** ** The handlers of the states preserve the refinement *)
@@ -359,11 +414,7 @@ Section I2F.
     destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]];
       destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | [f | f]]]]]]]]];
       cbn in H; try contradiction.
-    - refine (@F2I_fused_trigger _ _ (inl1 e) (inl1 f) σ σ' H HS _).
-      destruct e, f; cbn in H |- *; try contradiction.
-      + apply F2I_dvalue_total.
-      + intros _. exists tt. exact I.
-      + intros _. exists tt. exact I.
+    - exact (@F2I_fused_ext _ _ e f σ σ' H HS).
     - exact (@F2I_fused_intrinsic _ _ e f σ σ' H HS).
     - exact (@F2I_fused_global _ _ e f σ σ' H HS).
     - exact (@F2I_fused_local _ _ e f σ σ' H HS).
@@ -382,3 +433,14 @@ Section I2F.
   Qed.
 
 End I2F.
+
+(** The observation of the reference interpreter ([no_obs]: the external
+    calls see nothing of the state) satisfies these, in both models. *)
+Definition no_obs_rel dl : ObsRel dl :=
+  {| obsF := no_obs; obsI := no_obs; obs_rel := fun _ _ => True |}.
+
+Lemma no_obs_ok dl : @ObsRelOK dl (no_obs_rel dl).
+Proof.
+  constructor; cbn; auto.
+  intros []. exists tt. exact I.
+Qed.

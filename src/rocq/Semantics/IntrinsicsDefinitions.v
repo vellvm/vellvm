@@ -423,7 +423,7 @@ Section Intrinsics.
  
   Open Scope string_scope.
 
-  Context {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE -< E} `{MemoryE -< E}.
+  Context {E B : Type -> Type} `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{ExternalCallE unit -< E} `{MemoryE -< E}.
     
   (* Each (pure) intrinsic is defined by a function of the following type.
 

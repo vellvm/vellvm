@@ -36,7 +36,7 @@ Import SBisimNotations.
     [mem_run ss m σ]: the outcome of [m] from [σ] when its choices are
     answered by the scheduler [mem_answer ss]. *)
 Section MemRun.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Existing Instance MemoryModelPrimitivesV.
 
   Variant mem_out (X : Type) : Type :=
@@ -77,7 +77,7 @@ Arguments MO_ub {Pa X}.
 Arguments MO_err {Pa X}.
 
 Section MemoryExec.
-  Context {Pa : Params}.
+  Context {Pa : Params} {Ob : ExtObs}.
   Context {E B D : Type -> Type}.
   Context `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemB -< B}.
 
@@ -130,6 +130,6 @@ Section MemoryExec.
 End MemoryExec.
 
 (** The scheduler of the executable semantics is such a [g]. *)
-Lemma exec_sched_mem {Pa : Params} ss T (c : MemB T) :
+Lemma exec_sched_mem {Pa : Params} {Ob : ExtObs} ss T (c : MemB T) :
   exec_sched ss (subevent _ c) ≅ Ret (mem_answer ss c).
 Proof. reflexivity. Qed.

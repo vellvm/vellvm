@@ -289,7 +289,12 @@ Section I2F.
       cbn in H; try contradiction;
       destruct e, f; cbn in H |- *; try contradiction; intros x;
       first [ apply F2I_dvalue_total | apply F2I_exc_total | apply F2I_opt_total
-            | exists tt; exact I | destruct x ].
+            | exists tt; exact I
+            | (* an external call *)
+              destruct x as [[] v];
+              destruct (F2I_dvalue_total (dl := dl) v) as [y Hy];
+              exists (tt, y); split; [exact I | exact Hy]
+            | destruct x ].
   Qed.
 
   Theorem F2I_intrinsics_handlers_all : @F2I_intrinsics_handlers dl.
