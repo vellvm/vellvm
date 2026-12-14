@@ -13,7 +13,8 @@ From ExtLib Require Import
 
 From CTree Require Import
      CTree
-     Interp.Fold.
+     Interp.Fold
+     Interp.StatefulRecursion.
 
 From Vellvm Require Import
      Utils
@@ -255,8 +256,13 @@ Section withParams.
      The trees over these events ([MCFGbot], [MCFGexec]) are defined in
      InterpretationStack.v: their choices include the memory model's.
      [O]: what an external call observes of the state (see [ExternalCallE]). *)
-  Definition CFGEbot  (O : Type) := CallE +' ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
-  Definition MCFGEbot (O : Type) :=          ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition MCFGEbot (O : Type) := ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  (* With the calls of the program still to resolve, once the state [S] is
+     interpreted: a call is made in a state and answers with the state in
+     which it returns ([callS], CTree.Interp.StatefulRecursion).  This is
+     the signature of a function body, or of a program that is not linked
+     yet; see [interp_cfg] in InterpretationStack.v. *)
+  Definition CFGEbot (S O : Type) := callS S CallE +' MCFGEbot O.
 
 End withParams.
 
@@ -264,7 +270,7 @@ Arguments DrawB {_} _.
 (* The signatures with a parameter are not unfolded by the resolution of
    [-<] by itself. *)
 #[export] Hint Extern 1 (_ -< MCFGEbot _) => unfold MCFGEbot : typeclass_instances.
-#[export] Hint Extern 1 (_ -< CFGEbot _) => unfold CFGEbot : typeclass_instances.
+#[export] Hint Extern 1 (_ -< CFGEbot _ _) => unfold CFGEbot : typeclass_instances.
 
 #[export] Hint Unfold CFGEtop CFGtop MCFGEtop MCFGtop MCFGEbot : core.
 

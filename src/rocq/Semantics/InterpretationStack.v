@@ -5,7 +5,8 @@ From ITree Require Import
 From CTree Require Import
      CTree
      Interp.Fold
-     Interp.WSimInterp.
+     Interp.WSimInterp
+     Interp.StatefulRecursion.
 
 From ExtLib Require Import
      Structures.Monads.
@@ -150,6 +151,25 @@ Section withParams.
   
   Definition interp_mcfg {R} (t: MCFGtop R) s : MCFGbot (Res R) :=
     interp_state stepping_h (interp_intrinsics t) s.
+
+  (** The same two passes on a tree whose calls are not resolved yet
+      ([CFGtop]): the body of a function, or a program that is not linked.
+      A call is left in the tree, with the state it is made in; it answers
+      with the state in which it returns ([lift_call]).  Resolving the
+      calls of these trees gives the model: see
+      Theory/Refinement/CallInterp.v. *)
+  Definition CFGbot := ctree (CFGEbot FusedS obs) ModelB.
+
+  (* the handler of [interp_intrinsics], at the signature of the model *)
+  Definition intrinsics_h : MCFGEtop ~> ctree MCFGEtop DrawB :=
+    stepping1 (fun T e =>
+      interp_intrinsics_h (E := ExternalCallE unit)
+        (F := GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE)
+        DrawB e).
+
+  Definition interp_cfg {R} (t : CFGtop R) s : CFGbot (Res R) :=
+    interp_state (lift_call stepping_h)
+      (interp (keep_call (D := CallE) intrinsics_h) t) s.
 
   (** The executable semantics: the model, with its choices resolved. *)
   Definition MCFGexec := ctree (MCFGEbot obs) void1.
