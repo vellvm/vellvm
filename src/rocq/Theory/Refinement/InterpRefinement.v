@@ -169,11 +169,11 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     - intros Z Z' e f HA. dependent destruction HA.
       apply wsim_Lvrel_refl. intros x. constructor.
     - intros Z e O.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       apply ooms_vis; [exact I | auto].
     - intros Z e U.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       apply reaches_ub_vis. exact I.
   Qed.
@@ -192,7 +192,7 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     - intros Z Z' e f σ1 σ2 HA ->. dependent destruction HA.
       apply wsim_Lvrel_refl. intros [σ' x]. split; [reflexivity | constructor].
     - intros Z e σ1 O.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       cbn. unfold fused_trigger.
       change (ooms oom_bot (@no_ang (MCFGEbot obs))
@@ -200,7 +200,7 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
                    (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       cbn. unfold fused_trigger.
       change (reaches_ub ub_bot (@no_ang (MCFGEbot obs))
@@ -260,11 +260,11 @@ Section Denotation.
     - intros Z Z' e f HA. dependent destruction HA.
       destruct (exc_of_event e); cbn; auto.
     - intros Z e O.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
         try contradiction.
       reflexivity.
     - intros Z e U.
-      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]]];
+      destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
         try contradiction.
       reflexivity.
   Qed.

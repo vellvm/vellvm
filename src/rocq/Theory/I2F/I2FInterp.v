@@ -411,8 +411,8 @@ Section I2F.
   Theorem F2I_state_handlers_all : F2I_state_handlers (dl := dl) F2I_FusedS.
   Proof.
     intros A B e f σ σ' H HS.
-    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]];
-      destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | [f | f]]]]]]]]];
+    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]];
+      destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | f]]]]]]]];
       cbn in H; try contradiction.
     - exact (@F2I_fused_ext _ _ e f σ σ' H HS).
     - exact (@F2I_fused_intrinsic _ _ e f σ σ' H HS).
@@ -426,9 +426,7 @@ Section I2F.
       destruct e. intros [].
     - refine (@F2I_fused_trigger _ _ (inr1 (inr1 (inr1 (inl1 e)))) (inr1 (inr1 (inr1 (inl1 f)))) σ σ' H HS _).
       destruct e. intros [].
-    - refine (@F2I_fused_trigger _ _ (inr1 (inr1 (inr1 (inr1 (inl1 e))))) (inr1 (inr1 (inr1 (inr1 (inl1 f))))) σ σ' H HS _).
-      destruct e, f. intros ?. exists tt. exact I.
-    - refine (@F2I_fused_trigger _ _ (inr1 (inr1 (inr1 (inr1 (inr1 e))))) (inr1 (inr1 (inr1 (inr1 (inr1 f))))) σ σ' H HS _).
+    - refine (@F2I_fused_trigger _ _ (inr1 (inr1 (inr1 (inr1 e)))) (inr1 (inr1 (inr1 (inr1 f)))) σ σ' H HS _).
       destruct e. intros [].
   Qed.
 

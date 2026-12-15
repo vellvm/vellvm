@@ -71,7 +71,6 @@ Definition fast_mode_object : fast_mode :=
      - Running out of memory                          (OOME)
      - LLVM exceptions (unwinding)                    (LLVMExcE)
      - Undefined behavior                             (UBE)
-     - Debugging                                      (DebugE)
      - Failure                                        (FailureE)
 
     Two signatures are used:

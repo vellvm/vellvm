@@ -45,7 +45,6 @@ From Vellvm Require Import
    * Interactions with the memory                                            [MemoryE]
    * Undefined behaviour                                                     [UBE]
    * Failure                                                                 [FailureE]
-   * Debugging messages                                                      [DebugE]
    and the possible choices are:
    * An arbitrary value of a given type, for [freeze]                        [DrawB]
 *)
@@ -235,18 +234,9 @@ Section withParams.
     (msg : string) : ctree E B X :=
     trigger_cast (ThrowOOM (print_msg msg)).
 
-  (* Debug is identical to the "Trace" effect from the itrees library,
-   but debug is probably a less confusing name for us. *)
-  Variant DebugE : Type -> Type :=
-    | Debug : unit -> DebugE unit.
-
-  (* Utilities to conveniently trigger debug events *)
-  Definition debug {E B} `{DebugE -< E} (msg : string) : ctree E B unit :=
-    trigger (Debug (print_msg msg)).
-
   (* Core effects. *)
-  Definition CFGEtop  := CallE +' ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
-  Definition MCFGEtop :=          ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition CFGEtop  := CallE +' ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' FailureE.
+  Definition MCFGEtop :=          ExternalCallE unit +' IntrinsicE +' GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' FailureE.
   (* The denotation's only choices are [freeze]'s. *)
   Definition CFGtop   := ctree CFGEtop DrawB.
   Definition MCFGtop  := ctree MCFGEtop DrawB.
@@ -256,7 +246,7 @@ Section withParams.
      The trees over these events ([MCFGbot], [MCFGexec]) are defined in
      InterpretationStack.v: their choices include the memory model's.
      [O]: what an external call observes of the state (see [ExternalCallE]). *)
-  Definition MCFGEbot (O : Type) := ExternalCallE O +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE.
+  Definition MCFGEbot (O : Type) := ExternalCallE O +' OOME +' LLVMExcE +' UBE +' FailureE.
   (* With the calls of the program still to resolve, once the state [S] is
      interpreted: a call is made in a state and answers with the state in
      which it returns ([callS], CTree.Interp.StatefulRecursion).  This is

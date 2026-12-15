@@ -212,7 +212,7 @@ Section withParams.
       nostuck chm (fun sx => gf_fused (fst sx)) (interp_vellvm_h e s).
     Proof.
       unfold gf_fused. destruct s as [m [ls g]]. cbn. intros _.
-      destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]].
+      destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]].
       all: cbn.
       all: unfold fused_trigger, fused_intrinsic, fused_global, fused_local,
              fused_stack, fused_memory, on_mem, on_genv, on_ls.
@@ -224,7 +224,6 @@ Section withParams.
       - unfold handle_stack. ns.
       - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
         intros [m' r]. ns.
-      - ns.
       - ns.
       - ns.
       - ns.

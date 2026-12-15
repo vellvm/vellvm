@@ -283,13 +283,10 @@ Section I2F.
     end.
 
   (** The events that carry no value: any two of the same family are
-      related.  [OOME], [UBE], [LLVMExcE] and [FailureE] have no answer;
-      [DebugE] answers [tt]. *)
+      related.  [OOME], [UBE], [LLVMExcE] and [FailureE] have no answer. *)
   Definition ask_any {E : Type -> Type} [A B] (e : E A) (f : E B) : Prop := True.
   Definition ans_none {E F : Type -> Type} [A B] (e : E A) (f : F B) : A -> B -> Prop :=
     fun _ _ => False.
-  Definition ans_any {E F : Type -> Type} [A B] (e : E A) (f : F B) : A -> B -> Prop :=
-    fun _ _ => True.
 
   (** ** What the external calls observe
 
@@ -314,15 +311,13 @@ Section I2F.
     sum_ask (ask_ExternalCall obs_rel)
       (sum_ask (@ask_any OOME)
          (sum_ask ask_Exc
-            (sum_ask (@ask_any UBE)
-               (sum_ask (@ask_any DebugE) (@ask_any FailureE))))).
+            (sum_ask (@ask_any UBE) (@ask_any FailureE)))).
 
   Definition ans_bot : forall [A B], EbotF A -> EbotI B -> A -> B -> Prop :=
     sum_rcv (ans_ExternalCall obs_rel)
       (sum_rcv (@ans_none OOME OOME)
          (sum_rcv (@ans_none _ _)
-            (sum_rcv (@ans_none UBE UBE)
-               (sum_rcv (@ans_any DebugE DebugE) (@ans_none FailureE FailureE))))).
+            (sum_rcv (@ans_none UBE UBE) (@ans_none FailureE FailureE)))).
 
   Definition ask_top : forall [A B], @MCFGEtop PFin A -> @MCFGEtop PInf B -> Prop :=
     sum_ask (ask_ExternalCall Ro_top)
@@ -332,8 +327,7 @@ Section I2F.
                (sum_ask ask_Memory
                   (sum_ask (@ask_any OOME)
                      (sum_ask ask_Exc
-                        (sum_ask (@ask_any UBE)
-                           (sum_ask (@ask_any DebugE) (@ask_any FailureE))))))))).
+                        (sum_ask (@ask_any UBE) (@ask_any FailureE)))))))).
 
   Definition ans_top : forall [A B], @MCFGEtop PFin A -> @MCFGEtop PInf B -> A -> B -> Prop :=
     sum_rcv (ans_ExternalCall Ro_top)
@@ -344,8 +338,7 @@ Section I2F.
                   (sum_rcv (@ans_none OOME OOME)
                      (sum_rcv (@ans_none _ _)
                         (sum_rcv (@ans_none UBE UBE)
-                           (sum_rcv (@ans_any DebugE DebugE)
-                              (@ans_none FailureE FailureE))))))))).
+                           (@ans_none FailureE FailureE)))))))).
 
   (** With calls: [CFGEtop] is [CallE +' MCFGEtop]. *)
   Definition L_bot {X Y} (RR : rel X Y) : lrel EbotF EbotI X Y :=
@@ -407,7 +400,7 @@ Section I2F.
 
   (** ** Catching an unwind *)
   Ltac split_top e :=
-    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]].
+    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]].
   Ltac split_cfg e :=
     destruct e as [e | e]; [| split_top e].
 

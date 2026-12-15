@@ -85,17 +85,10 @@ let coq_stack_sched = function
   | Fail -> TopLevel.sched_fail
   | HeapFail -> TopLevel.sched_heap_fail
 
-(** Print a debug message to stdout if the `debug_flag` is enabled.
-
-    This is used to implement `debugE` events.
-*)
-let debug (msg : string) =
-  if !debug_flag then Printf.printf "DEBUG: %s\n%!" msg
-
 (** The `step` function walks through a ctree and handles some
     remaining events.
 
-    In particular, `step` handles `debugE`, `failE`, and
+    In particular, `step` handles `failE` and
     `ExternalCallE` events, which are not handled by the
     TopLevel.interpreter function extracted from Coq.
 
@@ -177,14 +170,8 @@ let single_step (m : exec_tree)
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      Either.right (Error (UndefinedBehavior loc_str))
 
-  (* The DebugE effect *)
-  | VisF (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inl1 _msg)))), k) ->
-     let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
-     (debug loc_str;
-      Either.left ((k (Obj.magic DV.DVALUE_None))))
-
   (* The FailureE effect is a failure *)
-  | VisF (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 _msg)))), _) ->
+  | VisF (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 (Sum.Coq_inr1 _msg))), _) ->
      let loc_str = Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()) in
      Either.right (Error (Failed loc_str))
 

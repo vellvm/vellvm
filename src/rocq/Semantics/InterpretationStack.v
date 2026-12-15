@@ -99,7 +99,7 @@ Section withParams.
     : stateT FusedS MCFGbot T :=
     fun '(m, (ls, g)) => '(g', r) <- f g;; ret ((m, (ls, g')), r).
 
-  (* Events not interpreted here (aborts, debug) are re-emitted unchanged.
+  (* Events not interpreted here (aborts) are re-emitted unchanged.
      For the external calls, see [fused_ext]. *)
   Definition fused_trigger {F} `{F -< MCFGEbot obs}
     : forall T, F T -> stateT FusedS MCFGbot T :=
@@ -140,8 +140,7 @@ Section withParams.
    (case_ (fused_trigger (F := OOME))
    (case_ (fused_trigger (F := LLVMExcE))
    (case_ (fused_trigger (F := UBE))
-   (case_ (fused_trigger (F := DebugE))
-          (fused_trigger (F := FailureE)))))))))).
+          (fused_trigger (F := FailureE))))))))).
 
   Definition stepping_h : MCFGEtop ~> stateT FusedS MCFGbot :=
     stepping (fun T e => interp_vellvm_h e).
@@ -164,7 +163,7 @@ Section withParams.
   Definition intrinsics_h : MCFGEtop ~> ctree MCFGEtop DrawB :=
     stepping1 (fun T e =>
       interp_intrinsics_h (E := ExternalCallE unit)
-        (F := GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' DebugE +' FailureE)
+        (F := GlobalE +' (LocalE +' StackE) +' MemoryE +' OOME +' LLVMExcE +' UBE +' FailureE)
         DrawB e).
 
   Definition interp_cfg {R} (t : CFGtop R) s : CFGbot (Res R) :=

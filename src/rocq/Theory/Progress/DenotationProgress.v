@@ -101,7 +101,7 @@ Ltac ns_unfold :=
   progress unfold lread, lwrite, gread, gwrite, load, store, alloca, conv,
     in_bounds, seal, mem_push, mem_pop, stack_push, stack_pop, stack_raise,
     stack_get_exc, call, external_call, io_stdout, io_stderr, intrinsic,
-    debug, raise, raiseUB, raiseOOM, raiseLLVM.
+    raise, raiseUB, raiseOOM, raiseLLVM.
 
 Ltac ns1 :=
   match goal with

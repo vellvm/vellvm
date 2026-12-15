@@ -284,8 +284,8 @@ Section I2F.
     @ask_top dl _ _ e f -> forall x, exists y, @ans_top dl _ _ e f x y.
   Proof.
     intros H.
-    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | [e | e]]]]]]]]];
-      destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | [f | f]]]]]]]]];
+    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]];
+      destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | f]]]]]]]];
       cbn in H; try contradiction;
       destruct e, f; cbn in H |- *; try contradiction; intros x;
       first [ apply F2I_dvalue_total | apply F2I_exc_total | apply F2I_opt_total
