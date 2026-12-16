@@ -2215,7 +2215,9 @@ done soon, first or nearly first among these changes. Plans are made
 on that assumption. What follows from it:
 
 - *No interim build-out.* The observation "until provenance is fixed"
-  is the whole memory (`full_obs`). Nothing substantial is to be built
+  is the whole memory (the memory component of the state; `full_obs`
+  in the code shows more, the locals too, and is only the extreme case
+  of the lens). Nothing substantial is to be built
   on that interim: the changes that depend on what is exposed wait for
   C19.
 - *Do not prove things twice.* Proofs about the memory model's choices
