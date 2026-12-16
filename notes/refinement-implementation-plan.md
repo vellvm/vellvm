@@ -74,9 +74,8 @@ the second use appears, not before.
 
 | Series | Content | C-items | Depends on |
 |---|---|---|---|
-| H. Housekeeping | commit what is pending, settle the base | C3 | |
 | A. Small changes | failure kinds; failure as a source cut; three sites to UB; unknown intrinsics fail; exposure tests | C5b, C5, C4, C24, C43 | |
-| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id | C19, C36, C45 (first half) | H |
+| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id | C19, C36, C45 (first half) | |
 | T. Attributes | a semantics for `readonly`, `captures`, then others, one per commit | C41, C33 | P |
 | M. Addressless blocks | realization on observation; pointer comparisons; function addresses | C28, C45 (second half) | P |
 | B. The boundary | exposure at calls; the observation and the snapshot; the guard on answers; call attributes in the event; no final memory | C20, C21, C29, C25, C30, C9, C8 | P |
@@ -93,14 +92,11 @@ proceed in parallel with all of them.
 
 ## Where to begin next time
 
-1. **Housekeeping (series H).** Three things are uncommitted and each
-   needs Steve's word: `wsim_br` in the ctrees library (C3, mine,
-   built); `full_obs` in `InterpretationStack.v` (Steve's); and which
-   of the files in `notes/` are to be tracked (`ctrees-wip.md` never).
-   Then name the integration line. The current branch `extcall-state`
-   is the natural one.
+The integration line is the branch `extcall-state`. Nothing is pending
+there: the notes, `full_obs` and, in the ctrees library, `wsim_br` (C3)
+were committed on 2026-12-16.
 
-2. **Assess the `provenance` branch before writing any provenance
+1. **Assess the `provenance` branch before writing any provenance
    code.** It holds seventeen commits (exposed and derived provenance,
    through stage 4) that are not on the current line, and it was cut
    before the ghost allocations were removed and before
@@ -113,7 +109,7 @@ proceed in parallel with all of them.
    `value-refinement` before series V. The outcome is a list of
    commits for series P, which Steve reviews before any is made.
 
-3. **Series A meanwhile,** since it is small and touches nothing the
+2. **Series A meanwhile,** since it is small and touches nothing the
    provenance work does. In order, each one commit or two:
    - C5b: `raiseUB` at the three sites in `Libraries.v`;
    - C5: `fail_kind` in the payload of `Throw` (mechanical: every
@@ -127,7 +123,7 @@ proceed in parallel with all of them.
      them (they will fail until series P; they go in `tests/failing`
      or are marked, as Steve prefers).
 
-4. **Renames (series R) are deliberately not first.** They touch many
+3. **Renames (series R) are deliberately not first.** They touch many
    files and would make every commit of the `provenance` and
    `value-refinement` branches conflict. They go in once those
    branches are reconciled.
