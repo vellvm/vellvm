@@ -80,6 +80,14 @@ Section withParams.
   Definition no_obs : ExtObs :=
     {| obs := unit; obs_get := fun _ => tt; obs_put := fun _ σ => σ |}.
 
+  (** The other extreme: an external call sees the whole state and the
+      state it answers with replaces it.  This is for exercising what is
+      parameterized by the lens, not a model of an external call: it
+      shows the caller's locals and its private memory, and lets the
+      callee change them. *)
+  Definition full_obs : ExtObs :=
+    {| obs := FusedS; obs_get := fun σ => σ; obs_put := fun σ _ => σ |}.
+
   Context {Ob : ExtObs}.
 
   Definition MCFGbot := ctree (MCFGEbot obs) ModelB.
