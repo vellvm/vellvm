@@ -230,4 +230,8 @@ Class MemoryModelPrimitives {Pa : Params} :=
     (* [llvm.lifetime.start] ([true]) and [llvm.lifetime.end] ([false]) *)
     set_lifetime : bool -> ptr -> memM unit ;
 
+    (** Exposure *)
+    (* [ptrtoint]: the object the pointer is based on becomes exposed. *)
+    expose : ptr -> memM unit ;
+
   }.

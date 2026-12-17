@@ -125,6 +125,14 @@ Section MemoryModel.
     | _, _ => mub "inttoptr: illegal type cast"
     end.
   
+  (* [ptrtoint] exposes the object its argument is based on; [ptrtoaddr]
+     gives the same integer and is pure. *)
+  Definition expose_by (conv : impure_conversion) (p : ptr) : memM unit :=
+    match conv with
+    | Ptrtoint => expose p
+    | _ => ret tt
+    end.
+
   Definition convert_impure_base (conv : impure_conversion) (t_from : dtyp_base) (dv : dvalue_base) (t_to : dtyp_base) : memM dvalue_base :=
     match conv with
     | Inttoptr =>
@@ -135,11 +143,13 @@ Section MemoryModel.
         end
                          
     | Ptrtoint | Ptrtoaddr =>
-    (* In this memory model there is no difference because we don't (yet) "leak" any state by these casts *)                      
+       (* the two differ in [expose_by] only *)
        match dv, t_to with
         | DVALUE_Pointer ptr, DTYPE_I sz =>
+            expose_by conv ptr ;;
             lift (coerce_integer_to_int (Some sz) (ptr_to_int ptr))
         | DVALUE_Pointer ptr, DTYPE_Iptr =>
+            expose_by conv ptr ;;
             lift (coerce_integer_to_int None (ptr_to_int ptr))
         | DVALUE_Poison, (DTYPE_I _ | DTYPE_Iptr) => lift (ret DVALUE_Poison)
         | _, _ => mub "Invalid PTOI conversion"
@@ -451,6 +461,9 @@ Section Implementation.
         (* [false] for a stack object outside its lifetime
            ([llvm.lifetime.start] / [llvm.lifetime.end]) *)
         ar_alive : bool;
+        (* [true] once a [ptrtoint] has been applied to a pointer based on
+           the object *)
+        ar_exposed : bool;
       }.
 
   Definition Allocs := IntMap AllocRecord.
@@ -726,7 +739,7 @@ Section Implementation.
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         ptrs <- lift (get_consecutive_ptrs ptr size);;
         add_block_to_stack aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true));;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true false));;
         ret ptr
     (* nothing was done yet but taking a fresh provenance *)
     | NoPlace => moom "Out of stack memory."
@@ -745,7 +758,7 @@ Section Implementation.
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         ptrs <- lift (get_consecutive_ptrs ptr size);;
         add_block_to_heap aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true));;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
         ret ptr
     | NoPlace => ret null
     end.
@@ -823,7 +836,8 @@ Section Implementation.
     match alloc_of_ptr p al with
     | Some (aid, r) =>
         app_allocs (set_alloc aid
-                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive)))
+                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive)
+                         r.(ar_exposed)))
     | None => ret tt
     end.
 
@@ -840,11 +854,27 @@ Section Implementation.
         match r.(ar_kind) with
         | AK_Stack =>
             app_allocs (set_alloc aid
-                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive));;
+                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive
+                             r.(ar_exposed)));;
             let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
             app_mem (add_all_index_acc bytes r.(ar_base))
         | AK_Heap | AK_Global => ret tt
         end
+    | None => ret tt
+    end.
+
+  (** ** Exposure
+
+      [ptrtoint] exposes the object its argument is based on.  A pointer
+      with no provenance, or with that of an object that no longer
+      exists, has nothing to expose. *)
+  Definition Expose (p : ptr) : memM unit :=
+    al <- get_allocs ;;
+    match alloc_of_ptr p al with
+    | Some (aid, r) =>
+        app_allocs (set_alloc aid
+                      (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable)
+                         r.(ar_alive) true))
     | None => ret tt
     end.
 
@@ -860,7 +890,8 @@ Section Implementation.
       free := Free ;
       object_bounds := Object_bounds ;
       seal_object := Seal_object ;
-      set_lifetime := Set_lifetime
+      set_lifetime := Set_lifetime ;
+      expose := Expose
     |}.
   
 End Implementation.

@@ -651,10 +651,10 @@ Proof.
 Qed.
 
 (* the record of a new object: the same on both sides *)
-Lemma set_alloc_eq aid b1 b2 sz k w a al :
+Lemma set_alloc_eq aid b1 b2 sz k w a x al :
   b1 = b2 ->
-  @set_alloc PInf aid (mkAllocRecord b1 sz k w a) al
-  = @set_alloc PFin aid (mkAllocRecord b2 sz k w a) al.
+  @set_alloc PInf aid (mkAllocRecord b1 sz k w a x) al
+  = @set_alloc PFin aid (mkAllocRecord b2 sz k w a x) al.
 Proof. intros ->. reflexivity. Qed.
 
 Ltac rec_eq H := intros ?; apply set_alloc_eq; exact (I2F_Addr_to_int _ _ H).
@@ -924,6 +924,27 @@ Proof.
   destruct t_from, t_to; constructor; auto.
 Qed.
 
+(* [ptrtoint] exposes the object its argument is based on *)
+Lemma I2F_Expose : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True) (Expose p1) (Expose p2).
+Proof.
+  intros p1 p2 Hp; unfold Expose.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
+  destruct (alloc_of_ptr p2 al2) as [[aid r] |];
+    [apply I2F_app_allocs; reflexivity | constructor; auto].
+Qed.
+
+Lemma I2F_expose_by : forall conv (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@expose_by PInf _ conv p1) (@expose_by PFin _ conv p2).
+Proof.
+  intros conv p1 p2 Hp; destruct conv; cbn;
+    first [now apply I2F_Expose | constructor; auto].
+Qed.
+
 Lemma I2F_convert_impure_base : forall conv t_from t_to v1 v2,
     I2F_dvalue_base v1 v2 ->
     I2F_memS I2F_State I2F_dvalue_base
@@ -944,20 +965,24 @@ Proof.
         | (* poison maps to poison *)
           destruct t_to; first [apply I2F_memS_lift; repeat constructor | constructor]
         | constructor | constructor ].
-    destruct HI as [HI ->]; red in HI; subst.
+    pose proof HI as Hp. destruct HI as [HI ->]; red in HI; subst.
     destruct t_to;
-      [ apply I2F_memS_lift; apply I2F_coerce_integer_to_int
-      | apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      [ mbind; [apply I2F_expose_by; exact Hp |]; intros _ _ _;
+        apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      | mbind; [apply I2F_expose_by; exact Hp |]; intros _ _ _;
+        apply I2F_memS_lift; apply I2F_coerce_integer_to_int
       | constructor .. ].
   - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
       [ | constructor | constructor | constructor | constructor
         | (* poison maps to poison *)
           destruct t_to; first [apply I2F_memS_lift; repeat constructor | constructor]
         | constructor | constructor ].
-    destruct HI as [HI ->]; red in HI; subst.
+    pose proof HI as Hp. destruct HI as [HI ->]; red in HI; subst.
     destruct t_to;
-      [ apply I2F_memS_lift; apply I2F_coerce_integer_to_int
-      | apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      [ mbind; [apply I2F_expose_by; exact Hp |]; intros _ _ _;
+        apply I2F_memS_lift; apply I2F_coerce_integer_to_int
+      | mbind; [apply I2F_expose_by; exact Hp |]; intros _ _ _;
+        apply I2F_memS_lift; apply I2F_coerce_integer_to_int
       | constructor .. ].
   - constructor.
 Qed.
