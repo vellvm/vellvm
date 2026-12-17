@@ -90,6 +90,80 @@ A and P do not depend on each other. T, M and B all sit on P and are
 independent of one another, so they can be reviewed separately. V can
 proceed in parallel with all of them.
 
+## Status on 2026-12-17
+
+This section records where the work stands; the section after it is the
+plan as first written, and its items 1 and 2 are now partly done.
+
+**Branches.** Nothing is pushed. `extcall-state` is still the
+integration line; its tip is the notes commit `57bbe7a3` (the ghost
+thought experiment in O10, and Q24). Two series branches hang off it.
+`series-P-provenance` was cut from that tip and holds the eight commits
+described below. `series-A-small` was cut one commit earlier
+(`370509b0`) and holds C5b and C5 (`3c8bddee`, `7fc07695`); it needs
+rebasing onto the tip before it is merged, and C4 and C24 are still to
+do on it.
+
+**The `provenance` branch was assessed** (item 1 below). The outcome was
+to re-apply its final state as fresh commits, not to rebase it: a trial
+merge gave 43 conflict hunks in 13 files. It remains a reference, as
+does its test file, which is now `tests/ub/provenance-rfc.ll`.
+
+**Series P was reordered** so that every commit builds with no
+`Admitted`. The table above lists "angelic `inttoptr`" before "the
+interpreter's late binding"; they were done the other way round. Late
+binding came first, as one implementation that the model and the
+executable share: `inttoptr` makes a provenance variable whose
+candidates are the objects exposed so far, and the first access through
+it decides which one it stands for. The table of candidates
+(`state_exposed_candidates`) sits inside the memory state. The angel in
+the model (`ProvE`, decisions 18 and 19) comes later, because the proof
+that the executable refines it needs a relational library for the memory
+model that does not exist yet.
+
+Done on `series-P-provenance`, in order:
+
+| Commit | Content |
+|---|---|
+| `6fb0e906` | `ptrtoint` exposes the object its argument is based on (`ar_exposed`, `expose`) |
+| `207454f5` | `inttoptr` makes a provenance variable, decided by the first access (`check_access`) |
+| `b0bb7e3e` | `free` checks the provenance of its argument |
+| `ce0f4fd8` | tests: the cases of the RFC, and the five exposure functions (C43) |
+| `f25e1e1c` | one allocation primitive, which takes the kind of the object; `Alloca` carries the kind |
+| `3baa2bf9` | a function is an object of its own kind, `AK_Function` (C45, first half) |
+| `1cc11bc4` | a call is resolved by the allocation id of the function (`Callee`, `Function_key`) |
+
+**What remains of series P**, and where to begin:
+
+1. The relational library for the memory model, as a series of its own:
+   a relation on terms of the memory monad, parameterized by a relation
+   on states and one on results, with one lemma per primitive. It is to
+   serve three users: the executable refining the model, invariance
+   under renaming of allocation ids (C44), and the convention (decision
+   28). `I2F_memS` in `Theory/I2F/I2FMemS.v` is the existing instance of
+   the idea and the place to start reading. The design is shown to Steve
+   before any proof.
+2. `ProvE`, the angel in the model, and the proof that the executable
+   refines it. The choice `Cexposed_prov` is unused at present; it gets
+   its role here or is removed.
+
+**The test baseline.** On `extcall-state`, `make test` passes 3991 of
+4019; the 28 failures were there before this work. On the tip of
+`series-P-provenance` it passes 4037 of 4064, with 27 failures, all
+among those 28 (`tests/ub/call.ll` line 62 now passes). The `-finite`
+suite has not been run on either.
+
+**Open questions for Steve.**
+
+- Q24, the coexistence constraint on realization; C28 waits for it.
+- Whether to rename the event `Alloca` to `Alloc`, now that it also
+  makes globals and functions.
+- Whether `place_kind` (`PK_stack`, `PK_heap`) should give way to
+  `alloc_kind`, at the cost of a third case in the scheduler.
+- Whether the harness's check of the line of an `ASSERT UB` is meant to
+  be strict: a wrong line number was accepted.
+- Boundary versions of the exposure tests, which belong to series B.
+
 ## Where to begin next time
 
 The integration line is the branch `extcall-state`. Nothing is pending
