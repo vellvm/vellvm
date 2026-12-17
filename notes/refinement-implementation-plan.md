@@ -75,7 +75,8 @@ the second use appears, not before.
 | Series | Content | C-items | Depends on |
 |---|---|---|---|
 | A. Small changes | failure kinds; failure as a source cut; three sites to UB; unknown intrinsics fail; exposure tests | C5b, C5, C4, C24, C43 | |
-| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id | C19, C36, C45 (first half) | |
+| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id | C19, C36, C45 (first half) | K, for the angel |
+| K. Relations on the memory monad | `mem_rel`, a relation on computations of the memory monad with its adequacy for the trees; the library that P, C44 and the convention use | part of C36; serves C44, C39 | |
 | T. Attributes | a semantics for `readonly`, `captures`, then others, one per commit | C41, C33 | P |
 | M. Addressless blocks | realization on observation; pointer comparisons; function addresses | C28, C45 (second half) | P |
 | B. The boundary | exposure at calls; the observation and the snapshot; the guard on answers; call attributes in the event; no final memory | C20, C21, C29, C25, C30, C9, C8 | P |
@@ -86,7 +87,8 @@ the second use appears, not before.
 | D. Theorems about the model | deadlock-freedom, consistency | C14, C15, C16, C35 | after P, M and B have settled the choices |
 | L. Library | transitivity for heterogeneous labels, comparison with Chappe | C11, C12, C38 | any time; C38 low priority |
 
-A and P do not depend on each other. T, M and B all sit on P and are
+A and P do not depend on each other. K depends on neither, and P needs
+it only for its last step, the angel. T, M and B all sit on P and are
 independent of one another, so they can be reviewed separately. V can
 proceed in parallel with all of them.
 
@@ -102,7 +104,12 @@ thought experiment in O10, and Q24). Two series branches hang off it.
 described below. `series-A-small` was cut one commit earlier
 (`370509b0`) and holds C5b and C5 (`3c8bddee`, `7fc07695`); it needs
 rebasing onto the tip before it is merged, and C4 and C24 are still to
-do on it.
+do on it. `series-K-memrel` was cut from the tip too and holds the six
+commits of the relational library (below). It does not sit on series P,
+since the library depends on the memory monad and not on the provenance
+work; series P needs it underneath before `ProvE` is written, either by
+merging it into `extcall-state` and rebasing P, or by rebasing P onto
+it. Which is for Steve to say.
 
 **The `provenance` branch was assessed** (item 1 below). The outcome was
 to re-apply its final state as fresh commits, not to rebase it: a trial
@@ -133,25 +140,68 @@ Done on `series-P-provenance`, in order:
 | `3baa2bf9` | a function is an object of its own kind, `AK_Function` (C45, first half) |
 | `1cc11bc4` | a call is resolved by the allocation id of the function (`Callee`, `Function_key`) |
 
+**The relational library is done,** as series K on `series-K-memrel`.
+It was item 1 of what remained of series P.
+
+| Commit | Content |
+|---|---|
+| `c995feb8` | `mem_rel`, `choice_sem`, `mem_triple`, `mem_krel` (`Theory/MemRel/MemRel.v`) |
+| `49900b8c` | adequacy: `model_sem`, `exec_sem`, `mem_rel_model`, `mem_rel_exec` (`MemRelModel.v`) |
+| `a8014bda` | `I2F_memS` implies `mem_rel` when the choices are compatible (`MemRelI2F.v`) |
+| `d23e8aad` | `eou_rel`, the relation on pure computations (`Theory/EOURel.v`) |
+| `2373f3f6` | the structural lemmas: `get`, `put`, `lift`, the rules of `mem_triple`, the lists |
+| `9ad02c88` | `mem_krel` simplified, with `ret`, `bind` and monotonicity |
+
+The relation is not `I2F_memS` with worlds added. `I2F_memS` relates two
+terms of the same shape and does not carry the state, so it cannot
+relate the one angelic choice of the model at `inttoptr` to the get,
+`fresh_prov`, get, put of late binding. `mem_rel` is on configurations,
+a term and a state on each side, with a postcondition on the final
+states and results; every rule but those for results and the cuts moves
+one side only. What a choice means at a level of the semantics (the
+answers a state allows, what an answer does to the state, whether the
+choice is angelic) is a parameter, `choice_sem`; `model_sem` and
+`exec_sem` are the two instances. Worlds are a layer on top
+(`mem_krel`), for relations on states that grow: a bijection on
+allocation ids, the answers given to the angel so far.
+
+Three things about it are not finished, and each waits for something
+else.
+
+- *The angel rules are not exercised.* No choice is angelic in
+  `model_sem` yet, because the tree has no event for the angel until
+  `ProvE` exists; `Cexposed_prov` has the single answer `None`, as in
+  the handler. The ctrees library has `wsim_ang_r` and `wsim_ang_l` in
+  the shapes of the two rules, so the cases of the adequacy proofs are
+  expected to be one application each.
+- *Failure is a cut of the source in `mem_rel` and in `eou_rel`*
+  (decision 5), ahead of C4. The adequacy theorems take an abstract cut
+  that holds undefined behaviour and failure, so they do not wait for
+  C4; but `F2I_memM_model_cut` is not `F2I_memM_model`, whose cut
+  `ub_bot` does not hold failure. After C4 the existing proof in
+  `I2FInterp.v` becomes a corollary of `mem_rel_model`, and `I2F_EOU`
+  and `F2I_EOU` can be replaced by `eou_rel`, which differs from them
+  only in the rule for failure. Both belong to series A, with C4.
+- *There are no lemmas about the operations of the memory model.* They
+  come with each user: one lemma per primitive, per instance.
+
 **What remains of series P**, and where to begin:
 
-1. The relational library for the memory model, as a series of its own:
-   a relation on terms of the memory monad, parameterized by a relation
-   on states and one on results, with one lemma per primitive. It is to
-   serve three users: the executable refining the model, invariance
-   under renaming of allocation ids (C44), and the convention (decision
-   28). `I2F_memS` in `Theory/I2F/I2FMemS.v` is the existing instance of
-   the idea and the place to start reading. The design is shown to Steve
-   before any proof.
-2. `ProvE`, the angel in the model, and the proof that the executable
-   refines it. The choice `Cexposed_prov` is unused at present; it gets
-   its role here or is removed.
+1. `ProvE`, the angel in the model, and the proof that the executable
+   refines it, by `mem_rel_exec`. The world is the answers given to the
+   angel so far, a map from provenance variables to objects, and the
+   relation on states says that the candidates of each variable in the
+   executable still contain the angel's answer. The choice
+   `Cexposed_prov` gets its role here: it is the one with `ch_angelic`
+   true in `model_sem`. This needs series K underneath series P.
 
 **The test baseline.** On `extcall-state`, `make test` passes 3991 of
 4019; the 28 failures were there before this work. On the tip of
 `series-P-provenance` it passes 4037 of 4064, with 27 failures, all
-among those 28 (`tests/ub/call.ll` line 62 now passes). The `-finite`
-suite has not been run on either.
+among those 28 (`tests/ub/call.ll` line 62 now passes). On the tip of
+`series-K-memrel` it passes 3991 of 4019, as on `extcall-state`: the
+series adds theory files only. The `-finite` suite has not been run on
+any of them.
 
 **Open questions for Steve.**
 
@@ -163,6 +213,13 @@ suite has not been run on either.
 - Whether the harness's check of the line of an `ASSERT UB` is meant to
   be strict: a wrong line number was accepted.
 - Boundary versions of the exposure tests, which belong to series B.
+- How series P gets series K: merge K into `extcall-state` and rebase
+  P, or rebase P onto K.
+- Whether `choice_sem` should become the definition of the handlers.
+  `memM_model` and `mem_run` each spell out the meaning of the choices,
+  and `model_sem` and `exec_sem` restate it; the handlers could be
+  derived from the records, at the cost of touching
+  `Handlers/Memory.v`.
 
 ## Where to begin next time
 
