@@ -252,7 +252,7 @@ Section withParams.
     : MCFGtop (Z * function_denotation) :=
     match prov_key (ptr_provenance p) with
     | Some k => ret (k, den)
-    | None => raise ("function_entry: the address of " ++ show_raw_id fid ++ " names no object, should not happen.")
+    | None => raise FK_unclassified ("function_entry: the address of " ++ show_raw_id fid ++ " names no object, should not happen.")
     end.
 
   Definition address_one_function (df : definition dtyp (CFG.cfg dtyp))
@@ -262,7 +262,7 @@ Section withParams.
     match fv with
     | DVALUE_Base (DVALUE_Pointer p) =>
         function_entry fid p (denote_function df)
-    | _ => raise "address_one_function: invalid address, should not happen."
+    | _ => raise FK_unclassified "address_one_function: invalid address, should not happen."
     end.
 
   (**
@@ -275,7 +275,7 @@ Section withParams.
     match fv with
     | DVALUE_Base (DVALUE_Pointer p) =>
         function_entry fid p den
-    | _ => raise "address_one_library_function: invalid address, should not happen."
+    | _ => raise FK_unclassified "address_one_library_function: invalid address, should not happen."
     end.
 
   (**

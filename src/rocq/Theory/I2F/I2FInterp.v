@@ -112,8 +112,8 @@ Section I2F.
 
   Lemma F2I_bot_raise {X Y} (RR : rel X Y) s s' :
     F2I_bot (dl := dl) RR
-      (raise (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) s)
-      (raise (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) s').
+      (raise (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) FK_unclassified s)
+      (raise (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) FK_unclassified s').
   Proof.
     unfold raise, trigger_cast'. apply wsim_event; auto; try exact I; intros [].
   Qed.

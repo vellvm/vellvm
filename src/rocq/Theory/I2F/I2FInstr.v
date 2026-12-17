@@ -65,8 +65,8 @@ Section I2F.
 
   Lemma F2I_cfg_raise {X Y} (RR : rel X Y) s s' :
     F2I_cfg (dl := dl) RR
-      (raise (E := @CFGEtop PF) (B := @DrawB PF) s)
-      (raise (E := @CFGEtop PI) (B := @DrawB PI) s').
+      (raise (E := @CFGEtop PF) (B := @DrawB PF) FK_unclassified s)
+      (raise (E := @CFGEtop PI) (B := @DrawB PI) FK_unclassified s').
   Proof.
     refine (F2I_cfg_lift (dl := dl) (c := raise_error s) (c' := raise_error s') _).
     constructor.

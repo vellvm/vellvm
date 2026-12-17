@@ -83,7 +83,7 @@ Section MemoryExec.
     | MO_ret σ x => Ret (σ, x)
     | MO_oom s => raiseOOM s
     | MO_ub s => raiseUB s
-    | MO_err s => raise s
+    | MO_err s => raise FK_unclassified s
     end.
 
   Lemma refine_trigger_cast (g : B ~> ctree E D) {X} (e : E void) :

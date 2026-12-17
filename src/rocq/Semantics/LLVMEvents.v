@@ -234,12 +234,25 @@ Section withParams.
     (msg : string) : ctree E B X :=
     trigger_cast (ThrowUB (print_msg msg)).
 
-  (* Failure. Carries a string for a message. *)
-  Variant FailureE : Type -> Type :=
-    | Throw : unit -> FailureE void.
+  (* The kinds of failure.  A failure is an error of Vellvm or of its
+     input, not of the program that runs:
+     - ill-formed: the input is not a well-formed LLVM IR program;
+     - unsupported: a feature of LLVM IR that Vellvm does not model;
+     - internal: an invariant of Vellvm is broken ("should not happen");
+     - unclassified: not sorted yet.  Every site starts here. *)
+  Variant fail_kind : Set :=
+    | FK_illformed
+    | FK_unsupported
+    | FK_internal
+    | FK_unclassified.
 
-  Definition raise {E B} {A} `{FailureE -< E} (msg : string) : ctree E B A :=
-    trigger_cast (Throw (print_msg msg)).
+  (* Failure. Carries its kind; the string of the message is printed and
+     is not in the event. *)
+  Variant FailureE : Type -> Type :=
+    | Throw : fail_kind -> unit -> FailureE void.
+
+  Definition raise {E B} {A} `{FailureE -< E} (k : fail_kind) (msg : string) : ctree E B A :=
+    trigger_cast (Throw k (print_msg msg)).
 
   (* Out of memory / abort. Carries a string for a message. *)
   Variant OOME : Type -> Type :=
@@ -284,7 +297,7 @@ Arguments DrawB {_} _.
 Definition EOU_to_ctree {E B} `{FailureE -< E} `{OOME -< E} `{UBE -< E} :
   EOU ~> ctree E B :=
   fun _ x => match x with
-          | raise_error s => raise s
+          | raise_error s => raise FK_unclassified s
           | raise_oom   s => raiseOOM s
           | raise_ub    s => raiseUB s
           | raise_ret   v => ret v

@@ -59,7 +59,7 @@ Section StackMap.
           ret ((frame, env::stk), tt)
       | StackPop =>
           match stk with
-          | [] => raise "Tried to pop too many stack frames."
+          | [] => raise FK_unclassified "Tried to pop too many stack frames."
           | (env'::stk') =>
               ret (local_stack_object.(local_stack_pop) tt);;
               ret ((env',stk'), tt)

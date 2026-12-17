@@ -118,7 +118,7 @@ Section I2F_Model.
     (ub : forall Z, @MCFGEbot (PInf dl) (@obs (PInf dl) (@obsI dl OR)) Z -> Prop)
     m1 m2 :
     (forall u, ub void (subevent void (ThrowUB u))) ->
-    (forall u, ub void (subevent void (Throw u))) ->
+    (forall k u, ub void (subevent void (Throw k u))) ->
     I2F_memS (@I2F_State dl) RR m1 m2 ->
     forall σ1 σ2, @I2F_State dl σ1 σ2 ->
       wsim (L_bot (st_rel (dl := dl) RR)) (@oom_bot (PFin dl) (@obsF dl OR)) ub

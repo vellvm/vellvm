@@ -257,7 +257,7 @@ Section I2F.
         match dts, dvs with
         | [], [] => ret (rev_append acc [])
         | t :: ts, v :: vs => CTree.bind (FRZ t v) (fun v => loop vs ts (v :: acc))
-        | _, _ => raise (E := E) (B := B) MISMATCH
+        | _, _ => raise (E := E) (B := B) FK_unclassified MISMATCH
         end.
 
     Definition freeze_elts (t : dtyp) :
@@ -277,7 +277,7 @@ Section I2F.
         match dt with
         | DTYPE_Struct p dts =>
             CTree.bind (freeze_fields fields dts []) (fun val => ret (DVALUE_Struct p val))
-        | _ => raise (E := E) (B := B) "freeze: type mismatch non-struct type"%string
+        | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-struct type"%string
         end.
     Proof. destruct dt; reflexivity. Qed.
 
@@ -286,7 +286,7 @@ Section I2F.
         match dt with
         | DTYPE_Array v sz t =>
             CTree.bind (freeze_elts t elts []) (fun val => ret (DVALUE_Array v val))
-        | _ => raise (E := E) (B := B) "freeze: type mismatch non-array type"%string
+        | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-array type"%string
         end.
     Proof. destruct dt; reflexivity. Qed.
 

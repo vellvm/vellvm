@@ -172,7 +172,7 @@ Section Adequacy.
 
   (* the cuts hold the three events; used by the ways of running below *)
   Hypothesis ub_ub : forall u, ub (subevent void (ThrowUB u)).
-  Hypothesis ub_failure : forall u, ub (subevent void (Throw u)).
+  Hypothesis ub_failure : forall k u, ub (subevent void (Throw k u)).
   Hypothesis oom_oom : forall u, oom (subevent void (ThrowOOM u)).
   Hypothesis oom_not_ang : forall u, ~ angt (subevent void (ThrowOOM u)).
 

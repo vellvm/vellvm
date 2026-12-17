@@ -113,7 +113,7 @@ Section withParams.
             | |- nostuck _ _ (trigger_cast' _) => apply nostuck_vis; intros []
             | |- nostuck _ _ (Vis _ _) => apply nostuck_vis
             | |- nostuck _ _ (trigger _) => apply nostuck_vis
-            | |- nostuck _ _ (raise _) => apply nostuck_vis; intros []
+            | |- nostuck _ _ (raise _ _) => apply nostuck_vis; intros []
             | |- nostuck _ _ (raiseUB _) => apply nostuck_vis; intros []
             | |- nostuck _ _ (raiseOOM _) => apply nostuck_vis; intros []
             | |- nostuck _ _ (CTree.bind _ _) => eapply nostuck_bind_weak
@@ -202,7 +202,7 @@ Section withParams.
               | |- nostuck _ _ (trigger_cast' _) => apply nostuck_trigger_cast
               | |- nostuck _ _ (Vis _ _) => apply nostuck_vis
               | |- nostuck _ _ (trigger _) => apply nostuck_vis
-              | |- nostuck _ _ (raise _) => apply nostuck_trigger_cast
+              | |- nostuck _ _ (raise _ _) => apply nostuck_trigger_cast
               | |- nostuck _ _ (raiseUB _) => apply nostuck_trigger_cast
               | |- nostuck _ _ (raiseOOM _) => apply nostuck_trigger_cast
               | |- nostuck _ _ (CTree.bind _ _) => eapply nostuck_bind_weak

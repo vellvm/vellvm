@@ -262,7 +262,7 @@ Section withParams.
               | Mret x => ret (σ, x)
               | Moom s => raiseOOM s
               | Mub s => raiseUB s
-              | Merr s => raise s
+              | Merr s => raise FK_unclassified s
               | Mget   k => memM_tree rd (k σ) σ
               | Mput σ' k => memM_tree rd (k tt) σ'
               | Mchoose c k =>

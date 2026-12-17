@@ -111,7 +111,7 @@ Section Freeze.
     | raise_ret _ =>
         v <- draw dt ;;
         if draw_ok dt v then ret v else Stuck
-    | _ => raise "freeze: the type has no value to give to poison"
+    | _ => raise FK_unclassified "freeze: the type has no value to give to poison"
     end.
 
   (** ** Freezing a [dvalue] *)
@@ -144,7 +144,7 @@ Section Freeze.
             | t::ts, v::vs =>
                 v <- freeze_h v t ;;
                 loop vs ts (v :: acc)
-            | _, _ => raise "freeze_fields: mismatched field types and values"
+            | _, _ => raise FK_unclassified "freeze_fields: mismatched field types and values"
             end
         in
       match dv with
@@ -155,7 +155,7 @@ Section Freeze.
           | DTYPE_Struct p dts =>
               val <- freeze_fields fields dts [] ;;
               ret (DVALUE_Struct p val)
-          | _ => raise "freeze: type mismatch non-struct type"
+          | _ => raise FK_unclassified "freeze: type mismatch non-struct type"
           end
       | DVALUE_Array _ elts =>
           fun dt =>
@@ -172,7 +172,7 @@ Section Freeze.
                 in
                 val <- freeze_elts elts [];;
                 ret (DVALUE_Array v val)
-            | _ => raise "freeze: type mismatch non-array type"
+            | _ => raise FK_unclassified "freeze: type mismatch non-array type"
             end
       end
     in f dv dt.

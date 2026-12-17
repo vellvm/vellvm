@@ -101,8 +101,8 @@ Section I2F.
 
   Lemma F2I_top_raise {X Y} (RR : rel X Y) s s' :
     F2I_top (dl := dl) RR
-      (raise (E := @MCFGEtop PF) (B := @DrawB PF) s)
-      (raise (E := @MCFGEtop PI) (B := @DrawB PI) s').
+      (raise (E := @MCFGEtop PF) (B := @DrawB PF) FK_unclassified s)
+      (raise (E := @MCFGEtop PI) (B := @DrawB PI) FK_unclassified s').
   Proof.
     unfold raise, trigger_cast'. apply F2I_top_vis.
     - exact I.

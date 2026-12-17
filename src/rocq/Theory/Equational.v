@@ -198,7 +198,7 @@ Section withParams.
     (** * outputs soundness *)
 
     Lemma raise_has_all_posts : forall {E B X} `{FailureE -< E} s Q,
-        (raise s : ctree E B X) ⤳ Q.
+        (raise FK_unclassified s : ctree E B X) ⤳ Q.
     Proof.
       intros; apply has_post_trigger_cast.
     Qed.

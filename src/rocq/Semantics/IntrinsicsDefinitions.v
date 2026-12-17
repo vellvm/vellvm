@@ -585,7 +585,7 @@ Section Intrinsics.
         | _ => store DTYPE_Pointer a (DVALUE_Pointer varargs);;
               retr (DVALUE_Base DVALUE_None)
         end
-    | _, _ => raise "va_start: invalid arguments."
+    | _, _ => raise FK_unclassified "va_start: invalid arguments."
     end.
   
   Definition llvm_va_copy : semantic_function :=
@@ -595,7 +595,7 @@ Section Intrinsics.
           vargs <- load DTYPE_Pointer src;;
           store DTYPE_Pointer dest vargs;;
           retr (DVALUE_Base DVALUE_None)
-      | _ => raise ": va_copy invalid arguments"
+      | _ => raise FK_unclassified ": va_copy invalid arguments"
       end.
 
   Definition llvm_va_end  : semantic_function :=

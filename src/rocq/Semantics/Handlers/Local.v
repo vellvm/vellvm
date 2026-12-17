@@ -39,7 +39,7 @@ Section Locals.
       | LocalRead k =>
         match Maps.lookup k env with
         | Some v => ret (env, v)
-        | None => raise ("Could not look up id " ++ show k)
+        | None => raise FK_unclassified ("Could not look up id " ++ show k)
         end
       end.
 

@@ -355,7 +355,7 @@ Section MemoryChecks.
         then ret tt
         else _ <- load (DTYPE_Array false n (DTYPE_B 8)) v ;; ret tt
     | DVALUE_Base DVALUE_Poison => raiseUB msg
-    | _ => raise (msg ++ " (not a pointer)")
+    | _ => raise FK_unclassified (msg ++ " (not a pointer)")
     end.
 
   (** The memory part of the [dereferenceable(n)] and
@@ -440,7 +440,7 @@ Section MemoryChecks.
     raiseUB (loc ++ ": llvm.assume operand bundle """ ++ tag ++ """ is violated.").
 
   Definition assume_malformed {A} (loc tag : string) : ctree E B A :=
-    raise (loc ++ ": malformed llvm.assume operand bundle """ ++ tag ++ """.").
+    raise FK_unclassified (loc ++ ": malformed llvm.assume operand bundle """ ++ tag ++ """.").
 
   (* ["nonnull"(ptr %p)]: "Equivalent to nonnull on %p". *)
   Definition assume_nonnull : assume_bundle_check :=

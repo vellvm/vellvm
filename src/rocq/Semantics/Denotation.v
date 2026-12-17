@@ -285,13 +285,13 @@ Section Denotation.
                 
     | EXP_Integer x =>
         match top with
-        | None   => raise ("denote_exp given untyped EXP_Integer")
+        | None   => raise FK_unclassified ("denote_exp given untyped EXP_Integer")
         | Some t => lift (denote_int_syntax_as_int t x)
         end
 
     | EXP_Float x =>
         match top with
-        | None   => raise ("denote_exp given untyped EXP_Float")
+        | None   => raise FK_unclassified ("denote_exp given untyped EXP_Float")
         | Some t => lift (denote_float_syntax_as_float t x)
         end
 
@@ -305,7 +305,7 @@ Section Denotation.
                      
     | EXP_Zero_initializer =>
       match top with
-      | None   => raise ("denote_exp given untyped EXP_Zero_initializer")
+      | None   => raise FK_unclassified ("denote_exp given untyped EXP_Zero_initializer")
       | Some t => lift (default_dvalue_of_dtyp t)
       end
 
@@ -428,7 +428,7 @@ Section Denotation.
         end
 
     | EXP_Asm _ _ _ _ template _ =>
-        raise ("denote_exp encountered inlined asm template " ++ template)
+        raise FK_unclassified ("denote_exp encountered inlined asm template " ++ template)
 
     | EXP_Splat elt =>
         szt <- lift (assert_vector_typ top) ;;
@@ -492,10 +492,10 @@ Section Denotation.
             let ret_v := DVALUE_Struct false [loaded_v; DVALUE_Base (DVALUE_I 1 zero)] in
             lwrite id ret_v
       | DVALUE_Base DVALUE_Poison => raiseUB ("comparing poison in atomiccmpxchg.")
-      | _ => raise ("Br got non-bool value")
+      | _ => raise FK_unclassified ("Br got non-bool value")
       end
     else
-      raise ("Ill-typed atomiccmpxchg").
+      raise FK_unclassified ("Ill-typed atomiccmpxchg").
                        
   (* Implement the atomic modify operations in terms of Vellvm dvalues.
      Note: Langref doesn't seem to specifiy whether the arithmetic operations should be treated
@@ -533,7 +533,7 @@ Section Denotation.
             lift
               (and_v <- eval_iop And dt pv val;;
                eval_iop (Sub false false) dt (DVALUE_I sz (@repr (@bit_int sz) _ (@max_unsigned (@bit_int sz) _))) and_v)
-        | _ => raise ("atomicrmw nand of non-integer value")
+        | _ => raise FK_unclassified ("atomicrmw nand of non-integer value")
         end
     | Afadd =>
         (* fadd: *ptr = *ptr + val (using floating point arithmetic) *)
@@ -552,7 +552,7 @@ Section Denotation.
     | Auinc_wrap
     | Audec_wrap
     | Ausub_cond
-    | Ausub_sat => raise ("Unsupported atomicrwm operation")
+    | Ausub_sat => raise FK_unclassified ("Unsupported atomicrwm operation")
     end.
 
   Definition denote_atomicrmw id armw : CFGtop unit :=
@@ -683,7 +683,7 @@ Section Denotation.
       end;;
       ret tt
 
-    | (_, INSTR_Store _ _ _) => raise (err_loc tt ++ ": ILL-FORMED itree ERROR: Store to non-void ID")
+    | (_, INSTR_Store _ _ _) => raise FK_unclassified (err_loc tt ++ ": ILL-FORMED itree ERROR: Store to non-void ID")
 
     (* Call *)
     | (pt, INSTR_Call (dt, f) args anns obs) =>
@@ -746,13 +746,13 @@ Section Denotation.
         oe <- stack_get_exc ;;
         match oe with
         | Some e => lwrite id e
-        | None   => raise (err_loc tt ++ ": landingpad reached with no in-flight exception")
+        | None   => raise FK_unclassified (err_loc tt ++ ": landingpad reached with no in-flight exception")
         end
     | (IVoid _, INSTR_LandingPad _ _ _) =>
-        raise (err_loc tt ++ ": landingpad must define a value")
+        raise FK_unclassified (err_loc tt ++ ": landingpad must define a value")
 
     (* Error states *)
-    | (_, _) => raise (err_loc tt ++ ": ID / Instr mismatch void / non-void")
+    | (_, _) => raise FK_unclassified (err_loc tt ++ ": ID / Instr mismatch void / non-void")
     end.
 
   (* Computes the label to be returned by a switch terminator, after evaluation of values
@@ -805,7 +805,7 @@ Section Denotation.
         else
           ret (inl br2)
       | DVALUE_Base DVALUE_Poison => raiseUB (err_loc tt ++ ": Branching on poison.")
-      | _ => raise (err_loc tt ++ ": Br got non-bool value")
+      | _ => raise FK_unclassified (err_loc tt ++ ": Br got non-bool value")
       end
 
     | TERM_Br_1 b => ret (inl b)
@@ -870,12 +870,12 @@ Section Denotation.
       then raiseUB (err_loc tt ++ ": indirectbr on a poison address.")
       else
         match fn with
-        | None => raise (err_loc tt ++ ": indirectbr outside of a function")
+        | None => raise FK_unclassified (err_loc tt ++ ": indirectbr outside of a function")
         | Some f =>
             addrs <- map_monad (fun b => ba <- gread (blockaddress_id f b) ;;
                                         ret (dvalue_ptr_address ba)) brs ;;
             match dvalue_ptr_address a with
-            | None => raise (err_loc tt ++ ": indirectbr on a non-pointer")
+            | None => raise FK_unclassified (err_loc tt ++ ": indirectbr on a non-pointer")
             | Some z =>
                 match indirectbr_target z (combine brs addrs) with
                 | Some b => ret (inl b)
@@ -898,7 +898,7 @@ Section Denotation.
     | Some op =>
         uv <- denote_exp' (Some dt) op ;;
         ret (id,uv)
-    | None => raise (err_loc tt ++ ": jump: phi node doesn't include block ")
+    | None => raise FK_unclassified (err_loc tt ++ ": jump: phi node doesn't include block ")
     end.
 
   Definition denote_phis (bid_from: block_id) (phis: list (local_id * phi dtyp * (list (metadata dtyp)))): CFGtop unit :=
@@ -958,7 +958,7 @@ Section Denotation.
     : CFGtop dvalue :=
     r <- denote_ocfg_map bmap varargs (init f,init f) ;;
     match r with
-    | inl bid => raise ("Can't find block in denote_cfg " ++ show (snd bid))
+    | inl bid => raise FK_unclassified ("Can't find block in denote_cfg " ++ show (snd bid))
     | inr uv  => ret uv
     end.
 
@@ -1047,7 +1047,7 @@ Section Denotation.
     match varargs with
     | DVALUE_Base (DVALUE_Pointer varg) =>
         ret varg
-    | _ => raise "Non-address returned from alloca of varargs"
+    | _ => raise FK_unclassified "Non-address returned from alloca of varargs"
     end.
 
   Definition denote_function (df:definition dtyp (cfg dtyp)) : function_denotation :=

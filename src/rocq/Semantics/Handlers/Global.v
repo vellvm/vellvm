@@ -39,7 +39,7 @@ Section Globals.
       | GlobalRead k =>
           match Maps.lookup k env with
           | Some v => ret (env, v)
-          | None => raise ("Could not look up global id " ++ show k)
+          | None => raise FK_unclassified ("Could not look up global id " ++ show k)
           end
       end.
 
