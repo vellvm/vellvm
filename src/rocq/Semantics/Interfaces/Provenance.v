@@ -28,8 +28,15 @@ Class Provenance :=
     wildcard_prov : prov;
     nil_prov : prov;
 
-    (* Does the provenance set pr allow for access to aid? *)
+    (* Does the provenance [pr] allow access to [aid]?  The provenance of
+       a pointer is a set of provenances of objects, and it allows the
+       access when every member does: the empty set allows nothing, and
+       neither does a set with the provenances of two objects. *)
     access_allowed : prov -> allocationId -> bool;
+
+    (* The provenance of a pointer put together from the parts of two
+       pointers: it admits what both admit. *)
+    prov_join : prov -> prov -> prov;
 
     (* Does the first AllocationId have access to the second? *)
     aid_access_allowed : allocationId -> allocationId -> bool;
@@ -45,6 +52,8 @@ Class Provenance :=
     (* The allocation a pointer with this provenance is based on, when
        there is exactly one. *)
     prov_allocation_id : prov -> option allocationId;
+    (* The keys of the members of the provenance of a pointer *)
+    prov_keys : prov -> list Z;
 
     (* provenance allocation *)
     initial_provenance : provenance;
@@ -99,6 +108,9 @@ Class ProvenanceTheory {P : Provenance} : Prop :=
     allocation_id_to_prov_provenance_to_allocation_id :
       forall pr,
         allocation_id_to_prov (provenance_to_allocation_id pr) = provenance_to_prov pr;
+
+    prov_join_idem :
+      forall pr, prov_join pr pr = pr;
 
     provenance_eq_dec_refl :
       forall (pr : provenance),

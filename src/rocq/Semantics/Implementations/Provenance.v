@@ -28,6 +28,20 @@ Proof.
   right; intros abs; inv abs.
 Defined. 
 
+(* The provenance of a pointer is a set of provenances, kept as a list in
+   increasing order, without repetition, so that equal sets are equal
+   lists. *)
+Fixpoint N_insert (n : N) (l : list N) : list N :=
+  match l with
+  | [] => [n]
+  | m :: l' =>
+      if N.ltb n m then n :: l
+      else if N.eqb n m then l
+      else m :: N_insert n l'
+  end.
+
+Definition N_union (l l' : list N) : list N := fold_right N_insert l' l.
+
 Instance ProvenanceV : Provenance :=
   {|
     provenance := N ;
@@ -38,7 +52,8 @@ Instance ProvenanceV : Provenance :=
     wildcard_prov := None;
     nil_prov := Some [];
 
-    (* Does the provenance set pr allow for access to aid? *)
+    (* Does the provenance set pr allow for access to aid?  Every member
+       of the set must be the provenance of [aid], and there must be one. *)
     access_allowed pr aid :=
       match pr with
        | None => true (* Wildcard can access anything; *)
@@ -46,9 +61,19 @@ Instance ProvenanceV : Provenance :=
            match aid with
            | None => true (* Wildcard, can be accessed by anything; *)
            | Some aid =>
-               existsb (N.eqb aid) prset
+               negb (N.eqb (N.of_nat (length prset)) 0) && forallb (N.eqb aid) prset
            end
        end;
+
+    (* The wildcard asks nothing, so it leaves the other as it is; no
+       provenance stays none. *)
+    prov_join pr pr' :=
+      match pr, pr' with
+      | None, r | r, None => r
+      | Some [], _ | _, Some [] => Some []
+      | Some l, Some l' =>
+          if list_eq_dec N.eq_dec l l' then pr else Some (N_union l l')
+      end;
 
     aid_access_allowed pr aid :=
       match pr with
@@ -72,6 +97,11 @@ Instance ProvenanceV : Provenance :=
       match pr with
       | Some [n] => Some (Some n)
       | _ => None
+      end;
+    prov_keys pr :=
+      match pr with
+      | Some l => List.map Z.of_N l
+      | None => []
       end;
 
     initial_provenance := 0%N;
@@ -98,6 +128,8 @@ Proof.
     cbn; now rewrite N.eqb_refl.
   - cbn; intros; repeat break_match_hyp; congruence.
   - cbn; intros; congruence.
+  - intros [[| n l] |]; cbn -[list_eq_dec]; auto.
+    destruct (list_eq_dec N.eq_dec (n :: l) (n :: l)); [reflexivity | congruence].
   - cbn; intros. 
     destruct N.eq_dec; auto; congruence.
   - intros aid; destruct (eq_dec_aid aid aid); auto; congruence.
