@@ -2017,10 +2017,23 @@ set admits an object when each of its members does, and an access
 through it makes each member stand for that object. The model can read
 its own provenances the same way: a set of two different objects admits
 none, which is the RFC's pointer with no provenance. So one definition
-of reassembly serves both levels. `prov` is a list of names already,
+of reassembly serves both levels. `prov` is a list of provenances already,
 but `access_allowed` reads a list as a union, a reading that nothing
 uses; it becomes an intersection. No unification of variables is
 needed.
+
+The provenances are joined only where a pointer is made: a load at a
+pointer type, or a cast of a byte value to one. A read at a byte type
+keeps the bytes as they are, each with the pointer it came from. To
+join there would tie the two casts together too early: the bytes of
+`p` and of `q` may be separated again and each completed with the rest
+of its own pointer, and under the answers `A` for `p` and `B` for `q`
+the model then has `p` and `q` back, each with its own object. Had the
+interpreter joined them, an access to `A` through the first would make
+`q` stand for `A` as well. In the model the bytes of `p` and of `q`
+are the same when the answers agree, and in the interpreter they never
+are; that difference is one more thing the relation on values has to
+absorb.
 
 **Implementability, and the two questions.** That an interpreter
 exists is the consistency property (C35): any two answers of the angel
@@ -2592,7 +2605,7 @@ while stage 1 is under way.
 |---|---|---|---|
 | C19 | **Fix the provenance model** (plan in `provenance.md`; branch `provenance`): exposure by `ptrtoint`, pure `ptrtoaddr`, `inttoptr` choosing among the exposed provenances, allocation records with liveness; and a semantics for the memory attributes (C41). A prerequisite of C20 to C22 and of any memory optimization across a call. | decisions 7 and 23 | to do |
 | C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model. The theorem relates values by refinement under the angel's answers (O14), so it comes after C6. | decisions 18 and 33; C6 | late binding done for accesses; the theorem to do, after C6 |
-| C47 | A provenance is a set of names read as an intersection: it admits an object when every member does. `access_allowed` changes from the union it is today; reassembling a pointer from bytes joins the provenances of the bytes, where today it wants the bytes of one pointer. | decision 33 | decided; to do, first |
+| C47 | The provenance of a pointer is a set of provenances read as an intersection: it admits an object when every member does. `access_allowed` changes from the union it is today; reassembling a pointer from bytes joins the provenances of the bytes, where today it wants the bytes of one pointer. | decision 33 | decided; to do, first |
 | C48 | The angel in the model: `inttoptr` chooses an exposed object or none (`ProvE`, an angelic event), and the pointer holds that object's provenance. The interpreter reads the same choice as a fresh variable whose candidates are the exposed objects. | decisions 18 and 33; C47 | decided; to do |
 | C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | decided; to do |
 | C50 | An empty heap block is placed as a block of size 1: the answers to `Cplace` for the heap satisfy `key_ok` with size 1 when the size is 0. The stack is unchanged. | decision 35 | decided; to do, before the rule for `free` in C49 |
