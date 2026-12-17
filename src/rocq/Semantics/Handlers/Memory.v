@@ -175,7 +175,8 @@ Section withParams.
   Definition with_provenance (σ : state) (p : provenance) : state :=
     {| state_memory_stack := σ.(state_memory_stack) ;
        state_provenance := p ;
-       state_allocs := σ.(state_allocs) |}.
+       state_allocs := σ.(state_allocs) ;
+       state_exposed_candidates := σ.(state_exposed_candidates) |}.
 
   (** The model: the choices of [memS] are choices of the tree. *)
   Fixpoint memM_model `{MemB -< B}

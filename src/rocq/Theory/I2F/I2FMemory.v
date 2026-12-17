@@ -215,7 +215,8 @@ Record I2F_Memory_stack (ms : @Memory_stack PInf) (ms' : @Memory_stack PFin) : P
 Record I2F_State (σ : @State PInf) (σ' : @State PFin) : Prop :=
   { i2f_st_ms   : I2F_Memory_stack (state_memory_stack σ) (state_memory_stack σ');
     i2f_st_prov : state_provenance σ = state_provenance σ';
-    i2f_st_allocs : state_allocs σ = state_allocs σ'
+    i2f_st_allocs : state_allocs σ = state_allocs σ';
+    i2f_st_exposed_candidates : state_exposed_candidates σ = state_exposed_candidates σ'
   }.
 
 (** ** [IM_Refine]/map-operation corollaries *)
@@ -351,7 +352,7 @@ Lemma I2F_get_mem : I2F_memS I2F_State I2F_memory get_mem get_mem.
 Proof.
   unfold get_mem.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   constructor; exact Hmem.
 Qed.
 
@@ -359,7 +360,7 @@ Lemma I2F_get_frame_stack : I2F_memS I2F_State I2F_Framestack get_frame_stack ge
 Proof.
   unfold get_frame_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   constructor; exact Hfs.
 Qed.
 
@@ -367,7 +368,7 @@ Lemma I2F_get_framestack : I2F_memS I2F_State I2F_Framestack get_framestack get_
 Proof.
   unfold get_framestack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   constructor; exact Hfs.
 Qed.
 
@@ -383,7 +384,7 @@ Lemma I2F_get_heap : I2F_memS I2F_State I2F_Heap get_heap get_heap.
 Proof.
   unfold get_heap.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   constructor; exact Hheap.
 Qed.
 
@@ -393,7 +394,7 @@ Lemma I2F_app_mem_stack : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_mem_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [ms1 pv1 al1] [ms2 pv2 al2] [Hms Hprov Hal]; cbn in *.
+  intros [ms1 pv1 al1 ec1] [ms2 pv2 al2 ec2] [Hms Hprov Hal Hec]; cbn in *.
   apply I2F_memS_put; auto.
   constructor; cbn; auto.
 Qed.
@@ -404,7 +405,7 @@ Lemma I2F_app_mem : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_mem.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1 ec1] [[m2 s2 h2] pv2 al2 ec2] [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn in *.
   apply I2F_memS_put.
   constructor; cbn; auto. constructor; cbn; auto.
 Qed.
@@ -415,7 +416,7 @@ Lemma I2F_app_heap : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_heap.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1 ec1] [[m2 s2 h2] pv2 al2 ec2] [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn in *.
   apply I2F_memS_put.
   constructor; cbn; auto. constructor; cbn; auto.
 Qed.
@@ -426,7 +427,7 @@ Lemma I2F_app_frame_stack : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_frame_stack.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn in *.
+  intros [[m1 s1 h1] pv1 al1 ec1] [[m2 s2 h2] pv2 al2 ec2] [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn in *.
   apply I2F_memS_put.
   constructor; cbn; auto. constructor; cbn; auto.
 Qed.
@@ -435,7 +436,7 @@ Lemma I2F_get_allocs : I2F_memS I2F_State eq get_allocs get_allocs.
 Proof.
   unfold get_allocs.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   constructor; exact Hal.
 Qed.
 
@@ -446,9 +447,28 @@ Lemma I2F_app_allocs : forall f1 f2,
 Proof.
   intros f1 f2 Hf; unfold app_allocs.
   eapply I2F_memS_bind; [apply I2F_memS_get |].
-  intros [ms1 pv1 al1] [ms2 pv2 al2] [Hms Hprov Hal]; cbn in *.
+  intros [ms1 pv1 al1 ec1] [ms2 pv2 al2 ec2] [Hms Hprov Hal Hec]; cbn in *.
   apply I2F_memS_put; auto.
   constructor; cbn; auto. subst. apply Hf.
+Qed.
+
+Lemma I2F_get_exposed_candidates : I2F_memS I2F_State eq get_exposed_candidates get_exposed_candidates.
+Proof.
+  unfold get_exposed_candidates.
+  eapply I2F_memS_bind; [apply I2F_memS_get |].
+  intros σ1 σ2 [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
+  constructor; auto.
+Qed.
+
+Lemma I2F_app_exposed_candidates : forall f,
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@app_exposed_candidates PInf f) (@app_exposed_candidates PFin f).
+Proof.
+  intros f; unfold app_exposed_candidates.
+  eapply I2F_memS_bind; [apply I2F_memS_get |].
+  intros [ms1 pv1 al1 ec1] [ms2 pv2 al2 ec2] [Hms Hprov Hal Hec]; cbn in *.
+  apply I2F_memS_put; auto.
+  constructor; cbn; auto. now subst.
 Qed.
 
 Lemma I2F_upd_mem : forall m1 m2,
@@ -522,7 +542,7 @@ Proof.
   revert p1 p2. intros [z1 pr1] [z2 pr2] Hp; unfold read_byte_raw, read_byte_raw_mem.
   assert (Hp' := Hp). destruct Hp' as [HI ->]; red in HI; subst.
   mbind; [apply I2F_memS_get |].
-  intros [[m1 s1 h1] pv1 al1] [[m2 s2 h2] pv2 al2] [[Hmem Hfs Hheap] Hprov Hal]; cbn.
+  intros [[m1 s1 h1] pv1 al1 ec1] [[m2 s2 h2] pv2 al2 ec2] [[Hmem Hfs Hheap] Hprov Hal Hec]; cbn.
   cbn in Hmem.
   pose proof (IM_Refine_lookup _ _ _ Hmem (unsigned z2)) as HL.
   opt2 HL; [constructor; auto | constructor].
@@ -540,6 +560,22 @@ Proof.
   apply IM_Refine_add; auto.
 Qed.
 
+(* the two pointers have the same provenance, so they ask the same
+   question of the same candidates *)
+Lemma I2F_check_access : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) aid msg1 msg2,
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@check_access PInf p1 aid msg1) (@check_access PFin p2 aid msg2).
+Proof.
+  intros [z1 pr1] [z2 pr2] aid msg1 msg2 [HI ->]; unfold check_access; cbn.
+  if2; [constructor; auto |].
+  change (@prov_key PInf pr2) with (@prov_key PFin pr2).
+  destruct (@prov_key PFin pr2) as [v |]; [| constructor].
+  destruct (option_map Z.of_N aid) as [o |]; [| constructor].
+  constructor. intros σ1 σ2 Hσ. rewrite (i2f_st_exposed_candidates Hσ).
+  if2; [apply I2F_app_exposed_candidates | constructor].
+Qed.
+
 Lemma I2F_Read_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p1 p2 ->
     I2F_memS I2F_State I2F_memory_byte (Read_byte p1) (Read_byte p2).
@@ -549,7 +585,8 @@ Proof.
   mbind; [apply I2F_read_byte_raw; exact Hp |].
   intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
   rewrite Haid.
-  if2; [constructor; auto | constructor].
+  mbind; [apply I2F_check_access; exact Hp |]. intros _ _ _.
+  constructor; auto.
 Qed.
 
 Lemma I2F_Write_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
@@ -562,7 +599,7 @@ Proof.
   mbind; [apply I2F_read_byte_raw; exact Hp |].
   intros [b1' aid1] [b2' aid2] [Hb' Haid]; cbn.
   rewrite Haid.
-  if2; [| constructor].
+  mbind; [apply I2F_check_access; exact Hp |]. intros _ _ _.
   mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
   change (@lookup_alloc PInf aid2 al2) with (@lookup_alloc PFin aid2 al2).
   destruct (@lookup_alloc PFin aid2 al2) as [r |].
@@ -945,6 +982,18 @@ Proof.
     first [now apply I2F_Expose | constructor; auto].
 Qed.
 
+(* [inttoptr] makes a new variable, with the same candidates *)
+Lemma I2F_Inttoptr_prov :
+    I2F_memS I2F_State eq (@Inttoptr_prov PInf) (@Inttoptr_prov PFin).
+Proof.
+  unfold Inttoptr_prov.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  mbind; [apply I2F_memS_fresh_prov |]. intros v1 v2 ->.
+  cbn. constructor. intros σ1 σ2 [Hms Hprov Hal Hec].
+  constructor; [| constructor; reflexivity].
+  constructor; cbn; auto. now rewrite Hec.
+Qed.
+
 Lemma I2F_convert_impure_base : forall conv t_from t_to v1 v2,
     I2F_dvalue_base v1 v2 ->
     I2F_memS I2F_State I2F_dvalue_base
@@ -955,9 +1004,11 @@ Proof.
   - eapply I2F_memS_bind; [apply I2F_assert_inttoptr_types_ok |].
     intros _ _ _.
     pose proof Hv as Hv'; destruct Hv'; cbv beta iota;
-      apply I2F_memS_lift;
-      first [ (* poison maps to poison *) solve [repeat constructor]
-            | rewrite (I2F_dvalue_base_int_unsigned Hv);
+      first [ (* poison maps to poison *)
+              solve [apply I2F_memS_lift; repeat constructor]
+            | mbind; [apply I2F_Inttoptr_prov |]; intros pr1 pr2 ->;
+              apply I2F_memS_lift;
+              rewrite (I2F_dvalue_base_int_unsigned Hv);
               eapply I2F_EOU_bind; [apply I2F_int_to_ptr |];
               intros a1 a2 Ha; repeat constructor; auto ].
   - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];

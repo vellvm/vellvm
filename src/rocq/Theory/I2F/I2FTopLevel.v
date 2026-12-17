@@ -84,6 +84,7 @@ Section I2F.
         * apply IntMaps.IM_Refine_empty.
       + reflexivity.
       + reflexivity.
+      + reflexivity.
     - constructor; cbn.
       + apply RM_Refine_empty.
       + exact I.

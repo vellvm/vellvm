@@ -233,5 +233,7 @@ Class MemoryModelPrimitives {Pa : Params} :=
     (** Exposure *)
     (* [ptrtoint]: the object the pointer is based on becomes exposed. *)
     expose : ptr -> memM unit ;
+    (* [inttoptr]: the provenance of the pointer it makes. *)
+    inttoptr_prov : memM prov ;
 
   }.

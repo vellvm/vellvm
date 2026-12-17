@@ -139,7 +139,10 @@ Section MemoryModel.
         assert_inttoptr_types_ok t_from t_to ;;
         match dv with
         | DVALUE_Poison => lift (ret DVALUE_Poison)
-        | _ => lift (DVALUE_Pointer <$> (int_to_ptr (dvalue_base_int_unsigned dv) wildcard_prov))
+        | _ =>
+            (* the provenance is that of an exposed object, or none *)
+            pr <- inttoptr_prov ;;
+            lift (DVALUE_Pointer <$> (int_to_ptr (dvalue_base_int_unsigned dv) pr))
         end
                          
     | Ptrtoint | Ptrtoaddr =>
@@ -468,8 +471,17 @@ Section Implementation.
 
   Definition Allocs := IntMap AllocRecord.
 
+  (** The provenance of a pointer made by [inttoptr] is a variable: it is
+      the provenance of no object, and stands for one of the objects that
+      were exposed when the pointer was made, or for none.
+      [ExposedCandidates] gives each variable its candidates, the objects
+      it can still stand for.  Variables and objects are named by the keys
+      of their provenances ([allocation_id_key]). *)
+  Definition ExposedCandidates := IntMap (list Z).
+
   (** ** MemState
-      A memory stack enriched with a provenance and the allocation records
+      A memory stack enriched with a provenance, the allocation records
+      and the candidates of the provenance variables
    *)
   Record State :=
     mkState
@@ -477,6 +489,7 @@ Section Implementation.
         (* Used to keep track of allocation ids in use *)
         state_provenance : provenance;
         state_allocs : Allocs;
+        state_exposed_candidates : ExposedCandidates;
       }.
 
   Instance MemoryModelStateV : @MemoryModelState Pa :=
@@ -490,8 +503,8 @@ Section Implementation.
       state_get_provenance := state_provenance ;
       memory_stack_framestack := Memory_stack_frame_stack ;
       memory_stack_heap  := Memory_stack_heap ;
-      state_put_memory s m := let '(mkState m' p a) := s in mkState m p a ;
-      initial_state := mkState empty_memory_stack initial_provenance IntMaps.empty ;
+      state_put_memory s m := let '(mkState m' p a b) := s in mkState m p a b ;
+      initial_state := mkState empty_memory_stack initial_provenance IntMaps.empty IntMaps.empty ;
       initial_frame := [] ;
       initial_heap := heap_empty ;
     |}.
@@ -563,7 +576,8 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := s.(state_memory_stack) ;
           state_provenance := f s.(state_provenance) ;
-          state_allocs := state_allocs s |}.
+          state_allocs := state_allocs s ;
+          state_exposed_candidates := state_exposed_candidates s |}.
    Definition app_state (f : state -> state) : memM unit :=
     s <- get ;;
     put (f s). 
@@ -571,7 +585,8 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := f s.(state_memory_stack) ;
           state_provenance := state_provenance s ;
-             state_allocs := state_allocs s |}.
+             state_allocs := state_allocs s ;
+             state_exposed_candidates := state_exposed_candidates s |}.
   Definition get_allocs : memM Allocs :=
     s <- get ;;
     ret (state_allocs s).
@@ -579,7 +594,18 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := s.(state_memory_stack) ;
           state_provenance := state_provenance s ;
-          state_allocs := f s.(state_allocs) |}.
+          state_allocs := f s.(state_allocs) ;
+          state_exposed_candidates := state_exposed_candidates s |}.
+
+  Definition get_exposed_candidates : memM ExposedCandidates :=
+    s <- get ;;
+    ret (state_exposed_candidates s).
+  Definition app_exposed_candidates (f : ExposedCandidates -> ExposedCandidates) : memM unit :=
+    s <- get ;;
+    put {| state_memory_stack := s.(state_memory_stack) ;
+          state_provenance := state_provenance s ;
+          state_allocs := state_allocs s ;
+          state_exposed_candidates := f s.(state_exposed_candidates) |}.
 
   Definition lookup_alloc (aid : allocationId) (al : Allocs) : option AllocRecord :=
     match allocation_id_key aid with
@@ -613,7 +639,8 @@ Section Implementation.
                Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
              |};
            state_provenance := state_provenance s ;
-             state_allocs := state_allocs s |}.
+             state_allocs := state_allocs s ;
+             state_exposed_candidates := state_exposed_candidates s |}.
   Definition upd_mem (m : memory) : memM unit := app_mem (fun _ => m).
   Definition app_heap (f : heap -> heap) : memM unit :=
     s <- get ;;
@@ -623,7 +650,8 @@ Section Implementation.
                Memory_stack_heap        := f s.(state_memory_stack).(Memory_stack_heap)
              |};
            state_provenance := state_provenance s ;
-             state_allocs := state_allocs s |}.
+             state_allocs := state_allocs s ;
+             state_exposed_candidates := state_exposed_candidates s |}.
   Definition upd_heap (h : heap) : memM unit := app_heap (fun _ => h).
   Definition app_frame_stack (f : Framestack -> Framestack) : memM unit :=
     s <- get ;;
@@ -633,7 +661,8 @@ Section Implementation.
                  Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
                |};
              state_provenance := state_provenance s ;
-             state_allocs := state_allocs s |}.
+             state_allocs := state_allocs s ;
+             state_exposed_candidates := state_exposed_candidates s |}.
   Definition upd_frame_stack (fs : Framestack) : memM unit := app_frame_stack (fun _ => fs).
   Definition app_frame_stack_eob : (Framestack -> EOU Framestack) -> memM unit :=
     fun f =>
@@ -691,31 +720,62 @@ Section Implementation.
     add_block aid p ptrs init_bytes;;
     add_ptrs_to_heap ptrs.
 
+  (** ** Provenance variables *)
+
+  Definition candidates (v : Z) (ec : ExposedCandidates) : list Z :=
+    match IM.find v ec with
+    | Some l => l
+    | None => []
+    end.
+
+  (* The objects that are exposed, by their keys *)
+  Definition exposed_keys (al : Allocs) : list Z :=
+    map fst (filter (fun '(_, r) => r.(ar_exposed)) (IM.elements al)).
+
+  (* The key of the one object or variable a provenance names, if any *)
+  Definition prov_key (pr : prov) : option Z :=
+    match prov_allocation_id pr with
+    | Some aid => allocation_id_key aid
+    | None => None
+    end.
+
+  (* May the pointer [p] access a byte of the object [aid]?  It may when
+     its provenance is that of the object.  Otherwise its provenance may
+     be a variable ([inttoptr]): the access is allowed if the object is
+     one of its candidates, and from then on the variable stands for that
+     object only.  The provenance of another object is a variable with no
+     candidates. *)
+  Definition check_access (p : ptr) (aid : allocationId) (msg : string) : memM unit :=
+    if access_allowed (ptr_provenance p) aid then ret tt
+    else
+      match prov_key (ptr_provenance p), allocation_id_key aid with
+      | Some v, Some o =>
+          ec <- get_exposed_candidates ;;
+          if existsb (Z.eqb o) (candidates v ec)
+          then app_exposed_candidates (IM.add v [o])
+          else mub msg
+      | _, _ => mub msg
+      end.
+
   Definition Read_byte (p : ptr) : memM memory_byte :=
-    let addr := ptr_to_int p in
-    let pr := ptr_provenance p in
     '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
-    if access_allowed pr aid
-    then ret byte
-    else mub "Read from memory with invalid provenance".
+    check_access p aid "Read from memory with invalid provenance" ;;
+    ret byte.
 
   (** Writes *)
   Definition Write_byte (p : ptr) (byte : memory_byte) : memM unit :=
     let addr := ptr_to_int p in
-    let pr := ptr_provenance p in
     '(_,aid) <- read_byte_raw p "Writing to unallocated memory" ;;
-    if access_allowed pr aid
-    then
-      al <- get_allocs ;;
-      match lookup_alloc aid al with
-      | Some r =>
-          if negb r.(ar_writable) then mub "Write to a constant."
-          else if negb r.(ar_alive)
-               then mub "Write to a stack object outside its lifetime."
-               else set_byte_raw addr (byte,aid)
-      | None => set_byte_raw addr (byte,aid)
-      end
-    else mub "Trying to write to memory with invalid provenance".
+    check_access p aid "Trying to write to memory with invalid provenance" ;;
+    al <- get_allocs ;;
+    match lookup_alloc aid al with
+    | Some r =>
+        if negb r.(ar_writable) then mub "Write to a constant."
+        else if negb r.(ar_alive)
+             then mub "Write to a stack object outside its lifetime."
+             else set_byte_raw addr (byte,aid)
+    | None => set_byte_raw addr (byte,aid)
+    end.
 
   (* A stack object is put where the model chooses ([place]), or the
      allocation fails.  Two kinds of object are always placed, as by
@@ -867,7 +927,8 @@ Section Implementation.
 
       [ptrtoint] exposes the object its argument is based on.  A pointer
       with no provenance, or with that of an object that no longer
-      exists, has nothing to expose. *)
+      exists, has nothing to expose; nor has a pointer made by [inttoptr],
+      since what its provenance can stand for is exposed already. *)
   Definition Expose (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
@@ -876,6 +937,17 @@ Section Implementation.
                       (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable)
                          r.(ar_alive) true))
     | None => ret tt
+    end.
+
+  (* The provenance of the pointer that [inttoptr] makes: a new variable,
+     whose candidates are the objects exposed now.  Which of them it
+     stands for is decided by the first access ([check_access]). *)
+  Definition Inttoptr_prov : memM prov :=
+    al <- get_allocs ;;
+    v <- fresh_prov tt ;;
+    match allocation_id_key (provenance_to_allocation_id v) with
+    | Some kv => app_exposed_candidates (IM.add kv (exposed_keys al)) ;; ret (provenance_to_prov v)
+    | None => ret nil_prov
     end.
 
   Instance MemoryModelPrimitivesV : @MemoryModelPrimitives Pa :=
@@ -891,7 +963,8 @@ Section Implementation.
       object_bounds := Object_bounds ;
       seal_object := Seal_object ;
       set_lifetime := Set_lifetime ;
-      expose := Expose
+      expose := Expose ;
+      inttoptr_prov := Inttoptr_prov
     |}.
   
 End Implementation.
