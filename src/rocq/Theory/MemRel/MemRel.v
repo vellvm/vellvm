@@ -12,7 +12,8 @@ From Stdlib Require Import List ZArith String.
 From Vellvm Require Import
   Utils
   Semantics.EOU
-  Semantics.Interfaces.Memory.
+  Semantics.Interfaces.Memory
+  Theory.EOURel.
 
 Import ListNotations.
 Import MonadNotation.
@@ -100,6 +101,8 @@ Section MemRelDef.
              exists w'', ext w' w'' /\ RS w'' σ1 σ2 /\ RR w'' x1 x2).
   End Worlds.
 
+  (** ** Structure *)
+
   Lemma mem_rel_mono {X1 X2} (Φ Ψ : S1 -> X1 -> S2 -> X2 -> Prop) m1 σ1 m2 σ2 :
     (forall σ1 x1 σ2 x2, Φ σ1 x1 σ2 x2 -> Ψ σ1 x1 σ2 x2) ->
     mem_rel Φ m1 σ1 m2 σ2 -> mem_rel Ψ m1 σ1 m2 σ2.
@@ -116,6 +119,125 @@ Section MemRelDef.
   Proof.
     intros H HK; induction H; cbn; eauto using @mem_rel.
   Qed.
+
+  (** The state: the two sides read it, or write it, together. *)
+  Lemma mem_rel_get (Φ : S1 -> S1 -> S2 -> S2 -> Prop) σ1 σ2 :
+    Φ σ1 σ1 σ2 σ2 -> mem_rel Φ (get : memS S1 A1 P1 S1) σ1 (get : memS S2 A2 P2 S2) σ2.
+  Proof.
+    intros H. apply MR_get_l, MR_get_r, MR_ret, H.
+  Qed.
+
+  Lemma mem_rel_put (Φ : S1 -> unit -> S2 -> unit -> Prop) σ1' σ1 σ2' σ2 :
+    Φ σ1' tt σ2' tt -> mem_rel Φ (put σ1' : memS S1 A1 P1 unit) σ1 (put σ2' : memS S2 A2 P2 unit) σ2.
+  Proof.
+    intros H. apply MR_put_l, MR_put_r, MR_ret, H.
+  Qed.
+
+  (** Pure computations do not touch the state. *)
+  Lemma mem_rel_lift {X1 X2} (Φ : S1 -> X1 -> S2 -> X2 -> Prop) e1 σ1 e2 σ2 :
+    eou_rel (fun x1 x2 => Φ σ1 x1 σ2 x2) e1 e2 ->
+    mem_rel Φ (lift e1 : memS S1 A1 P1 X1) σ1 (lift e2 : memS S2 A2 P2 X2) σ2.
+  Proof.
+    intros H; destruct H; cbn;
+      [apply MR_ret; assumption | apply MR_ub | apply MR_err | apply MR_oom].
+  Qed.
+
+  (** ** Specifications *)
+
+  Lemma mem_triple_mono {X1 X2} (Pre Pre' : S1 -> S2 -> Prop)
+    (Φ Ψ : S1 -> X1 -> S2 -> X2 -> Prop) m1 m2 :
+    (forall σ1 σ2, Pre' σ1 σ2 -> Pre σ1 σ2) ->
+    (forall σ1 x1 σ2 x2, Φ σ1 x1 σ2 x2 -> Ψ σ1 x1 σ2 x2) ->
+    mem_triple Pre m1 m2 Φ -> mem_triple Pre' m1 m2 Ψ.
+  Proof.
+    intros HP HΦ H σ1 σ2 Hσ. eapply mem_rel_mono; eauto.
+  Qed.
+
+  Lemma mem_triple_ret {X1 X2} (Pre : S1 -> S2 -> Prop)
+    (Φ : S1 -> X1 -> S2 -> X2 -> Prop) x1 x2 :
+    (forall σ1 σ2, Pre σ1 σ2 -> Φ σ1 x1 σ2 x2) ->
+    mem_triple Pre (ret x1) (ret x2) Φ.
+  Proof.
+    intros H σ1 σ2 Hσ. apply MR_ret; auto.
+  Qed.
+
+  Lemma mem_triple_bind {X1 X2 Y1 Y2} (Pre : S1 -> S2 -> Prop)
+    (Φ : S1 -> X1 -> S2 -> X2 -> Prop) (Ψ : S1 -> Y1 -> S2 -> Y2 -> Prop)
+    m1 m2 (k1 : X1 -> memS S1 A1 P1 Y1) (k2 : X2 -> memS S2 A2 P2 Y2) :
+    mem_triple Pre m1 m2 Φ ->
+    (forall x1 x2, mem_triple (fun σ1 σ2 => Φ σ1 x1 σ2 x2) (k1 x1) (k2 x2) Ψ) ->
+    mem_triple Pre (x <- m1 ;; k1 x) (x <- m2 ;; k2 x) Ψ.
+  Proof.
+    intros H HK σ1 σ2 Hσ. eapply mem_rel_bind; [now apply H |].
+    intros; now apply HK.
+  Qed.
+
+  (** *** Lists
+
+      The operations on lists, when each element keeps an invariant [I] of
+      the two states. *)
+  Section Lists.
+    Context {X1 X2 Y1 Y2 : Type}.
+    Variable I : S1 -> S2 -> Prop.
+    Variable RX : X1 -> X2 -> Prop.
+    Variable RY : Y1 -> Y2 -> Prop.
+    Variable f1 : X1 -> memS S1 A1 P1 Y1.
+    Variable f2 : X2 -> memS S2 A2 P2 Y2.
+
+    Hypothesis Hf : forall x1 x2, RX x1 x2 ->
+        mem_triple I (f1 x1) (f2 x2) (fun σ1 y1 σ2 y2 => I σ1 σ2 /\ RY y1 y2).
+
+    Lemma mem_triple_map_monad l1 l2 :
+      Forall2 RX l1 l2 ->
+      mem_triple I (map_monad f1 l1) (map_monad f2 l2)
+        (fun σ1 ys1 σ2 ys2 => I σ1 σ2 /\ Forall2 RY ys1 ys2).
+    Proof.
+      intros F; induction F; cbn.
+      - apply mem_triple_ret; auto.
+      - eapply mem_triple_bind; [now apply Hf |].
+        intros y1 y2 σ1 σ2 [Hσ HY].
+        eapply mem_rel_bind; [now apply IHF |].
+        intros σ1' ys1 σ2' ys2 [Hσ' HYS]. apply MR_ret; auto.
+    Qed.
+
+    Lemma mem_triple_map_monad_acc l1 l2 :
+      Forall2 RX l1 l2 ->
+      mem_triple I (map_monad_acc f1 l1) (map_monad_acc f2 l2)
+        (fun σ1 ys1 σ2 ys2 => I σ1 σ2 /\ Forall2 RY ys1 ys2).
+    Proof.
+      intros F. unfold map_monad_acc.
+      assert (H : forall acc1 acc2, Forall2 RY acc1 acc2 ->
+                 mem_triple I
+                   ((fix loop acc l :=
+                       match l with
+                       | [] => ret (rev_append acc [])
+                       | a::l' => b <- f1 a;; loop (b::acc) l'
+                       end) acc1 l1)
+                   ((fix loop acc l :=
+                       match l with
+                       | [] => ret (rev_append acc [])
+                       | a::l' => b <- f2 a;; loop (b::acc) l'
+                       end) acc2 l2)
+                   (fun σ1 ys1 σ2 ys2 => I σ1 σ2 /\ Forall2 RY ys1 ys2)).
+      { induction F; intros acc1 acc2 HA; cbn.
+        - apply mem_triple_ret. intros σ1 σ2 Hσ. split; [exact Hσ |].
+          apply Forall2_rev_append; auto.
+        - eapply mem_triple_bind; [now apply Hf |].
+          intros y1 y2 σ1 σ2 [Hσ HY]. apply IHF; auto. }
+      apply H. constructor.
+    Qed.
+
+    Lemma mem_triple_loop_monad l1 l2 :
+      Forall2 RX l1 l2 ->
+      mem_triple I (loop_monad f1 l1) (loop_monad f2 l2)
+        (fun σ1 _ σ2 _ => I σ1 σ2).
+    Proof.
+      intros F; induction F; cbn.
+      - apply mem_triple_ret; auto.
+      - eapply mem_triple_bind; [now apply Hf |].
+        intros y1 y2 σ1 σ2 [Hσ _]. now apply IHF.
+    Qed.
+  End Lists.
 
 End MemRelDef.
 
