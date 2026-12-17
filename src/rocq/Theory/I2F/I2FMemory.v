@@ -586,7 +586,10 @@ Proof.
   intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
   rewrite Haid.
   mbind; [apply I2F_check_access; exact Hp |]. intros _ _ _.
-  constructor; auto.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  change (@lookup_alloc PInf aid2 al2) with (@lookup_alloc PFin aid2 al2).
+  destruct (@lookup_alloc PFin aid2 al2) as [r |]; [| constructor; auto].
+  destruct (ar_kind r); constructor; auto.
 Qed.
 
 Lemma I2F_Write_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
@@ -603,9 +606,10 @@ Proof.
   mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
   change (@lookup_alloc PInf aid2 al2) with (@lookup_alloc PFin aid2 al2).
   destruct (@lookup_alloc PFin aid2 al2) as [r |].
-  - destruct (negb (ar_writable r)); [constructor |].
-    destruct (negb (ar_alive r)); [constructor |].
-    apply I2F_set_byte_raw; split; auto.
+  - destruct (ar_kind r); try constructor.
+    all: destruct (negb (ar_writable r)); [constructor |].
+    all: destruct (negb (ar_alive r)); [constructor |].
+    all: apply I2F_set_byte_raw; split; auto.
   - apply I2F_set_byte_raw; split; auto.
 Qed.
 
@@ -703,7 +707,7 @@ Lemma I2F_place_alloc : forall kind size align,
     I2F_memS I2F_State eq (place_alloc (Pa := PInf) kind size align) (place_alloc (Pa := PFin) kind size align).
 Proof.
   intros kind size align; unfold place_alloc.
-  destruct kind; [destruct (_ =? 0)%N | |];
+  destruct kind; [destruct (_ =? 0)%N | | |];
     first [ apply I2F_memS_place
           | mbind; [apply I2F_memS_next_key |]; intros a1 a2 ->; constructor; reflexivity ].
 Qed.
@@ -727,7 +731,7 @@ Proof.
     intros ptrs1 ptrs2 Hptrs.
     mbind; [unfold add_block_of_kind; destruct kind;
             [apply I2F_add_block_to_stack | apply I2F_add_block_to_heap
-            | apply I2F_add_block_to_stack]; auto |].
+            | apply I2F_add_block_to_stack | apply I2F_add_block_to_stack]; auto |].
     intros _ _ _.
     mbind; [apply I2F_app_allocs; rec_eq Hptr |].
     intros _ _ _. constructor; exact Hptr.

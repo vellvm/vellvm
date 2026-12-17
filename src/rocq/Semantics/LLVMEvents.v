@@ -87,8 +87,10 @@ Section withParams.
      implementation.
      - [AK_Stack]: made by [alloca]; it dies with its frame.
      - [AK_Heap]: made by [malloc]; it may be freed.
-     - [AK_Global]: static storage (globals, the arguments of [main]). *)
-  Variant alloc_kind : Set := AK_Stack | AK_Heap | AK_Global.
+     - [AK_Global]: static storage (globals, the arguments of [main]).
+     - [AK_Function]: a function.  It has an address and no contents: it
+       is not read, written or freed. *)
+  Variant alloc_kind : Set := AK_Stack | AK_Heap | AK_Global | AK_Function.
 
   (* Interactions with the memory *)
   Variant MemoryE : Type -> Type :=

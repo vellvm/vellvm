@@ -753,7 +753,15 @@ Section Implementation.
   Definition Read_byte (p : ptr) : memM memory_byte :=
     '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
     check_access p aid "Read from memory with invalid provenance" ;;
-    ret byte.
+    al <- get_allocs ;;
+    match lookup_alloc aid al with
+    | Some r =>
+        match r.(ar_kind) with
+        | AK_Function => mub "Read from a function."
+        | _ => ret byte
+        end
+    | None => ret byte
+    end.
 
   (** Writes *)
   Definition Write_byte (p : ptr) (byte : memory_byte) : memM unit :=
@@ -763,10 +771,14 @@ Section Implementation.
     al <- get_allocs ;;
     match lookup_alloc aid al with
     | Some r =>
+        match r.(ar_kind) with
+        | AK_Function => mub "Write to a function."
+        | _ =>
         if negb r.(ar_writable) then mub "Write to a constant."
         else if negb r.(ar_alive)
              then mub "Write to a stack object outside its lifetime."
              else set_byte_raw addr (byte,aid)
+        end
     | None => set_byte_raw addr (byte,aid)
     end.
 
@@ -775,7 +787,7 @@ Section Implementation.
       Where it is put:
       - a heap object, and a stack object of positive size, where the model
         chooses ([place]), or nowhere;
-      - a global, and a stack object of size 0 (which needs no memory:
+      - a global, a function, and a stack object of size 0 (which needs no memory:
         every call allocates one, for its variadic arguments, see
         [push_call_frame]), are always placed, as by [next_key].
 
@@ -784,7 +796,7 @@ Section Implementation.
       on; a stack allocation fails.
 
       Where it is registered: a heap object in the heap, the others in the
-      current frame, which for a global is the bottom one. *)
+      current frame, which for a global or a function is the bottom one. *)
   Definition place_alloc (kind : alloc_kind) (size align : N) : memM placement :=
     match kind with
     | AK_Heap => place PK_heap size align
@@ -792,14 +804,14 @@ Section Implementation.
         if (size =? 0)%N
         then addr <- next_key size align ;; ret (Placed addr)
         else place PK_stack size align
-    | AK_Global => addr <- next_key size align ;; ret (Placed addr)
+    | AK_Global | AK_Function => addr <- next_key size align ;; ret (Placed addr)
     end.
 
   Definition add_block_of_kind (kind : alloc_kind) (aid : allocationId) (p : ptr)
     (ptrs : list ptr) (init_bytes : list memory_byte) : memM unit :=
     match kind with
     | AK_Heap => add_block_to_heap aid p ptrs init_bytes
-    | AK_Stack | AK_Global => add_block_to_stack aid p ptrs init_bytes
+    | AK_Stack | AK_Global | AK_Function => add_block_to_stack aid p ptrs init_bytes
     end.
 
   Definition Allocate_bytes_with_pr (kind : alloc_kind) (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
@@ -816,7 +828,7 @@ Section Implementation.
     | NoPlace =>
         match kind with
         | AK_Heap => ret null
-        | AK_Stack | AK_Global => moom "Out of stack memory."
+        | AK_Stack | AK_Global | AK_Function => moom "Out of stack memory."
         end
     end.
 
@@ -931,7 +943,7 @@ Section Implementation.
                              r.(ar_exposed)));;
             let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
             app_mem (add_all_index_acc bytes r.(ar_base))
-        | AK_Heap | AK_Global => ret tt
+        | AK_Heap | AK_Global | AK_Function => ret tt
         end
     | None => ret tt
     end.

@@ -184,7 +184,8 @@ Section withParams.
     if is_intrinsic (dc_name d)
     then Ret tt (* Don't allocate pointers for LLVM intrinsics declarations *)
     else
-      'v <- alloca AK_Global DTYPE_Pointer 1%N None;;
+      (* one byte, so that the function has an address of its own *)
+      'v <- alloca AK_Function (DTYPE_I 8) 1%N None;;
       gwrite (dc_name d) v.
 
   Definition allocate_declarations (ds:list (declaration dtyp)) : MCFGtop unit :=
