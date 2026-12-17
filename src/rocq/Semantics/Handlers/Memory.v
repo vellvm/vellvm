@@ -49,8 +49,10 @@ From Vellvm Require Import
     proof).  So a scheduler needs no state of its own, and cannot give an
     answer the model does not allow.
 
-    [Cexposed_prov] is not here: it is an angelic choice, to be added with
-    the provenance model (see notes/provenance.md). *)
+    [Cexposed_prov] has no branch of its own.  It is read by late binding,
+    which asks for a new provenance ([FreshProv]); as a choice of the
+    model it is angelic, and is to be an event (notes/vellvm-refinement.md,
+    O14). *)
 
 (* [z] may be the address of a new block of [size] bytes aligned to [align]
    in a memory whose allocated addresses are the keys of [m]: it is not
@@ -199,8 +201,11 @@ Section withParams.
               | Mchoose Cfresh_prov k =>
                   p <- branch (FreshProv σ.(state_provenance)) ;;
                   memM_model (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
-              (* TODO deal with provenance *)
-              | Mchoose Cexposed_prov k => memM_model (k None) σ
+              (* the provenance of an [inttoptr] pointer, by late binding:
+                 a new provenance variable *)
+              | Mchoose Cexposed_prov k =>
+                  v <- branch (FreshProv σ.(state_provenance)) ;;
+                  memM_model (k (Some (proj1_sig v))) (with_prov_variable σ (proj1_sig v))
               end.
 
   (** The scheduler: the address and provenance of a bump allocator.

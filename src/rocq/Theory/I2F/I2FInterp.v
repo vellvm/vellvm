@@ -183,7 +183,11 @@ Section I2F.
           by (rewrite (i2f_st_prov Hσ); exact Hp).
         eapply wsim_br_r with (x := exist _ p Hp').
         apply IH. destruct Hσ. constructor; cbn; auto.
-      + apply IH; auto.
+      + br_both. intros [p Hp].
+        assert (Hp' : provenance_lt (state_provenance σ1) p)
+          by (rewrite (i2f_st_prov Hσ); exact Hp).
+        eapply wsim_br_r with (x := exist _ p Hp').
+        apply IH. now apply I2F_with_prov_variable.
   Qed.
 
   (** ** The states of the interpreter *)

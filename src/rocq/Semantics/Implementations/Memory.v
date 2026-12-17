@@ -992,16 +992,29 @@ Section Implementation.
     | None => ret tt
     end.
 
-  (* The provenance of the pointer that [inttoptr] makes: a new variable,
-     whose candidates are the objects exposed now.  Which of them it
-     stands for is decided by the first access ([check_access]). *)
+  (* The provenance of the pointer that [inttoptr] makes is a choice
+     ([Cexposed_prov]): a provenance, or none.  What the choice ranges
+     over is for the handlers to say. *)
   Definition Inttoptr_prov : memM prov :=
-    al <- get_allocs ;;
-    v <- fresh_prov tt ;;
-    match allocation_id_key (provenance_to_allocation_id v) with
-    | Some kv => app_exposed_candidates (IM.add kv (exposed_keys al)) ;; ret (provenance_to_prov v)
-    | None => ret nil_prov
-    end.
+    a <- exposed_prov tt ;;
+    ret match a with
+        | Some p => provenance_to_prov p
+        | None => nil_prov
+        end.
+
+  (* Late binding, a way to answer that choice: with a new provenance
+     variable [v], whose candidates are the objects exposed now.  Which of
+     them it stands for is decided by the first access ([check_access]).
+     This is the state once [v] is given. *)
+  Definition with_prov_variable (σ : State) (v : provenance) : State :=
+    {| state_memory_stack := σ.(state_memory_stack) ;
+       state_provenance := v ;
+       state_allocs := σ.(state_allocs) ;
+       state_exposed_candidates :=
+         match allocation_id_key (provenance_to_allocation_id v) with
+         | Some kv => IM.add kv (exposed_keys σ.(state_allocs)) σ.(state_exposed_candidates)
+         | None => σ.(state_exposed_candidates)
+         end |}.
 
   Instance MemoryModelPrimitivesV : @MemoryModelPrimitives Pa :=
     {|

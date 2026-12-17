@@ -219,6 +219,16 @@ Record I2F_State (σ : @State PInf) (σ' : @State PFin) : Prop :=
     i2f_st_exposed_candidates : state_exposed_candidates σ = state_exposed_candidates σ'
   }.
 
+(* late binding keeps the states related: the same variable gets the same
+   candidates *)
+Lemma I2F_with_prov_variable σ σ' v :
+  I2F_State σ σ' ->
+  I2F_State (@with_prov_variable PInf σ v) (@with_prov_variable PFin σ' v).
+Proof.
+  intros [Hms Hprov Hal Hec]. constructor; cbn; auto.
+  now rewrite Hal, Hec.
+Qed.
+
 (** ** [IM_Refine]/map-operation corollaries *)
 
 Lemma I2F_next_key_with_alignment : forall m1 m2,
@@ -989,16 +999,13 @@ Proof.
     first [now apply I2F_Expose | constructor; auto].
 Qed.
 
-(* [inttoptr] makes a new variable, with the same candidates *)
+(* [inttoptr] asks the same choice *)
 Lemma I2F_Inttoptr_prov :
     I2F_memS I2F_State eq (@Inttoptr_prov PInf) (@Inttoptr_prov PFin).
 Proof.
   unfold Inttoptr_prov.
-  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
-  mbind; [apply I2F_memS_fresh_prov |]. intros v1 v2 ->.
-  cbn. constructor. intros σ1 σ2 [Hms Hprov Hal Hec].
-  constructor; [| constructor; reflexivity].
-  constructor; cbn; auto. now rewrite Hec.
+  mbind; [apply I2F_memS_exposed_prov |]. intros a1 a2 ->.
+  constructor; reflexivity.
 Qed.
 
 Lemma I2F_convert_impure_base : forall conv t_from t_to v1 v2,

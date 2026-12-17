@@ -47,13 +47,20 @@ Section ChoiceSem.
     | Cnext_key size align => fun σ z => key_ok (state_mem σ) size align z
     | Cplace _ size align => fun σ a => place_ok (state_mem σ) size align a
     | Cfresh_prov => fun σ p => provenance_lt σ.(state_provenance) p
-    | Cexposed_prov => fun _ a => a = Datatypes.None
+    | Cexposed_prov =>
+        fun σ a => exists v, a = Datatypes.Some v /\ provenance_lt σ.(state_provenance) v
     end.
 
-  (** The state remembers the last provenance used. *)
+  (** The state remembers the last provenance used and, for the
+      provenance variable of an [inttoptr], its candidates. *)
   Definition choice_upd (c : memC) : @memCType provenance c -> state -> state :=
     match c with
     | Cfresh_prov => fun p σ => with_provenance σ p
+    | Cexposed_prov =>
+        fun a σ => match a with
+                | Datatypes.Some v => with_prov_variable σ v
+                | Datatypes.None => σ
+                end
     | _ => fun _ σ => σ
     end.
 
@@ -70,7 +77,9 @@ Section ChoiceSem.
         fun σ a => a = proj1_sig (mem_answer ss (Place k (state_mem σ) size align))
     | Cfresh_prov =>
         fun σ p => p = proj1_sig (mem_answer ss (FreshProv σ.(state_provenance)))
-    | Cexposed_prov => fun _ a => a = Datatypes.None
+    | Cexposed_prov =>
+        fun σ a => a = Datatypes.Some
+                      (proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))))
     end.
 
   Definition exec_sem (ss : stack_sched) : choice_sem state provenance :=
@@ -142,12 +151,15 @@ Section Adequacy.
       + eapply wsim_Seq_l with (t := Active (Br _ _));
           [constructor; symmetry; apply bind_branch |].
         apply wsim_br_l. intros [p Hp]. exact (IH p Hp).
-      + exact (IH _ eq_refl).
+      + eapply wsim_Seq_l with (t := Active (Br _ _));
+          [constructor; symmetry; apply bind_branch |].
+        apply wsim_br_l. intros [v Hv].
+        exact (IH (Datatypes.Some v) (ex_intro _ v (conj eq_refl Hv))).
     - destruct c as [size align | pk size align | |]; cbn in *.
       + src_branch a Ha. exact IH.
       + src_branch a Ha. exact IH.
       + src_branch a Ha. exact IH.
-      + subst a. exact IH.
+      + destruct Ha as (v & -> & Hv). src_branch v Hv. exact IH.
   Qed.
 
   (** The outcome that the scheduler computes refines the model. *)
@@ -178,7 +190,7 @@ Section Adequacy.
       + src_branch a Ha. exact IH.
       + src_branch a Ha. exact IH.
       + src_branch a Ha. exact IH.
-      + subst a. exact IH.
+      + destruct Ha as (v & -> & Hv). src_branch v Hv. exact IH.
   Qed.
 
 End Adequacy.

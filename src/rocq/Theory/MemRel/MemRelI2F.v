@@ -91,7 +91,9 @@ Section I2F_Model.
     - split; [eapply I2F_place_ok; eauto | exact Hσ].
     - split; [rewrite (i2f_st_prov Hσ); exact Ha |].
       destruct Hσ. constructor; cbn; auto.
-    - split; [exact Ha | exact Hσ].
+    - destruct Ha as (v & -> & Hv). split.
+      + exists v. split; [reflexivity |]. rewrite (i2f_st_prov Hσ); exact Hv.
+      + now apply I2F_with_prov_variable.
   Qed.
 
   (** [F2I_memM_model], for a cut of the source that holds failure. *)

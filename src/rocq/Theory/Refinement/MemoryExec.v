@@ -66,7 +66,9 @@ Section MemRun.
     | Mchoose Cfresh_prov k =>
         let p := proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))) in
         mem_run ss (k p) (with_provenance σ p)
-    | Mchoose Cexposed_prov k => mem_run ss (k Datatypes.None) σ
+    | Mchoose Cexposed_prov k =>
+        let v := proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))) in
+        mem_run ss (k (Datatypes.Some v)) (with_prov_variable σ v)
     end.
 
 End MemRun.
