@@ -10,7 +10,9 @@ and resolved by decision 25.
 
 *Added 2026-12-17:* one question is open again, Q24, on the rule for
 realizing an addressless block (the coexistence constraint; end of
-O10). It bears on C28 only.
+O10). It bears on C28 only. Also added that day: decision 33 and O14,
+on what the pointer made by `inttoptr` holds, with two open questions,
+Q25 and Q26, both answered the same day (decisions 35 and 34).
 
 Parts II and III are postponed until the implementation exists
 (Steve, 2026-12-16). The plan for the implementation is in
@@ -1939,6 +1941,165 @@ Missing until D22 is met: the relation at internal calls.
 to come: memory operations are silent only because the semantics is
 sequential.
 
+### O14. The provenance of a pointer made by `inttoptr`
+
+Decision 18 says that `inttoptr` is an angelic choice among the exposed
+objects and that the interpreter resolves it by late binding. It does
+not say what the pointer holds once the angel has answered. The
+question came up when the angel was to be added to the model
+(2026-12-17), and the two answers give different models.
+
+The example used throughout: `A` and `B` are exposed objects, `B`
+directly after `A`, so that one integer `x` is the address one past the
+end of `A` and the address of the first byte of `B`. Let
+`p = inttoptr x` and `q = inttoptr x`.
+
+| Option | The pointer in the model | Cost |
+|---|---|---|
+| A. A variable in the model too | a fresh provenance variable; the angel's answer is recorded beside it, in the table of candidates | the proof that the interpreter refines the model is small (the two levels hold the same values); the model is less defined than the RFC |
+| B. The object's provenance | the provenance of the object the angel chose, or none: an ordinary pointer | the interpreter needs more than binding at the first access, and the proof needs a relation on values |
+
+Under both, each execution of `inttoptr` is a choice of its own: `p`
+may stand for `A` and `q` for `B`. The options differ when two casts
+stand for the same object. Under A they are still different pointers,
+and the semantics can tell: bytes of `p` and bytes of `q` do not
+reassemble into a pointer; `p` is based on no object, so `inbounds` has
+nothing to check and a block of size 0 cannot be freed through it.
+Under B they are the same pointer, as in the RFC, where a load keeps
+the provenance that all its bytes share.
+
+**Decided (decision 33, 2026-12-17): B.** The fidelity of the model
+comes first; the interpreter may be costly, and so may the proof that
+it refines the model. The condition is that the model can be
+implemented at all, up to refinement, and the rest of this section is
+about that.
+
+**What the interpreter owes.** The angel is on the source side, so the
+interpreter must refine the model under every answer at once. Under an
+answer for which the model has undefined behaviour it owes nothing from
+that point on. Under two answers that are both defined so far, it must
+do what both allow. Binding at the first access is correct for an
+access, and only because at most one live object holds a given byte:
+every answer but one is undefined at that point. Where two answers are
+both defined and differ, the interpreter may not commit: it must give
+the more defined result and keep both answers open.
+
+So in the interpreter the pointer keeps a variable, with the objects it
+can still stand for (its candidates, as today), and each operation that
+looks at provenance gets a rule. In the model the same operation
+applies to an ordinary pointer and needs no rule of its own.
+
+| Operation on a cast pointer | In the model, under the answer `o` | In the interpreter |
+|---|---|---|
+| Access (load, store, call) of a byte of the object `o'` | defined if `o = o'` | defined if `o'` is a candidate; the variable then stands for `o'` only. As today (`check_access`) |
+| `ptrtoint` | exposes `o`, which is exposed already | nothing. As today |
+| `getelementptr`, not `inbounds` | keeps the provenance | keeps the variable. As today |
+| `getelementptr inbounds` | poison if the result leaves `o` | never poison, and the candidates are unchanged. As today |
+| Reassembling a pointer from bytes of `p` and of `q` | a pointer if the two answers are the same object; otherwise a pointer with no provenance | a pointer whose provenance is both variables (below). New |
+| `free` | frees `o` if it is a heap block that starts at the address | frees the candidate that starts at the address, and the variable then stands for it. As today for a block with bytes; for a block of size 0, new, and Q25 |
+| `llvm.lifetime.start`, `llvm.lifetime.end` | does not occur: ill-formed (decision 34) | does not occur |
+
+*`inbounds` must not narrow.* In the example,
+`r = getelementptr inbounds p, 1` is inside `B` and outside `A`. Were
+the interpreter to conclude that `p` stands for `B`, a later load from
+`getelementptr p, -1` would be undefined in the interpreter and defined
+in the model, under the answer `A`: there `r` is poison and is never
+used. Giving the pointer and keeping both candidates is right under
+both answers: a value refines poison, and under `B` it is the value the
+model has. The same holds when no candidate fits: under every answer
+the model has poison, and any value will do.
+
+*A provenance is a set.* A pointer reassembled from bytes of `p` and of
+`q` is, in the model, a pointer to `o` when both answers are `o`. The
+interpreter cannot know that the two variables agree, and cannot give
+up: it gives a pointer whose provenance is the set of both variables. A
+set admits an object when each of its members does, and an access
+through it makes each member stand for that object. The model can read
+its own provenances the same way: a set of two different objects admits
+none, which is the RFC's pointer with no provenance. So one definition
+of reassembly serves both levels. `prov` is a list of names already,
+but `access_allowed` reads a list as a union, a reading that nothing
+uses; it becomes an intersection. No unification of variables is
+needed.
+
+**Implementability, and the two questions.** That an interpreter
+exists is the consistency property (C35): any two answers of the angel
+that are not undefined are ordered by refinement. Where it holds, an
+interpreter can always follow the more defined answer; in the worst
+case it runs every answer that survives. The rules above are that
+argument made operation by operation, and it goes through wherever the
+answers differ only by undefined behaviour, by poison or by an absent
+provenance. It fails where two answers are both defined and leave
+different states. There are two such places.
+
+- *Blocks of size 0 (Q25).* `key_ok` lets a block of size 0 sit at any
+  aligned address but null, another block's included. Two exposed heap
+  blocks of size 0 can then start at the same address `z`, and `free`
+  through `inttoptr z` is defined under both answers and frees a
+  different block under each. Which one was freed shows only later, as
+  a double free under one answer and not the other. The model is
+  consistent here, but the interpreter would have to carry both states.
+  The same happens when a heap block of size 0 starts where a heap
+  block with bytes starts.
+
+  What the LangRef says (trunk, read 2026-12-17). Of `alloca`:
+  "Allocating zero bytes is legal, but the returned pointer may not be
+  unique." It says nothing else about objects of size 0: "Allocated
+  Objects" asks only that a size be non-negative, a `noalias` return is
+  "allocated storage disjoint from the storage for any other object",
+  which an empty block satisfies anywhere, and `allockind("alloc")` is
+  "a new block of memory or null". So on the stack the model must keep
+  letting an empty object share an address, and for the heap the
+  LangRef leaves the matter to the allocator. C does say: `malloc(0)`
+  returns null or behaves "as if the size were some nonzero value", so
+  its result differs from every other live block of the heap. LLVM's
+  own analyses agree about the stack: `haveNonOverlappingStorage`
+  (`InstructionSimplify.cpp`) notes that "zero sized regions *are*
+  possible" and assumes only that "two non-empty allocas have
+  different addresses".
+
+  The hazard is narrower than the first reading. Only `free` acts on a
+  block that has no bytes, and `free` through a pointer to a stack
+  object is undefined under that answer. So an empty stack object may
+  share any address without harm: under the answers that choose it the
+  model is undefined at the `free`. What must be unique is the heap
+  block that starts at an address. **Decided (decision 35,
+  2026-12-17):** a heap block of size 0 is placed as a block of size 1
+  is (`key_ok` with size 1), which is C's rule; the stack is left as
+  it is. The candidate for `free` is then unique. This narrows the answer set of `Cplace` for the heap
+  only; it bears on the same blocks as Q24.
+- *Lifetime markers (Q26).* `Set_lifetime` acts on the object the
+  pointer is based on, whatever the address, and resets its contents to
+  poison. Through a cast pointer every candidate on the stack would be
+  a defined answer with a different effect. The LangRef rules the case
+  out: "The argument is either a poison value or an SSA variable whose
+  defining instruction is `alloca` or a call of the
+  `llvm.structured.alloca` intrinsics. Otherwise, the IR is considered
+  ill-formed." **Decided (decision 34, 2026-12-17): ill-formed, at both
+  levels.** With a poison argument the marker does nothing. The
+  condition is on the syntax of the program, so it can be checked once,
+  before the program runs, and the two levels then never see a marker
+  through a cast pointer.
+
+**The proof.** Under an answer that the interpreter did not follow, the
+model holds poison, or a pointer with no provenance, where the
+interpreter holds a pointer it can use. So the two levels are not
+related by equality of values. The relation is indexed by a world, the
+answers given to the angel so far, and says that the interpreter's
+value refines the model's under those answers; it has to hold of the
+registers, the stack and the bytes of memory, and every operation has
+to be monotone for it. That is the relation of the value refinement
+(C6) with one more clause, for provenance. The theorem that the
+interpreter refines the model (C36) therefore comes after C6, and no
+longer with the provenance model itself.
+
+**Order of work.** (1) Provenance as a set read as an intersection, at
+both levels (C47). (2) The angel in the model, with the object's
+provenance in the pointer (C48); the interpreter becomes a second
+reading of the same choice. (3) The rules of the interpreter that are
+new: reassembly, the check on lifetime markers, and `free` of an empty
+heap block, after its placement (C49, C50). (4) The theorem (C36), after the relation on values.
+
 ## 7. Questions and their answers
 
 All closed except Q24, added on 2026-12-17. The full answers are the
@@ -1972,6 +2133,8 @@ decisions of section 10.
 | Q22 | `volatile`; unknown intrinsics | left out; fail as unsupported | 9 |
 | Q23 | Erase all provenance at the boundary? | yes; reconstructed as for `inttoptr` | 14 |
 | Q24 | Must realization avoid the addresses that other blocks held while the block was alive (the coexistence constraint)? | **open**; recommended yes (O10, "The ghost as a guess at the allocation") | |
+| Q25 | May a block of size 0 start at the address where another live block starts? | on the stack yes, as the LangRef has it; on the heap no: an empty heap block is placed as a block of size 1 | 35 |
+| Q26 | What do the lifetime markers do through a pointer that no `alloca` gave? | ill-formed, at both levels, as the LangRef has it | 34 |
 
 Open after the questions: the `malloc` inconsistency of 3.5; whether
 "2 expected" in the exposure experiment is the RFC's final word
@@ -2334,6 +2497,31 @@ what it changes in this file.
     facts only; liveness-style results belong to the relational
     invariant of a pass. Reasoning in O7. Changes: C40 restated.
 
+33. **2026-12-17. The pointer that `inttoptr` makes.** In the model it
+    is an ordinary pointer: it holds the provenance of the object the
+    angel chose, or none. The interpreter keeps a provenance variable
+    and resolves it operation by operation: an access binds it,
+    `inbounds` never gives poison and never binds, and a pointer
+    reassembled from the bytes of two casts has both variables as its
+    provenance, a set read as an intersection. The fidelity of the
+    model comes before the cost of the interpreter and of the proof,
+    provided the model can be implemented up to refinement; two places
+    where that is in doubt are Q25 and Q26. The theorem that the
+    interpreter refines the model needs the relation on values and
+    moves after C6. Reasoning in O14. Changes: C47 to C49; C36 moved.
+
+34. **2026-12-17. Lifetime markers through another pointer (Q26).**
+    A lifetime marker whose argument is neither poison nor the
+    result of an `alloca` is ill-formed, at both levels, as the
+    LangRef requires. Reasoning in O14. Changes: C49.
+
+35. **2026-12-17. Blocks of size 0 (Q25).** An empty stack object
+    may share its address with another object, as the LangRef says
+    of `alloca`. An empty heap block is placed as a block of size 1
+    is, so no two live heap blocks start at the same address and
+    `free` through an `inttoptr` pointer has one candidate.
+    Reasoning in O14. Changes: C50; C49.
+
 ## 11. Proposed changes to Vellvm
 
 Changes to the Rocq development (and the ctrees library) that go with
@@ -2369,7 +2557,7 @@ on that assumption. What follows from it:
 | Stage | Items | Note |
 |---|---|---|
 | 0. Small, independent of the memory model; any time | C3, C5b, C24, C4, C5 (C5a and C5c lazily), C33, C43, C1, C2 | C1 and C2 touch many files: best done when no other branch is open |
-| 1. The provenance model | C19, C36, C41 | with C28 in view; attributes given a semantics here |
+| 1. The provenance model | C19, C47 to C50, C41 (C36 after C6) | with C28 in view; attributes given a semantics here |
 | 1b. The memory model for `mem2reg`, directly after stage 1 (decision 29) | C28, C45 | addressless blocks; pointer comparisons by decision 30 |
 | 2. The boundary, on top of stage 1 | C20, C21 with C29, C25, C30, C9 (with C18), C8 | exposure at calls, the observation, the snapshot, the guard. The erasure and reconstruction of provenance (C29) is designed inside stage 1, with `inttoptr` |
 | 3. The relations | C6, C26 with C22, C7, C10, C27, C32, C13, C39 with C44 and C46, C40 | value refinement; the label relation of observational refinement; the family of open refinements |
@@ -2403,7 +2591,11 @@ while stage 1 is under way.
 | | Change | Depends on | State |
 |---|---|---|---|
 | C19 | **Fix the provenance model** (plan in `provenance.md`; branch `provenance`): exposure by `ptrtoint`, pure `ptrtoaddr`, `inttoptr` choosing among the exposed provenances, allocation records with liveness; and a semantics for the memory attributes (C41). A prerequisite of C20 to C22 and of any memory optimization across a call. | decisions 7 and 23 | to do |
-| C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model (part of C19) | decision 18 | to do, with C19 |
+| C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model. The theorem relates values by refinement under the angel's answers (O14), so it comes after C6. | decisions 18 and 33; C6 | late binding done for accesses; the theorem to do, after C6 |
+| C47 | A provenance is a set of names read as an intersection: it admits an object when every member does. `access_allowed` changes from the union it is today; reassembling a pointer from bytes joins the provenances of the bytes, where today it wants the bytes of one pointer. | decision 33 | decided; to do, first |
+| C48 | The angel in the model: `inttoptr` chooses an exposed object or none (`ProvE`, an angelic event), and the pointer holds that object's provenance. The interpreter reads the same choice as a fresh variable whose candidates are the exposed objects. | decisions 18 and 33; C47 | decided; to do |
+| C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | decided; to do |
+| C50 | An empty heap block is placed as a block of size 1: the answers to `Cplace` for the heap satisfy `key_ok` with size 1 when the size is 0. The stack is unchanged. | decision 35 | decided; to do, before the rule for `free` in C49 |
 | C41 | A semantics for attributes, as part of the provenance work: `readonly` and `captures` definitely, and as many others as can be done (`noalias`, `nofree`, `writeonly`, `memory(...)`, `nocapture` in its old form, `dereferenceable` variants not yet covered). Each attribute given a semantics leaves the list to which the rule of C33 applies, and can then carry the result of an analysis from one pass to the next. | decision 23 | decided; to do, stage 1 |
 
 ### Stage 1b: the memory model for `mem2reg`

@@ -182,16 +182,37 @@ else.
 - *There are no lemmas about the operations of the memory model.* They
   come with each user: one lemma per primitive, per instance.
 
-**What remains of series P**, and where to begin:
+**What remains of series P**, and where to begin. Decision 33
+(2026-12-17; O14 of the design) changed this item. In the model the
+pointer that `inttoptr` makes holds the provenance of the object the
+angel chose, not a variable; the interpreter keeps the variable. The
+two levels then hold different values, so the proof that the
+interpreter refines the model needs a relation on values and moves
+after series V. What stays in series P, in order:
 
-1. `ProvE`, the angel in the model, and the proof that the executable
-   refines it, by `mem_rel_exec`. The world is the answers given to the
-   angel so far, a map from provenance variables to objects, and the
-   relation on states says that the candidates of each variable in the
-   executable still contain the angel's answer. The choice
-   `Cexposed_prov` gets its role here: it is the one with `ch_angelic`
-   true in `model_sem`. Series K is underneath series P since the
-   rebase.
+1. C47: a provenance is a set read as an intersection.
+   `access_allowed` changes, and reassembling a pointer from bytes
+   joins the provenances of the bytes. A definition at both levels;
+   the tests of `tests/ub/provenance-rfc.ll` gain the case of two casts
+   whose bytes are mixed.
+2. C48: `ProvE`, the angel in the model. `Cexposed_prov` gets its role
+   here: the model answers it with an exposed object or none, and it
+   is the choice with `ch_angelic` true in `model_sem`; the interpreter
+   answers it with a fresh variable and its candidates. The executable
+   is today `refine` of the model's tree, which resolves branches and
+   leaves events, so it has to be built over its own reading of the
+   choice: the memory handler becomes a parameter of the stack. The
+   angelic cases of `mem_rel_model` and `mem_rel_exec` come with this.
+3. C49: the interpreter's rules that are new: the check that a
+   lifetime marker is applied to the result of an `alloca` (decision
+   34); the placement of an empty heap block as a block of size 1
+   (C50, decision 35), and then `free` of such a block through a
+   provenance variable.
+
+The theorem (C36) is no longer in this series. Its world is the
+answers given to the angel so far, a map from provenance variables to
+objects, and its relation on values is that of series V with a clause
+for provenance.
 
 **The test baseline.** On `extcall-state`, `make test` passes 3991 of
 4019; the 28 failures were there before this work. On the tip of
