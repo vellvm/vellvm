@@ -85,21 +85,6 @@ Section MemRelDef.
     (Φ : S1 -> X1 -> S2 -> X2 -> Prop) : Prop :=
     forall σ1 σ2, Pre σ1 σ2 -> mem_rel Φ m1 σ1 m2 σ2.
 
-  (** ** Worlds
-
-      When the relation on states grows as the computation runs (a
-      bijection on allocation ids, the answers given to the angel so far),
-      it is indexed by a world, and results are related in a later one. *)
-  Section Worlds.
-    Context {W : Type} (ext : W -> W -> Prop) (RS : W -> S1 -> S2 -> Prop).
-
-    Definition mem_krel {X1 X2} (RR : W -> X1 -> X2 -> Prop) (w : W)
-      (m1 : memS S1 A1 P1 X1) (m2 : memS S2 A2 P2 X2) : Prop :=
-      forall w', ext w w' ->
-        mem_triple (RS w') m1 m2
-          (fun σ1 x1 σ2 x2 =>
-             exists w'', ext w' w'' /\ RS w'' σ1 σ2 /\ RR w'' x1 x2).
-  End Worlds.
 
   (** ** Structure *)
 
@@ -238,6 +223,52 @@ Section MemRelDef.
         intros y1 y2 σ1 σ2 [Hσ _]. now apply IHF.
     Qed.
   End Lists.
+
+  (** ** Worlds
+
+      When the relation on states grows as the computation runs (a
+      bijection on allocation ids, the answers given to the angel so far),
+      it is indexed by a world, and the final states and results are
+      related in a later one. *)
+  Section Worlds.
+    Context {W : Type} (ext : W -> W -> Prop) (RS : W -> S1 -> S2 -> Prop).
+
+    Definition mem_krel {X1 X2} (RR : W -> X1 -> X2 -> Prop) (w : W)
+      (m1 : memS S1 A1 P1 X1) (m2 : memS S2 A2 P2 X2) : Prop :=
+      mem_triple (RS w) m1 m2
+        (fun σ1 x1 σ2 x2 => exists w', ext w w' /\ RS w' σ1 σ2 /\ RR w' x1 x2).
+
+    Hypothesis ext_refl : forall w, ext w w.
+    Hypothesis ext_trans : forall w1 w2 w3, ext w1 w2 -> ext w2 w3 -> ext w1 w3.
+
+    Lemma mem_krel_ret {X1 X2} (RR : W -> X1 -> X2 -> Prop) w x1 x2 :
+      RR w x1 x2 -> mem_krel RR w (ret x1) (ret x2).
+    Proof.
+      intros HR. apply mem_triple_ret. intros σ1 σ2 Hσ. exists w. auto.
+    Qed.
+
+    Lemma mem_krel_mono {X1 X2} (RR RR' : W -> X1 -> X2 -> Prop) w m1 m2 :
+      (forall w' x1 x2, ext w w' -> RR w' x1 x2 -> RR' w' x1 x2) ->
+      mem_krel RR w m1 m2 -> mem_krel RR' w m1 m2.
+    Proof.
+      intros SUB. apply mem_triple_mono; [auto |].
+      intros σ1 x1 σ2 x2 (w' & E & Hσ & HR). exists w'. auto.
+    Qed.
+
+    (* the continuations are related in every later world *)
+    Lemma mem_krel_bind {X1 X2 Y1 Y2}
+      (RX : W -> X1 -> X2 -> Prop) (RY : W -> Y1 -> Y2 -> Prop) w
+      m1 m2 (k1 : X1 -> memS S1 A1 P1 Y1) (k2 : X2 -> memS S2 A2 P2 Y2) :
+      mem_krel RX w m1 m2 ->
+      (forall w' x1 x2, ext w w' -> RX w' x1 x2 -> mem_krel RY w' (k1 x1) (k2 x2)) ->
+      mem_krel RY w (x <- m1 ;; k1 x) (x <- m2 ;; k2 x).
+    Proof.
+      intros H HK. eapply mem_triple_bind; [exact H |].
+      intros x1 x2 σ1 σ2 (w' & E & Hσ & HR).
+      eapply mem_rel_mono; [| apply (HK w' x1 x2 E HR σ1 σ2 Hσ)].
+      intros σ1' y1 σ2' y2 (w'' & E' & Hσ' & HR'). exists w''. eauto.
+    Qed.
+  End Worlds.
 
 End MemRelDef.
 
