@@ -98,18 +98,15 @@ This section records where the work stands; the section after it is the
 plan as first written, and its items 1 and 2 are now partly done.
 
 **Branches.** Nothing is pushed. `extcall-state` is still the
-integration line; its tip is the notes commit `57bbe7a3` (the ghost
-thought experiment in O10, and Q24). Two series branches hang off it.
-`series-P-provenance` was cut from that tip and holds the eight commits
-described below. `series-A-small` was cut one commit earlier
-(`370509b0`) and holds C5b and C5 (`3c8bddee`, `7fc07695`); it needs
+integration line. Series K, the relational library (below), was merged
+into it on 2026-12-17, so its tip is now `9ad02c88`; the branch
+`series-K-memrel` points at the same commit. `series-P-provenance` was
+rebased onto that tip the same day, without conflicts, and holds the
+commits described below; their ids changed with the rebase and are the
+new ones here. `series-A-small` was cut from `370509b0`, before the
+library, and holds C5b and C5 (`3c8bddee`, `7fc07695`); it needs
 rebasing onto the tip before it is merged, and C4 and C24 are still to
-do on it. `series-K-memrel` was cut from the tip too and holds the six
-commits of the relational library (below). It does not sit on series P,
-since the library depends on the memory monad and not on the provenance
-work; series P needs it underneath before `ProvE` is written, either by
-merging it into `extcall-state` and rebasing P, or by rebasing P onto
-it. Which is for Steve to say.
+do on it.
 
 **The `provenance` branch was assessed** (item 1 below). The outcome was
 to re-apply its final state as fresh commits, not to rebase it: a trial
@@ -132,13 +129,13 @@ Done on `series-P-provenance`, in order:
 
 | Commit | Content |
 |---|---|
-| `6fb0e906` | `ptrtoint` exposes the object its argument is based on (`ar_exposed`, `expose`) |
-| `207454f5` | `inttoptr` makes a provenance variable, decided by the first access (`check_access`) |
-| `b0bb7e3e` | `free` checks the provenance of its argument |
-| `ce0f4fd8` | tests: the cases of the RFC, and the five exposure functions (C43) |
-| `f25e1e1c` | one allocation primitive, which takes the kind of the object; `Alloca` carries the kind |
-| `3baa2bf9` | a function is an object of its own kind, `AK_Function` (C45, first half) |
-| `1cc11bc4` | a call is resolved by the allocation id of the function (`Callee`, `Function_key`) |
+| `9c11ceb2` | `ptrtoint` exposes the object its argument is based on (`ar_exposed`, `expose`) |
+| `4c21e1e6` | `inttoptr` makes a provenance variable, decided by the first access (`check_access`) |
+| `5138fb1f` | `free` checks the provenance of its argument |
+| `169f34cd` | tests: the cases of the RFC, and the five exposure functions (C43) |
+| `652021e4` | one allocation primitive, which takes the kind of the object; `Alloca` carries the kind |
+| `40fa8dca` | a function is an object of its own kind, `AK_Function` (C45, first half) |
+| `c9750b33` | a call is resolved by the allocation id of the function (`Callee`, `Function_key`) |
 
 **The relational library is done,** as series K on `series-K-memrel`.
 It was item 1 of what remained of series P.
@@ -193,14 +190,16 @@ else.
    relation on states says that the candidates of each variable in the
    executable still contain the angel's answer. The choice
    `Cexposed_prov` gets its role here: it is the one with `ch_angelic`
-   true in `model_sem`. This needs series K underneath series P.
+   true in `model_sem`. Series K is underneath series P since the
+   rebase.
 
 **The test baseline.** On `extcall-state`, `make test` passes 3991 of
 4019; the 28 failures were there before this work. On the tip of
 `series-P-provenance` it passes 4037 of 4064, with 27 failures, all
 among those 28 (`tests/ub/call.ll` line 62 now passes). On the tip of
-`series-K-memrel` it passes 3991 of 4019, as on `extcall-state`: the
-series adds theory files only. The `-finite` suite has not been run on
+`series-K-memrel`, now also that of `extcall-state`, it passes 3991 of
+4019 as before: the series adds theory files only. After the rebase
+`series-P-provenance` still passes 4037 of 4064. The `-finite` suite has not been run on
 any of them.
 
 **Open questions for Steve.**
@@ -213,8 +212,6 @@ any of them.
 - Whether the harness's check of the line of an `ASSERT UB` is meant to
   be strict: a wrong line number was accepted.
 - Boundary versions of the exposure tests, which belong to series B.
-- How series P gets series K: merge K into `extcall-state` and rebase
-  P, or rebase P onto K.
 - Whether `choice_sem` should become the definition of the handlers.
   `memM_model` and `mem_run` each spell out the meaning of the choices,
   and `model_sem` and `exec_sem` restate it; the handlers could be
