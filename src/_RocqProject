@@ -105,6 +105,7 @@
 ./rocq/Theory/I2F/I2FInterp.v
 ./rocq/Theory/I2F/I2FIntrinsics.v
 ./rocq/Theory/I2F/I2FTopLevel.v
+./rocq/Theory/EOURel.v
 ./rocq/Theory/MemRel/MemRel.v
 ./rocq/Theory/MemRel/MemRelModel.v
 ./rocq/Theory/MemRel/MemRelI2F.v
