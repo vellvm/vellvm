@@ -868,23 +868,39 @@ Section Implementation.
         upd_heap h'
     end.
 
-  (* A heap block of size 0 has no bytes and is not in the heap map:
+  (* [free p].  LangRef: [p] must be the pointer [malloc] returned, so it
+     is the start of a heap block and has the provenance of that block.
+
+     - The provenance of [p] is that of a known object: that is the object
+       freed, so it must be a heap object and [p] its start.  A pointer of
+       another object that has been moved to the start of a block does not
+       free the block.
+     - Otherwise the provenance is that of no object (a freed one, none),
+       or a variable ([inttoptr]).  The block is the one at the address,
+       and [p] must be allowed to access it ([check_access]): for a
+       variable this makes it stand for the block, as an access does.
+
+     A heap block of size 0 has no bytes and is not in the heap map:
      freeing it drops its record, as freeing any other block does, so a
-     later use or a second [free] is UB. *)
+     later use or a second [free] is UB.  It has no byte to find it by, so
+     it cannot be freed through an [inttoptr] pointer. *)
   Definition Free (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
     | Some (aid, r) =>
-        if (r.(ar_size) =? 0)%N
-        then match r.(ar_kind) with
-             | AK_Heap =>
-                 if (ptr_to_int p =? r.(ar_base))%Z
+        match r.(ar_kind) with
+        | AK_Heap =>
+            if (ptr_to_int p =? r.(ar_base))%Z
+            then if (r.(ar_size) =? 0)%N
                  then app_allocs (drop_alloc aid)
-                 else mub "Attempt to free a pointer that is not the start of a heap block."
-             | _ => mub "Attempt to free non-heap allocated address."
-             end
-        else free_block p
-    | None => free_block p
+                 else free_block p
+            else mub "Attempt to free a pointer that is not the start of a heap block."
+        | _ => mub "Attempt to free non-heap allocated address."
+        end
+    | None =>
+        '(_, aid) <- read_byte_raw p "Attempt to free non-heap allocated address." ;;
+        check_access p aid "Attempt to free a block with invalid provenance." ;;
+        free_block p
     end.
 
   Definition Object_bounds (p : ptr) : memM (option (Z * N)) :=

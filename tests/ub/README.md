@@ -62,6 +62,8 @@ python3 ../tests/ub/compare.py                     # Vellvm vs llubi vs clang; s
 | `getelementptr-vector.ll` | indexing into a vector of non-byte-addressable elements (`<N x i1>`, `<N x i12>`, …) *(invalid IR to LLVM's verifier, so it runs only under Vellvm)* |
 | `atomicrmw.ll`, `cmpxchg.ll` | null or poison address, out of bounds, misaligned |
 | `provenance.ll` | access through a pointer *based on* the wrong object (gep across objects, integer constants, stale heap or stack pointers) |
+| `provenance-expose.ll` | `inttoptr` to an object that no `ptrtoint` has exposed (`ptrtoaddr` does not expose) *(provenance RFC; `ptrtoaddr` needs a recent LLVM)* |
+| `provenance-free.ll` | `free` through a pointer with the provenance of another object, or of an `inttoptr` that cannot stand for the block (not exposed, already used for another object, already freed) *(provenance RFC)* |
 | `call.ll` | poison, undef, null, or data-pointer callee; calling-convention mismatch |
 | `call-param-attrs.ll` | `noundef`; `nonnull`, `align`, `range` combined with `noundef`; `dereferenceable(n)`, `dereferenceable_or_null(n)`; on the declaration or the call site |
 | `call-param-nofpclass.ll` | `nofpclass` + `noundef` (double and float; nan, zero, inf, sub, norm, snan vs. quiet NaN; vector lanes; return values) |

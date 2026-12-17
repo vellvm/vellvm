@@ -825,14 +825,19 @@ Proof.
   intros p1 p2 Hp; unfold Free.
   mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
   rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
-  destruct (alloc_of_ptr p2 al2) as [[aid r] |]; [| apply I2F_free_block; auto].
-  destruct (_ =? _)%N; [| apply I2F_free_block; auto].
-  destruct (ar_kind r); try constructor.
-  pose proof (I2F_Addr_to_int _ _ Hp) as E.
-  lazymatch goal with
-  | |- I2F_memS _ _ (if ?c1 then _ else _) (if ?c2 then _ else _) =>
-      replace c1 with c2 by (f_equal; symmetry; exact E); destruct c2
-  end; [apply I2F_app_allocs; reflexivity | constructor].
+  destruct (alloc_of_ptr p2 al2) as [[aid r] |].
+  - destruct (ar_kind r); try constructor.
+    pose proof (I2F_Addr_to_int _ _ Hp) as E.
+    lazymatch goal with
+    | |- I2F_memS _ _ (if ?c1 then _ else _) (if ?c2 then _ else _) =>
+        replace c1 with c2 by (f_equal; symmetry; exact E); destruct c2
+    end; [| constructor].
+    destruct (_ =? _)%N; [apply I2F_app_allocs; reflexivity | apply I2F_free_block; auto].
+  - mbind; [apply I2F_read_byte_raw; exact Hp |].
+    intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
+    rewrite Haid.
+    mbind; [now apply I2F_check_access |]. intros _ _ _.
+    apply I2F_free_block; auto.
 Qed.
 
 Lemma I2F_Object_bounds : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
