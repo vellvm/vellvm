@@ -63,8 +63,8 @@ define i32 @cross_global_gep() {
 
 ; ASSERT UB 60: call i32 @cross_global_gep()
 
-; Control: a round trip through ptrtoint/inttoptr keeps the provenance of the
-; only contributing pointer.
+; Control: ptrtoint exposes %q, so that the pointer inttoptr makes can stand
+; for it (the provenance RFC; see provenance-expose.ll, provenance-rfc.ll).
 define i32 @inttoptr_roundtrip_ok() {
   %q = alloca i32
   store i32 5, ptr %q
@@ -76,8 +76,8 @@ define i32 @inttoptr_roundtrip_ok() {
 
 ; ASSERT EQ: i32 5 = call i32 @inttoptr_roundtrip_ok()
 
-; Control: inttoptr of (p + (q - p)) is based on both %p and %q (both
-; contribute to the integer), so the access to %q is allowed.  Contrast with
+; Control: %p and %q are both exposed, so the pointer made of p + (q - p)
+; can stand for either; the access makes it %q.  Contrast with
 ; @cross_object_gep, where gep's result is based on %p only.
 define i32 @inttoptr_multi_based_ok() {
   %p = alloca i32

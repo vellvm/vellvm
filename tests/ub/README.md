@@ -63,6 +63,7 @@ python3 ../tests/ub/compare.py                     # Vellvm vs llubi vs clang; s
 | `atomicrmw.ll`, `cmpxchg.ll` | null or poison address, out of bounds, misaligned |
 | `provenance.ll` | access through a pointer *based on* the wrong object (gep across objects, integer constants, stale heap or stack pointers) |
 | `provenance-expose.ll` | `inttoptr` to an object that no `ptrtoint` has exposed (`ptrtoaddr` does not expose) *(provenance RFC; `ptrtoaddr` needs a recent LLVM)* |
+| `provenance-rfc.ll` | the pointer of `inttoptr` used for two objects; an object exposed after the `inttoptr`, or gone (freed, frame returned); with controls for what the angelic choice allows (one past the end, another exposed object, two `inttoptr` of one integer) *(provenance RFC)* |
 | `provenance-free.ll` | `free` through a pointer with the provenance of another object, or of an `inttoptr` that cannot stand for the block (not exposed, already used for another object, already freed) *(provenance RFC)* |
 | `call.ll` | poison, undef, null, or data-pointer callee; calling-convention mismatch |
 | `call-param-attrs.ll` | `noundef`; `nonnull`, `align`, `range` combined with `noundef`; `dereferenceable(n)`, `dereferenceable_or_null(n)`; on the declaration or the call site |
