@@ -8,6 +8,10 @@ reasoning as it was written, and the decision log is unchanged apart
 from one cross-reference. One inconsistency was found in the process
 and resolved by decision 25.
 
+*Added 2026-12-17:* one question is open again, Q24, on the rule for
+realizing an addressless block (the coexistence constraint; end of
+O10). It bears on C28 only.
+
 Parts II and III are postponed until the implementation exists
 (Steve, 2026-12-16). The plan for the implementation is in
 `refinement-implementation-plan.md`.
@@ -1509,6 +1513,9 @@ offset.
   addresses (a block and an offset on one side; the same, or a
   constant, on the other). Realization picks an address that is free,
   aligned and consistent with the record.
+  *Open (Q24, 2026-12-17):* whether it must also avoid the addresses
+  that other blocks held while this one was alive; see "the
+  coexistence constraint" at the end of this section.
 - *Every "unequal" is recorded,* including between two distinct live
   blocks, where it is physically forced. This is for dangling
   pointers: a pointer into a freed block that never had an address can
@@ -1650,6 +1657,134 @@ decisions 2 to 4:
   early choices and one with late choices agree.
 - *The question to answer first.* Which optimizations would ghosts
   justify that options b to d do not? That is the test Steve set.
+
+**The ghost as a guess at the allocation (thought experiment,
+2026-12-17).** Steve's proposal, as a possible alternative to decision
+26: `alloca` guesses whether the block is dead, meaning that its
+address will never matter to what is observed. If it guesses dead, the
+block is a ghost, and there is `Stuck` only when the address is
+exposed. Analysis in conversation, not checked in Rocq or against Kang
+et al. It answers the test of decision 4 above, and it raises one
+question about decision 30 (Q24).
+
+*What the ghost has to be* for this to cover `mem2reg`. It is the
+"better ghost" of decision 26, not the one that was built:
+
+- it has contents and no address, so loads and stores work;
+- comparisons are answered and are not `Stuck`: a ghost is unequal to
+  every other block, to null and to a pointer made from an integer
+  (within the block, offsets are compared). Otherwise the fold of
+  `alloca == unknown` to false has no source run to match it;
+- `Stuck` is at the other observations of the address: `ptrtoint`,
+  `ptrtoaddr`, an ordered comparison across blocks, and an external
+  call whose reachable memory contains the block.
+
+*It works for the passes decision 26 is about.* For a dead `alloca`,
+`mem2reg`, SROA, an unused `malloc` and the comparison folds, the
+source picks the ghost and never reaches `Stuck`, since the pass
+applies only when the address is never observed. No pruning is needed
+in these proofs.
+
+*What it buys:* a simpler model. A ghost never gets an address, so
+there is no record of disequalities, no realization at casts and
+comparisons, no OOM at a cast, and no clause about the record in the
+convention of decision 28.
+
+*What it costs.* The running example is a block whose deadness
+depends on input:
+
+```
+p = alloca
+c = getchar()
+if c { print(ptrtoint p) }
+```
+
+- *With the filter at the exposure,* the run that picks the ghost and
+  reads a true `c` is `Stuck` after a visible event: an early choice
+  with a late filter, so decisions 2 and 3 would go. `wsim` as it
+  stands remains sound, because a stuck source matches nothing. But
+  the model has reachable states with no future, so the interpreter
+  and every later target semantics need a progress theorem beside
+  their refinement theorem (what `MemoryProgress.v` was, removed in
+  `4e03d43d`). In finite memory there is a further wrinkle: such a run
+  can show an observation that no completed run has (another block
+  filling the space the ghost did not take), and a target that shows
+  it and then runs out of memory is accepted, so the specification
+  would have to say that such prefixes count.
+- *With a prophetic filter at the `alloca`* ("the address is never
+  observed from here"), the model stays deadlock-free, but the
+  predicate is about the rest of the program. Whether `p` reaches a
+  `ptrtoint` inside an internal call that is not yet resolved depends
+  on linking. So the meaning of `alloca` is not given by a handler,
+  and the statements that build the model from its parts
+  (`interp_mcfg_denote_mcfg`) lose their shape.
+- *A pass that moves the point of decision needs prophecy in its
+  proof.* If the `alloca` above is sunk into the branch, the target
+  allocates after `getchar` and the source must guess before it. A
+  forward simulation cannot; with late realization there is nothing to
+  guess.
+
+*The answer to the test of decision 4:* ghosts justify nothing that
+late realization does not. Every run of the ghost model that is not
+stuck is a run of the late-realization model: a block placed at its
+allocation is a block realized later at an address that happens to be
+still free, and a ghost is a block that is never realized. So as a
+model of the source the ghost model has fewer behaviours and justifies
+fewer passes, and the proof of `mem2reg` is the same in both ("this
+block is never realized").
+
+*Where the two differ, and the coexistence constraint (Q24, open).*
+They differ only in the runs where realization takes an address that
+another block held while this one was alive:
+
+```
+p = alloca
+q = malloc(8)
+x = ptrtoaddr q
+free(q)
+y = ptrtoaddr p
+```
+
+By the rule of decision 30 as worded above, `p` is realized at an
+address that is "free, aligned and consistent with the record", and
+the record holds only the pairs that were compared. So `x == y` is
+possible although `p` and `q` were alive together. Two consequences:
+
+- the source has runs that no machine has, and with them UB that no
+  machine reaches. This is the objection made above to not recording
+  disequalities;
+- moving an observation of an address later, past a `free` or a call,
+  is not a refinement: the target, realizing late, can take an address
+  that the source, realizing early, could not. LLVM treats these casts
+  as pure and does sink them.
+
+The constraint that would close this, the *coexistence constraint*:
+realization avoids every address that was occupied, at any time since
+this block was allocated, by another block. In terms of the record:
+when a block is realized or allocated with an address, a disequality
+is recorded against every live block that has no address yet, as if
+the two had been compared. In infinite memory this is still finitely
+many constraints, so an address always exists.
+
+- *Conjecture:* with it, the late-realization model has exactly the
+  runs of the ghost model that are not stuck. The guess at the
+  allocation is then the way the specification can explain the model,
+  and late realization is its realization, deadlock-free and given by
+  handlers: the same split as decision 19 for UB. `Eq/LiveSim.v` is
+  the place to state that the two agree.
+- *The price:* sinking an `alloca` past a deallocation is no longer
+  justified, nor is a slot that is assigned late and reuses space, nor
+  whatever stack colouring the unconstrained rule would have given
+  (O1, "address reuse across lifetimes"). That is correct if LLVM
+  fixes the address of a block at its allocation, which is what these
+  notes have assumed.
+- *To check before deciding:* what Kang et al. do at realization, and
+  whether LLVM sinks an `alloca` past a deallocation anywhere
+  (`CodeExtractor` moves allocas into an outlined region, from memory).
+
+*Recommendation, not yet a decision:* keep late realization as the
+realization for C28, add the coexistence constraint, and word the
+specification with the guess.
 
 ### O11. The reference definition
 
@@ -1806,7 +1941,8 @@ sequential.
 
 ## 7. Questions and their answers
 
-All closed. The full answers are the decisions of section 10.
+All closed except Q24, added on 2026-12-17. The full answers are the
+decisions of section 10.
 
 | | Question | Answer | Decision |
 |---|---|---|---|
@@ -1835,6 +1971,7 @@ All closed. The full answers are the decisions of section 10.
 | Q21 | Exposure elision | questions match directionally; passes must not reduce exposure; the narrow case open | 24 |
 | Q22 | `volatile`; unknown intrinsics | left out; fail as unsupported | 9 |
 | Q23 | Erase all provenance at the boundary? | yes; reconstructed as for `inttoptr` | 14 |
+| Q24 | Must realization avoid the addresses that other blocks held while the block was alive (the coexistence constraint)? | **open**; recommended yes (O10, "The ghost as a guess at the allocation") | |
 
 Open after the questions: the `malloc` inconsistency of 3.5; whether
 "2 expected" in the exposure experiment is the RFC's final word
@@ -2273,7 +2410,7 @@ while stage 1 is under way.
 
 | | Change | Depends on | State |
 |---|---|---|---|
-| C28 | A memory model that justifies `mem2reg` and the removal of dead allocations, of an unused `malloc` as of a dead `alloca`, by one mechanism, and with them the elision of exposure for a block whose address is never observed (decision 24). Direction (decision 26): blocks with no address until it is observed, after Kang et al.; pointer comparisons as in decision 30 (recorded disequalities; O10); twin allocation as the alternative. With the convention of decision 28 this is what `mem2reg` needs. Directly after C19, and designed with it. | decisions 11, 26 and 29 | decided; stage 1b |
+| C28 | A memory model that justifies `mem2reg` and the removal of dead allocations, of an unused `malloc` as of a dead `alloca`, by one mechanism, and with them the elision of exposure for a block whose address is never observed (decision 24). Direction (decision 26): blocks with no address until it is observed, after Kang et al.; pointer comparisons as in decision 30 (recorded disequalities; O10); twin allocation as the alternative. With the convention of decision 28 this is what `mem2reg` needs. Directly after C19, and designed with it. The rule for realization waits for Q24 (the coexistence constraint). | decisions 11, 26 and 29 | decided; stage 1b; Q24 open |
 | C45 | Functions as blocks of their own kind (not readable, not writable, never freed), in place of the `alloca` of a pointer-sized block in `allocate_declaration`; the function table keyed by allocation id and `lookup_defn` by provenance, a call through any other pointer being UB; function addresses unrealized until observed. | decision 31; C19 for the lookup by provenance, C28 for the unrealized addresses | decided; the block kind and the lookup with stage 1, the rest with stage 1b |
 
 ### Stage 2: the boundary
