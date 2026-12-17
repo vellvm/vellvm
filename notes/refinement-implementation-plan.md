@@ -140,6 +140,8 @@ Done on `series-P-provenance`, in order:
 | `3c360169` | a pointer made of the bytes of several has the join of their provenances (C47) |
 | `68c8da2d` | the access check ranges over the members of a provenance (C47) |
 | `e4328ac7` | tests: pointers made of the bytes of two casts |
+| `f7d92a76` | the provenance of an `inttoptr` pointer is a choice, read by late binding (C48, first half; no change of behaviour) |
+| `b2833b62` | `ProvE`; `memM_tree` with the reading of the choice as a parameter; `memM_angel`, `interp_mcfg_angel` (C48, second half) |
 
 **The relational library is done,** as series K on `series-K-memrel`.
 It was item 1 of what remained of series P.
@@ -199,14 +201,17 @@ after series V. What stays in series P, in order:
    joins the provenances of the bytes. A definition at both levels;
    the tests of `tests/ub/provenance-rfc.ll` gain the case of two casts
    whose bytes are mixed.
-2. C48: `ProvE`, the angel in the model. `Cexposed_prov` gets its role
-   here: the model answers it with an exposed object or none, and it
-   is the choice with `ch_angelic` true in `model_sem`; the interpreter
-   answers it with a fresh variable and its candidates. The executable
-   is today `refine` of the model's tree, which resolves branches and
-   leaves events, so it has to be built over its own reading of the
-   choice: the memory handler becomes a parameter of the stack. The
-   angelic cases of `mem_rel_model` and `mem_rel_exec` come with this.
+2. *Done (the two commits above), without theorems.* C48: `ProvE`,
+   the angel in the model. `inttoptr` asks the choice `Cexposed_prov`,
+   which has two readings: late binding (`memM_model`, and so
+   `interp_mcfg` and the executable, all unchanged) and the angel
+   (`memM_angel`, `interp_mcfg_angel`, on a signature with `ProvE`).
+   The stack was not made generic in its handler: the angel has a
+   second stack that reuses the handlers that do not touch the memory.
+   Every theorem is still about `interp_mcfg`. Left for C36: a
+   `choice_sem` for the angel, the predicate that marks `ProvE`, the
+   angelic cases of the adequacy theorems, and moving the statements to
+   the model with the angel.
 3. C49: the interpreter's rules that are new: the check that a
    lifetime marker is applied to the result of an `alloca` (decision
    34); the placement of an empty heap block as a block of size 1
