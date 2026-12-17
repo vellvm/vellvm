@@ -243,6 +243,11 @@ Section MemoryModel.
           | DVALUE_Base (DVALUE_Pointer a) => seal_object a
           | _ => merr "Sealing something that isn't an address."
           end
+      | Callee a =>
+          match a with
+          | DVALUE_Base (DVALUE_Pointer a) => function_key a
+          | _ => mub "Call through something that isn't an address."
+          end
       end.
 
   (** ** Memory-sensitive intrinsics *)
@@ -725,13 +730,6 @@ Section Implementation.
   Definition exposed_keys (al : Allocs) : list Z :=
     map fst (filter (fun '(_, r) => r.(ar_exposed)) (IM.elements al)).
 
-  (* The key of the one object or variable a provenance names, if any *)
-  Definition prov_key (pr : prov) : option Z :=
-    match prov_allocation_id pr with
-    | Some aid => allocation_id_key aid
-    | None => None
-    end.
-
   (* May the pointer [p] access a byte of the object [aid]?  It may when
      its provenance is that of the object.  Otherwise its provenance may
      be a variable ([inttoptr]): the access is allowed if the object is
@@ -948,6 +946,24 @@ Section Implementation.
     | None => ret tt
     end.
 
+  (* A call through [p]: the object at its address must be a function,
+     and [p] must be allowed to access it ([check_access]), as for a load.
+     So a pointer made by [inttoptr] may call a function that is exposed,
+     and from then on stands for it.  A function object has one byte, so
+     a pointer that finds it points to its start. *)
+  Definition Function_key (p : ptr) : memM Z :=
+    '(_, aid) <- read_byte_raw p "Call through a pointer to no object." ;;
+    check_access p aid "Call through a pointer with invalid provenance." ;;
+    al <- get_allocs ;;
+    match lookup_alloc aid al, allocation_id_key aid with
+    | Some r, Some k =>
+        match r.(ar_kind) with
+        | AK_Function => ret k
+        | _ => mub "Call through a pointer to an object that is not a function."
+        end
+    | _, _ => mub "Call through a pointer to an object that is not a function."
+    end.
+
   (** ** Exposure
 
       [ptrtoint] exposes the object its argument is based on.  A pointer
@@ -987,6 +1003,7 @@ Section Implementation.
       object_bounds := Object_bounds ;
       seal_object := Seal_object ;
       set_lifetime := Set_lifetime ;
+      function_key := Function_key ;
       expose := Expose ;
       inttoptr_prov := Inttoptr_prov
     |}.

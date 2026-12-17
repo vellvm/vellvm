@@ -569,8 +569,7 @@ Lemma I2F_check_access : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr 
 Proof.
   intros [z1 pr1] [z2 pr2] aid msg1 msg2 [HI ->]; unfold check_access; cbn.
   if2; [constructor; auto |].
-  change (@prov_key PInf pr2) with (@prov_key PFin pr2).
-  destruct (@prov_key PFin pr2) as [v |]; [| constructor].
+  destruct (prov_key pr2) as [v |]; [| constructor].
   destruct (option_map Z.of_N aid) as [o |]; [| constructor].
   constructor. intros σ1 σ2 Hσ. rewrite (i2f_st_exposed_candidates Hσ).
   if2; [apply I2F_app_exposed_candidates | constructor].
@@ -950,6 +949,23 @@ Proof.
   destruct t_from, t_to; constructor; auto.
 Qed.
 
+(* the same object at the address, so the same function *)
+Lemma I2F_Function_key : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State eq (Function_key p1) (Function_key p2).
+Proof.
+  intros p1 p2 Hp; unfold Function_key.
+  mbind; [apply I2F_read_byte_raw; exact Hp |].
+  intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
+  rewrite Haid.
+  mbind; [apply I2F_check_access; exact Hp |]. intros _ _ _.
+  mbind; [apply I2F_get_allocs |]. intros al1 al2 ->.
+  change (@lookup_alloc PInf aid2 al2) with (@lookup_alloc PFin aid2 al2).
+  destruct (@lookup_alloc PFin aid2 al2) as [r |]; [| constructor].
+  destruct (option_map Z.of_N aid2) as [k |]; [| constructor].
+  destruct (ar_kind r); constructor; reflexivity.
+Qed.
+
 (* [ptrtoint] exposes the object its argument is based on *)
 Lemma I2F_Expose : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p1 p2 ->
@@ -1082,8 +1098,8 @@ Theorem I2F_handle_memoryM :
       (@handle_memoryM PInf _ T1 e1) (@handle_memoryM PFin _ T2 e2).
 Proof.
   intros T1 T2 e1 e2 H.
-  destruct e1 as [ | | k1 t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1 | t1 a1 vs1 r1 | a1];
-    destruct e2 as [ | | k2 t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2 | t2 a2 vs2 r2 | a2];
+  destruct e1 as [ | | k1 t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1 | t1 a1 vs1 r1 | a1 | a1];
+    destruct e2 as [ | | k2 t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2 | t2 a2 vs2 r2 | a2 | a2];
     cbn in H; try contradiction; unfold handle_memoryM.
   - (* MemPush *)
     eapply I2F_memS_mono; [ | apply I2F_Mempush]. intros; exact I.
@@ -1132,6 +1148,11 @@ Proof.
     destruct H as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs]; try apply I2F_Merr.
     destruct Hb as [p1 p2 Hp | | | | | | | ]; try apply I2F_Merr.
     eapply I2F_memS_mono; [ | apply (I2F_Seal_object _ _ Hp)]. intros; exact I.
+  - (* Callee *)
+    unfold F2I_dvalue in H.
+    destruct H as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs]; try apply I2F_Mub_l.
+    destruct Hb as [p1 p2 Hp | | | | | | | ]; try apply I2F_Mub_l.
+    eapply I2F_memS_mono; [ | apply (I2F_Function_key _ _ Hp)]. intros x y ->; reflexivity.
 Qed.
 
 (** ** [handle_intrinsicM] (memcpy/memset/malloc/free) *)

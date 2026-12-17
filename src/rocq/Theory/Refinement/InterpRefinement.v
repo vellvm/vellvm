@@ -271,14 +271,14 @@ Section Denotation.
 
   (** *** The knot of the calls
 
-      Two tables of functions that define the same addresses, with
+      Two tables of functions that define the same functions, with
       related bodies, give related programs. *)
   Definition fd_refine (f g : function_denotation) : Prop :=
     forall cc dt args, refine_cfg eq (f cc dt args) (g cc dt args).
 
   Definition table_refine (fd1 fd2 : fn_table function_denotation) : Prop :=
-    forall fv,
-      match lookup_defn fv fd1, lookup_defn fv fd2 with
+    forall k,
+      match fn_table_find k fd1, fn_table_find k fd2 with
       | Some f, Some g => fd_refine f g
       | None, None => True
       | _, _ => False
@@ -291,7 +291,8 @@ Section Denotation.
       match call with
       | Call dt cc fv args =>
           (EOU_to_ctree (check_callee fv) : CFGtop unit);;
-          match lookup_defn fv fundefs with
+          k <- callee fv;;
+          match fn_table_find k fundefs with
           | Some f_den => f_den cc dt args
           | None => (fun x => inr (snd x)) <$> external_call tt dt fv args
           end
@@ -303,8 +304,10 @@ Section Denotation.
   Proof.
     intros TR. destruct c as [dt cc fv args]. unfold call_body, refine_cfg.
     eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros [] ? <-. specialize (TR fv).
-    destruct (lookup_defn fv fd1), (lookup_defn fv fd2); try contradiction.
+    intros [] ? <-.
+    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
+    intros k ? <-. specialize (TR k).
+    destruct (fn_table_find k fd1), (fn_table_find k fd2); try contradiction.
     - apply TR.
     - apply wsim_Lvrel_refl. intros ?; reflexivity.
   Qed.
@@ -378,22 +381,13 @@ Section Denotation.
     Forall2 (fun x y => fst x = fst y /\ fd_refine (snd x) (snd y)) l1 l2 ->
     table_refine (fn_table_of_list l1) (fn_table_of_list l2).
   Proof.
-    intros HF.
-    assert (H : forall z,
-               match fn_table_find z (fn_table_of_list l1),
-                     fn_table_find z (fn_table_of_list l2) with
-               | Some f, Some g => fd_refine f g
-               | None, None => True
-               | _, _ => False
-               end).
-    { induction HF as [| [z1 f] [z2 g] l1 l2 [EQ HR] _ IH]; intros z; cbn.
-      - destruct z as [| q |]; cbn; auto. destruct q; cbn; auto.
-      - cbn in EQ, HR. subst z2. destruct z1 as [| p |]; try apply IH.
-        destruct z as [| q |]; cbn; auto.
-        rewrite !fn_table_find_add_pos_eq. destruct (Pos.eqb p q); [exact HR |].
-        apply (IH (Zpos q)). }
-    intros fv. unfold lookup_defn.
-    destruct fv as [[] | |]; cbn; auto; apply H.
+    intros HF. unfold table_refine.
+    induction HF as [| [z1 f] [z2 g] l1 l2 [EQ HR] _ IH]; intros z; cbn.
+    - destruct z as [| q |]; cbn; auto. destruct q; cbn; auto.
+    - cbn in EQ, HR. subst z2. destruct z1 as [| p |]; try apply IH.
+      destruct z as [| q |]; cbn; auto.
+      rewrite !fn_table_find_add_pos_eq. destruct (Pos.eqb p q); [exact HR |].
+      apply (IH (Zpos q)).
   Qed.
 
   (** *** A refinement of the functions is a refinement of the models *)

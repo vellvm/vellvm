@@ -245,13 +245,23 @@ Section withParams.
    Denotes a function and returns its pointer.
    *)
 
+  (* The entry of a function in the table of [denote_mcfg]: under the key
+     of the allocation id of its object, which is the provenance of the
+     pointer [build_global_environment] gave it. *)
+  Definition function_entry (fid : function_id) (p : ptr) (den : function_denotation)
+    : MCFGtop (Z * function_denotation) :=
+    match prov_key (ptr_provenance p) with
+    | Some k => ret (k, den)
+    | None => raise ("function_entry: the address of " ++ show_raw_id fid ++ " names no object, should not happen.")
+    end.
+
   Definition address_one_function (df : definition dtyp (CFG.cfg dtyp))
     : MCFGtop (Z * function_denotation) :=
     let fid := (dc_name (df_prototype df)) in
     fv <- gread fid ;;
     match fv with
     | DVALUE_Base (DVALUE_Pointer p) =>
-        ret (ptr_to_int p, denote_function df)
+        function_entry fid p (denote_function df)
     | _ => raise "address_one_function: invalid address, should not happen."
     end.
 
@@ -264,7 +274,7 @@ Section withParams.
     fv <- gread fid ;;
     match fv with
     | DVALUE_Base (DVALUE_Pointer p) =>
-        ret (ptr_to_int p, den)
+        function_entry fid p den
     | _ => raise "address_one_library_function: invalid address, should not happen."
     end.
 

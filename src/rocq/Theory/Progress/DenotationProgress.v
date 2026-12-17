@@ -99,7 +99,8 @@ Create HintDb nostuck.
 
 Ltac ns_unfold :=
   progress unfold lread, lwrite, gread, gwrite, load, store, alloca, conv,
-    in_bounds, seal, mem_push, mem_pop, stack_push, stack_pop, stack_raise,
+    in_bounds, seal, callee, mem_push, mem_pop, stack_push, stack_pop,
+    stack_raise,
     stack_get_exc, call, external_call, io_stdout, io_stderr, intrinsic,
     raise, raiseUB, raiseOOM, raiseLLVM.
 
@@ -419,9 +420,8 @@ Section Denotation.
     intros GT. unfold denote_mcfg. apply nostuck_mrecS.
     intros Y [dt' cc fv' args'].
     eapply nostuck_bind_weak; [apply ns_lift |]. intros _.
-    destruct (lookup_defn fv' fundefs) as [fd |] eqn:LK; [| ns_auto].
-    unfold lookup_defn in LK.
-    destruct fv' as [[] | |]; try discriminate.
+    eapply nostuck_bind_weak; [ns_auto |]. intros k.
+    destruct (fn_table_find k fundefs) as [fd |] eqn:LK; [| ns_auto].
     eapply GT; eassumption.
   Qed.
 
@@ -464,13 +464,21 @@ Section TopLevel.
   Lemma ns_build_main_args args : ns (build_main_args args).
   Proof. unfold build_main_args, allocate_args. ns_auto. Qed.
 
+  Lemma good_function_entry fid p den :
+    good_den den ->
+    nostuck ch_draw (fun p => good_den (snd p)) (function_entry fid p den).
+  Proof.
+    intros G. unfold function_entry.
+    destruct (prov_key _); [apply nostuck_ret; exact G | apply nostuck_vis; intros []].
+  Qed.
+
   Lemma good_address_one_function df :
     nostuck ch_draw (fun p => good_den (snd p)) (address_one_function df).
   Proof.
     unfold address_one_function.
     eapply nostuck_bind_weak; [ns_auto |].
     intros fv. destruct fv as [[] | |]; try (apply nostuck_vis; intros []).
-    apply nostuck_ret. apply good_denote_function.
+    apply good_function_entry, good_denote_function.
   Qed.
 
   Lemma good_address_one_library_function decls p :
@@ -480,7 +488,7 @@ Section TopLevel.
     intros HIn. unfold address_one_library_function. destruct p as [fid den].
     eapply nostuck_bind_weak; [ns_auto |].
     intros fv. destruct fv as [[] | |]; try (apply nostuck_vis; intros []).
-    apply nostuck_ret.
+    apply good_function_entry.
     exact (proj1 (Forall_forall _ _) (good_library_functions decls) _ HIn).
   Qed.
 

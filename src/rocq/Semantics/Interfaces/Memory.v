@@ -227,6 +227,9 @@ Class MemoryModelPrimitives {Pa : Params} :=
     seal_object : ptr -> memM unit ;
     (* [llvm.lifetime.start] ([true]) and [llvm.lifetime.end] ([false]) *)
     set_lifetime : bool -> ptr -> memM unit ;
+    (* The key of the function object the pointer may access; undefined
+       behaviour if there is none. *)
+    function_key : ptr -> memM Z ;
 
     (** Exposure *)
     (* [ptrtoint]: the object the pointer is based on becomes exposed. *)

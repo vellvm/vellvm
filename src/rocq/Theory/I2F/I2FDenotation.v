@@ -323,7 +323,7 @@ Section I2F.
       constructor. exact I.
   Qed.
 
-  (* two tables that define the same addresses, with related functions *)
+  (* two tables that define the same functions, with related bodies *)
   Definition F2I_table
     (fd1 : fn_table (@function_denotation PF)) (fd2 : fn_table (@function_denotation PI)) : Prop :=
     forall z,
@@ -332,20 +332,6 @@ Section I2F.
       | None, None => True
       | _, _ => False
       end.
-
-  Lemma F2I_lookup_defn fd1 fd2 fv fv' :
-    F2I_table fd1 fd2 ->
-    F2I_dvalue (dl := dl) fv fv' ->
-    match lookup_defn (Pa := PF) fv fd1, lookup_defn (Pa := PI) fv' fd2 with
-    | Some f, Some g => F2I_fd f g
-    | None, None => True
-    | _, _ => False
-    end.
-  Proof.
-    intros HT HV. inversion HV as [b b' HBs | |]; subst; cbn; auto.
-    inversion HBs as [q p HP | | | | | | |]; subst; cbn; auto.
-    pose proof (I2F_Addr_ptr_to_int _ _ HP) as E. cbn in E. rewrite E. apply HT.
-  Qed.
 
   Lemma F2I_table_of_list
     (l1 : list (Z * @function_denotation PF)) (l2 : list (Z * @function_denotation PI)) :
@@ -361,6 +347,17 @@ Section I2F.
       apply (IH (Zpos q)).
   Qed.
 
+  (* which function a pointer calls: the same on both sides *)
+  Lemma F2I_callee a a' :
+    F2I_dvalue (dl := dl) a a' ->
+    F2I_cfg (dl := dl) (@Logic.eq Z)
+      (callee (E := @CFGEtop PF) (B := @DrawB PF) a)
+      (callee (E := @CFGEtop PI) (B := @DrawB PI) a').
+  Proof.
+    intros H. unfold callee, CTree.trigger. f2i_event; auto.
+    intros k. exists k. reflexivity.
+  Qed.
+
   (* the body of a call *)
   Lemma F2I_call_body fd1 fd2 A B (d : @CallE PF A) (d' : @CallE PI B) :
     F2I_table fd1 fd2 ->
@@ -373,8 +370,10 @@ Section I2F.
     eapply F2I_cfg_bind with (SS := unit_rel);
       [apply F2I_cfg_lift, F2I_check_callee; exact HV |].
     intros _ _ _.
-    pose proof (F2I_lookup_defn HT HV) as HL.
-    destruct (lookup_defn fv fd1), (lookup_defn fv' fd2); try contradiction.
+    eapply F2I_cfg_bind with (SS := @Logic.eq Z); [apply F2I_callee; exact HV |].
+    intros k ? <-.
+    pose proof (HT k) as HL.
+    destruct (fn_table_find k fd1), (fn_table_find k fd2); try contradiction.
     - apply HL. exact HAs.
     - unfold CTree.map, external_call.
       eapply F2I_cfg_bind

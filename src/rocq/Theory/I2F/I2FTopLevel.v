@@ -269,6 +269,19 @@ Section I2F.
     (fun (x : Z * @function_denotation PF) (y : Z * @function_denotation PI) =>
        fst x = fst y /\ F2I_fd (dl := dl) (snd x) (snd y)).
 
+  (* the two pointers have the same provenance, so the same key *)
+  Lemma F2I_function_entry fid p p' d d' :
+    I2F_Addr (dl := dl) p p' ->
+    F2I_fd (dl := dl) d d' ->
+    F2I_top (dl := dl) FR
+      (function_entry (Pa := PF) fid p' d) (function_entry (Pa := PI) fid p d').
+  Proof.
+    destruct p as [z pr], p' as [z' pr']. intros [_ ->] Hd.
+    unfold function_entry. cbn.
+    destruct (prov_key pr'); [| apply F2I_top_raise].
+    apply F2I_top_ret. split; [reflexivity | exact Hd].
+  Qed.
+
   Lemma F2I_address_one_function df :
     F2I_top (dl := dl) FR
       (address_one_function (Pa := PF) df) (address_one_function (Pa := PI) df).
@@ -277,9 +290,7 @@ Section I2F.
     match goal with H : F2I_dvalue _ _ |- _ => red in H; destruct H as [b b' Hb | |] end;
       try apply F2I_top_raise.
     destruct Hb; try apply F2I_top_raise.
-    apply F2I_top_ret. split; cbn.
-    - symmetry. apply I2F_Addr_ptr_to_int. assumption.
-    - apply F2I_denote_function_all.
+    apply F2I_function_entry; [assumption | apply F2I_denote_function_all].
   Qed.
 
   Lemma F2I_address_one_library_function fid d d' :
@@ -292,9 +303,7 @@ Section I2F.
     match goal with H : F2I_dvalue _ _ |- _ => red in H; destruct H as [b b' Hb | |] end;
       try apply F2I_top_raise.
     destruct Hb; try apply F2I_top_raise.
-    apply F2I_top_ret. split; cbn.
-    - symmetry. apply I2F_Addr_ptr_to_int. assumption.
-    - exact Hd.
+    apply F2I_function_entry; assumption.
   Qed.
 
   (** ** The library functions *)

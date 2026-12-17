@@ -67,6 +67,14 @@ Class Provenance :=
     show_allocation_id : allocationId -> string;
   }.
 
+(* The key of the one object, or the one variable, that a provenance
+   names, if any *)
+Definition prov_key `{Provenance} (pr : prov) : option Z :=
+  match prov_allocation_id pr with
+  | Some aid => allocation_id_key aid
+  | None => None
+  end.
+
 Class ProvenanceTheory {P : Provenance} : Prop :=
   {
    

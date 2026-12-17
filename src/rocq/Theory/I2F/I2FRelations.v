@@ -261,6 +261,7 @@ Section I2F.
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
         t1 = t2 /\ F2I_dvalue a1 a2 /\ Forall2 F2I_dvalue vs1 vs2 /\ F2I_dvalue r1 r2
     | Seal a1, Seal a2 => F2I_dvalue a1 a2
+    | Callee a1, Callee a2 => F2I_dvalue a1 a2
     | _, _ => False
     end.
 
@@ -274,6 +275,7 @@ Section I2F.
     | Conv _ _ _ _, Conv _ _ _ _ => F2I_dvalue
     | InBounds _ _ _ _, InBounds _ _ _ _ => F2I_dvalue
     | Seal _, Seal _ => fun _ _ => True
+    | Callee _, Callee _ => @Logic.eq Z
     | _, _ => fun _ _ => False
     end.
 

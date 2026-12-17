@@ -290,6 +290,8 @@ Section I2F.
       destruct e, f; cbn in H |- *; try contradiction; intros x;
       first [ apply F2I_dvalue_total | apply F2I_exc_total | apply F2I_opt_total
             | exists tt; exact I
+            | (* the function a pointer calls *)
+              exists x; reflexivity
             | (* an external call *)
               destruct x as [[] v];
               destruct (F2I_dvalue_total (dl := dl) v) as [y Hy];

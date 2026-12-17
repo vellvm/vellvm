@@ -1087,13 +1087,6 @@ Section Denotation.
          that life in the "right" injection of the [_CFGtop_INTERNAL] effect
    *)
 
-  Definition lookup_defn (dv : dvalue) (m : fn_table function_denotation) : option function_denotation
-    := match dv with
-       | DVALUE_Base (DVALUE_Pointer addr) =>
-           fn_table_find (ptr_to_int addr) m
-       | _ => None
-       end.
-
   Definition denote_mcfg
     (fundefs : fn_table function_denotation) (dt : dtyp)
     (f_value : dvalue) (args : list (dtyp * dvalue)) : MCFGtop (dvalue + dvalue) :=
@@ -1103,7 +1096,11 @@ Section Denotation.
          | Call dt cc fv args =>
              (* UB through poison or null (see [check_callee]) *)
              lift (check_callee fv);;
-             match lookup_defn fv fundefs with
+             (* which function it is, is a question for the memory: the
+                table is indexed by the allocation ids of the functions,
+                not by their addresses *)
+             k <- callee fv;;
+             match fn_table_find k fundefs with
              | Some f_den => (* If the call is internal *)
                  (* [f_den] already produces [exc + dvalue] (see [denote_function]),
                     so the callee's unwind crosses the [mrec] knot as this value. *)

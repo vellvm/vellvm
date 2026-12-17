@@ -108,6 +108,11 @@ Section withParams.
     (* The object [a] points to becomes read-only.  Not an instruction: it
        ends the initialization of a [constant] global (see TopLevel.v). *)
     | Seal (a : dvalue) : MemoryE unit
+    (* The function that the pointer [a] may call: the key of the
+       allocation id of its object, under which the functions of the
+       program are found (see [denote_mcfg]).  Undefined behaviour unless
+       [a] may access a function object. *)
+    | Callee (a : dvalue) : MemoryE Z
   .
   
   Definition mem_push {E B} `{MemoryE -< E}                      : ctree E B _ := trigger MemPush.
@@ -118,6 +123,7 @@ Section withParams.
   Definition conv  {E B} `{MemoryE -< E} cv t_from v t_to     : ctree E B _ := trigger (Conv cv t_from v t_to).
   Definition in_bounds {E B} `{MemoryE -< E} t a vs r         : ctree E B _ := trigger (InBounds t a vs r).
   Definition seal  {E B} `{MemoryE -< E} a                    : ctree E B _ := trigger (Seal a).
+  Definition callee {E B} `{MemoryE -< E} a                   : ctree E B _ := trigger (Callee a).
   
   (* The choice resolving the non-determinism of [freeze]: an arbitrary value
      meant to be of type [dt].  It is a branching node of the tree, not an
