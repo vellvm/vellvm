@@ -1097,6 +1097,25 @@ Section MemoryByteFacts.
       reflexivity.
   Qed.
 
+  (** The bytes of one pointer are their own rebasing, and their
+      provenance is the pointer's. *)
+  Lemma rebase_byte_run : forall p (l : list N),
+      List.map (rebase_byte p) (List.map (BYTE_Pointer 8 p) l)
+      = List.map (BYTE_Pointer 8 p) l.
+  Proof.
+    intros p l; induction l as [| i l IH]; cbn [List.map]; [reflexivity |].
+    rewrite IH. cbn [rebase_byte]. unfold same_address.
+    rewrite Z.eqb_refl; reflexivity.
+  Qed.
+
+  Lemma bytes_prov_run : forall p (l : list N),
+      bytes_prov p (List.map (BYTE_Pointer 8 p) l) = ptr_provenance p.
+  Proof.
+    intros p l; unfold bytes_prov; induction l as [| i l IH]; cbn [List.map fold_right];
+      [reflexivity |].
+    rewrite IH. cbn [byte_prov]. apply prov_join_idem.
+  Qed.
+
   Lemma memory_bytes_to_pointer_run : forall p n,
       (0 < n)%nat ->
       N.of_nat n = store_size_dtyp (DTYPE_Base DTYPE_Pointer) ->
@@ -1104,14 +1123,16 @@ Section MemoryByteFacts.
       = raise_ret (NoPois p).
   Proof.
     intros p [| n'] Hn Hsz; [lia |].
+    pose proof (rebase_byte_run p (Nseq 0 (S n'))) as RB.
+    pose proof (bytes_prov_run p (Nseq 0 (S n'))) as BP.
+    pose proof (valid_pointer_bytes_run p (S n') 0) as VP.
     unfold memory_bytes_to_pointer.
-    cbn [Nseq List.map]; cbv beta iota.
-    change (BYTE_Pointer 8 p 0 :: List.map (BYTE_Pointer 8 p) (Nseq (N.succ 0) n'))
-      with (List.map (BYTE_Pointer 8 p) (Nseq 0 (S n'))).
-    rewrite valid_pointer_bytes_run.
+    cbn [Nseq List.map] in *; cbv beta iota.
+    rewrite RB, VP, BP.
     replace (0 + N.of_nat (S n'))%N
       with (store_size_dtyp (DTYPE_Base DTYPE_Pointer)) by lia.
-    rewrite N.eqb_refl; reflexivity.
+    rewrite N.eqb_refl; cbn.
+    erewrite int_to_ptr_ptr_to_int by reflexivity; reflexivity.
   Qed.
 
   Lemma read_base_block_pointer : forall p,

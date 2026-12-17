@@ -529,12 +529,54 @@ Section MemoryByte.
     zs <- map_monad memory_byte_to_Z dbs ;;
     NoPois <$> int_to_ptr (concat_bytes_Z zs) nil_prov.
 
+  (** The bytes of a pointer may come from several pointers with one
+      address: two [inttoptr] casts of the same integer, say.  They make a
+      pointer with that address, whose provenance admits what the
+      provenances of all of them admit ([prov_join]).
+
+      [rebase_byte p] reads a byte of a pointer with the address of [p] as
+      the same byte of [p], so that the test for the bytes of one pointer
+      ([valid_pointer_bytes]) serves; [bytes_prov] joins the provenances
+      of the pointers in the bytes. *)
+  Definition same_address (p q : ptr) : bool :=
+    Z.eqb (ptr_to_int p) (ptr_to_int q).
+
+  Definition rebase_bit (p : ptr) (b : memory_bit) : memory_bit :=
+    match b with
+    | Bit_ptr q i => if same_address p q then Bit_ptr p i else b
+    | _ => b
+    end.
+
+  Definition rebase_byte (p : ptr) (mb : memory_byte) : memory_byte :=
+    match mb with
+    | BYTE_Pointer q i => if same_address p q then BYTE_Pointer 8 p i else mb
+    | BYTE_Mixed bits => BYTE_Mixed 8 (List.map (rebase_bit p) bits)
+    | BYTE_I _ => mb
+    end.
+
+  Definition bit_prov (b : memory_bit) (pr : prov) : prov :=
+    match b with
+    | Bit_ptr q _ => prov_join (ptr_provenance q) pr
+    | _ => pr
+    end.
+
+  Definition byte_prov (mb : memory_byte) (pr : prov) : prov :=
+    match mb with
+    | BYTE_Pointer q _ => prov_join (ptr_provenance q) pr
+    | BYTE_Mixed bits => fold_right bit_prov pr bits
+    | BYTE_I _ => pr
+    end.
+
+  Definition bytes_prov (p : ptr) (dbs : list memory_byte) : prov :=
+    fold_right byte_prov (ptr_provenance p) dbs.
+
   Definition memory_bytes_to_pointer (dbs : list memory_byte) : EOUP ptr :=
     match dbs with
     | ((BYTE_Pointer p _) :: _)
     | ((BYTE_Mixed ((Bit_ptr p _)::_)) :: _) =>
-        v <- valid_pointer_bytes p 0 dbs ;;
-        if v then ret p else memory_bytes_to_address_ptr dbs
+        v <- valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) ;;
+        if v then NoPois <$> int_to_ptr (ptr_to_int p) (bytes_prov p dbs)
+        else memory_bytes_to_address_ptr dbs
     | _ => memory_bytes_to_address_ptr dbs
     end.
 

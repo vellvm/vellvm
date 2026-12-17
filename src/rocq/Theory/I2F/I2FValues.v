@@ -1439,24 +1439,106 @@ Proof.
     apply I2F_EOUP_fmap_NoPois, I2F_int_to_ptr.
 Qed.
 
+(** Related pointers have the same address and the same provenance, so
+    rebasing bytes on related pointers gives related bytes, and the
+    provenances of related bytes join to the same. *)
+Lemma I2F_Addr_ptr_to_int p p' :
+  I2F_Addr p p' -> @ptr_to_int _ _ (@P2I PInf) p = @ptr_to_int _ _ (@P2I PFin) p'.
+Proof.
+  destruct p as [z pr], p' as [i pr']; intros [HI ->]; red in HI; subst; reflexivity.
+Qed.
+
+Lemma I2F_Addr_ptr_provenance p p' :
+  I2F_Addr p p' -> @ptr_provenance _ (@PTR PInf) p = @ptr_provenance _ (@PTR PFin) p'.
+Proof.
+  destruct p as [z pr], p' as [i pr']; intros [HI ->]; reflexivity.
+Qed.
+
+Lemma I2F_same_address p p' q q' :
+  I2F_Addr p p' -> I2F_Addr q q' ->
+  @same_address PInf p q = @same_address PFin p' q'.
+Proof.
+  intros HP HQ; unfold same_address.
+  now rewrite (I2F_Addr_ptr_to_int _ _ HP), (I2F_Addr_ptr_to_int _ _ HQ).
+Qed.
+
+Lemma I2F_rebase_bit p p' b b' :
+  I2F_Addr p p' -> I2F_memory_bit b b' ->
+  I2F_memory_bit (@rebase_bit PInf p b) (@rebase_bit PFin p' b').
+Proof.
+  intros HP HB; inversion HB as [q q' j HQ | |]; subst; cbn [rebase_bit]; auto.
+  rewrite (I2F_same_address _ _ _ _ HP HQ).
+  destruct (same_address p' q'); constructor; auto.
+Qed.
+
+Lemma I2F_rebase_byte p p' b b' :
+  I2F_Addr p p' -> I2F_memory_byte b b' ->
+  I2F_memory_byte (@rebase_byte PInf p b) (@rebase_byte PFin p' b').
+Proof.
+  intros HP HB; red in HB; inversion HB as [x | q q' n HQ | bits bits' FB]; subst;
+    cbn [rebase_byte]; red.
+  - constructor.
+  - rewrite (I2F_same_address _ _ _ _ HP HQ).
+    destruct (same_address p' q'); constructor; auto.
+  - constructor. clear HB. induction FB; cbn [List.map]; constructor; auto.
+    now apply I2F_rebase_bit.
+Qed.
+
+Lemma I2F_bit_prov b b' pr :
+  I2F_memory_bit b b' -> @bit_prov PInf b pr = @bit_prov PFin b' pr.
+Proof.
+  intros HB; inversion HB as [q q' j HQ | |]; subst; cbn [bit_prov]; auto.
+  now rewrite (I2F_Addr_ptr_provenance _ _ HQ).
+Qed.
+
+Lemma I2F_byte_prov b b' pr :
+  I2F_memory_byte b b' -> @byte_prov PInf b pr = @byte_prov PFin b' pr.
+Proof.
+  intros HB; red in HB; inversion HB as [x | q q' n HQ | bits bits' FB]; subst;
+    cbn [byte_prov].
+  - reflexivity.
+  - now rewrite (I2F_Addr_ptr_provenance _ _ HQ).
+  - clear HB. induction FB as [| c c' cs cs' HC FC IH]; cbn [fold_right]; [reflexivity |].
+    rewrite IH. now apply I2F_bit_prov.
+Qed.
+
+Lemma I2F_bytes_prov p p' dbs dbs' :
+  I2F_Addr p p' -> Forall2 I2F_memory_byte dbs dbs' ->
+  @bytes_prov PInf p dbs = @bytes_prov PFin p' dbs'.
+Proof.
+  intros HP F; unfold bytes_prov.
+  induction F; cbn [fold_right]; [now apply I2F_Addr_ptr_provenance |].
+  rewrite IHF. now apply I2F_byte_prov.
+Qed.
+
 Lemma I2F_EOUP_memory_bytes_to_pointer dbs dbs'
   (F : Forall2 I2F_memory_byte dbs dbs') :
   I2F_EOUP I2F_Addr (memory_bytes_to_pointer dbs) (memory_bytes_to_pointer dbs').
 Proof.
   pose proof (I2F_EOUP_memory_bytes_to_address_ptr F) as HA.
+  assert (HJ : forall q q', I2F_Addr q q' ->
+     I2F_EOUP I2F_Addr
+       (v <- @valid_pointer_bytes PInf q 0 (List.map (rebase_byte q) dbs) ;;
+        if v then NoPois <$> int_to_ptr (ptr_to_int q) (bytes_prov q dbs)
+        else memory_bytes_to_address_ptr dbs)
+       (v <- @valid_pointer_bytes PFin q' 0 (List.map (rebase_byte q') dbs') ;;
+        if v then NoPois <$> int_to_ptr (ptr_to_int q') (bytes_prov q' dbs')
+        else memory_bytes_to_address_ptr dbs')).
+  { intros q q' HQ.
+    eapply I2F_EOUP_bind with (RA:=Logic.eq).
+    - apply I2F_EOUP_valid_pointer_bytes; auto.
+      clear HA; induction F; cbn [List.map]; constructor; auto.
+      now apply I2F_rebase_byte.
+    - intros a1 a2 ->. destruct a2; [| exact HA].
+      rewrite (I2F_Addr_ptr_to_int _ _ HQ), (I2F_bytes_prov _ _ HQ F).
+      apply I2F_EOUP_fmap_NoPois, I2F_int_to_ptr. }
   unfold memory_bytes_to_pointer.
   inversion F as [| b b' bs bs' HB FT]; subst; [exact HA |].
   red in HB; inversion HB as [x | q q' n HQ | bits bits' FB]; subst; try exact HA.
-  - eapply I2F_EOUP_bind with (RA:=Logic.eq).
-    apply I2F_EOUP_valid_pointer_bytes; auto.
-    intros; subst.
-    destruct a2; [constructor; auto | exact HA].
+  - now apply HJ.
   - inversion FB as [| c c' cs cs' HC FC]; subst; try exact HA.
     inversion HC as [q q' j HQ | |]; subst; try exact HA.
-    eapply I2F_EOUP_bind with (RA:=Logic.eq).
-    apply I2F_EOUP_valid_pointer_bytes; auto.
-    intros; subst.
-    destruct a2; [constructor; auto | exact HA].
+    now apply HJ.
 Qed.      
       
 
