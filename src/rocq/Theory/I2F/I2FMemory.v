@@ -569,10 +569,12 @@ Lemma I2F_check_access : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr 
 Proof.
   intros [z1 pr1] [z2 pr2] aid msg1 msg2 [HI ->]; unfold check_access; cbn.
   if2; [constructor; auto |].
-  destruct (prov_key pr2) as [v |]; [| constructor].
+  destruct pr2 as [[| n l] |]; cbn; try (constructor; fail).
   destruct (option_map Z.of_N aid) as [o |]; [| constructor].
   constructor. intros σ1 σ2 Hσ. rewrite (i2f_st_exposed_candidates Hσ).
-  if2; [apply I2F_app_exposed_candidates | constructor].
+  if2; [| constructor].
+  exact (I2F_app_exposed_candidates
+           (fun ec => fold_right (narrow_candidates o) ec (Z.of_N n :: List.map Z.of_N l))).
 Qed.
 
 Lemma I2F_Read_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),

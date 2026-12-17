@@ -730,20 +730,32 @@ Section Implementation.
   Definition exposed_keys (al : Allocs) : list Z :=
     map fst (filter (fun '(_, r) => r.(ar_exposed)) (IM.elements al)).
 
+  (* Can the provenance with key [v] stand for the object with key [o]?
+     It can when it is the provenance of that object, or a provenance
+     variable ([inttoptr]) with the object among its candidates.  The
+     provenance of another object is a variable with no candidates. *)
+  Definition can_stand_for (ec : ExposedCandidates) (o v : Z) : bool :=
+    Z.eqb v o || existsb (Z.eqb o) (candidates v ec).
+
+  (* From now on the provenance variable [v] stands for the object [o]
+     only: its candidates are narrowed to [o].  The provenance of [o]
+     itself is no variable and has no entry. *)
+  Definition narrow_candidates (o v : Z) (ec : ExposedCandidates) : ExposedCandidates :=
+    if Z.eqb v o then ec else IM.add v [o] ec.
+
   (* May the pointer [p] access a byte of the object [aid]?  It may when
      its provenance is that of the object.  Otherwise its provenance may
-     be a variable ([inttoptr]): the access is allowed if the object is
-     one of its candidates, and from then on the variable stands for that
-     object only.  The provenance of another object is a variable with no
-     candidates. *)
+     hold provenance variables: the access is allowed if every member
+     of it can stand for the object, and from then on each of the
+     variables stands for that object only. *)
   Definition check_access (p : ptr) (aid : allocationId) (msg : string) : memM unit :=
     if access_allowed (ptr_provenance p) aid then ret tt
     else
-      match prov_key (ptr_provenance p), allocation_id_key aid with
-      | Some v, Some o =>
+      match prov_keys (ptr_provenance p), allocation_id_key aid with
+      | (_ :: _) as vs, Some o =>
           ec <- get_exposed_candidates ;;
-          if existsb (Z.eqb o) (candidates v ec)
-          then app_exposed_candidates (IM.add v [o])
+          if forallb (can_stand_for ec o) vs
+          then app_exposed_candidates (fun ec => fold_right (narrow_candidates o) ec vs)
           else mub msg
       | _, _ => mub msg
       end.
