@@ -232,10 +232,10 @@ Section I2F.
       (store (E := @CFGEtop PI) (B := @DrawB PI) dt a' v').
   Proof. intros H H'. unfold store. cevent. Qed.
 
-  Lemma F2I_alloca dt n al :
+  Lemma F2I_alloca k dt n al :
     F2I_cfg (dl := dl) (@F2I_dvalue dl)
-      (alloca (Pa := PF) (E := @CFGEtop PF) (B := @DrawB PF) dt n al)
-      (alloca (Pa := PI) (E := @CFGEtop PI) (B := @DrawB PI) dt n al).
+      (alloca (Pa := PF) (E := @CFGEtop PF) (B := @DrawB PF) k dt n al)
+      (alloca (Pa := PI) (E := @CFGEtop PI) (B := @DrawB PI) k dt n al).
   Proof. unfold alloca. cevent. Qed.
 
   Lemma F2I_intrinsic dt f vs vs' va va' :

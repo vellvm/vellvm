@@ -699,59 +699,39 @@ Ltac rec_eq H := intros ?; apply set_alloc_eq; exact (I2F_Addr_to_int _ _ H).
 Lemma I2F_Addr_null : I2F_Addr (@null _ (@PTR PInf)) (@null _ (@PTR PFin)).
 Proof. split; reflexivity. Qed.
 
-Lemma I2F_Allocate_bytes_with_pr : forall
-    (init_bytes1 : list (@memory_byte PInf)) (init_bytes2 : list (@memory_byte PFin)),
-    Forall2 I2F_memory_byte init_bytes1 init_bytes2 ->
-    forall align pr,
-    I2F_memS I2F_State I2F_Addr
-      (@Allocate_bytes_with_pr PInf init_bytes1 align pr)
-      (@Allocate_bytes_with_pr PFin init_bytes2 align pr).
+Lemma I2F_place_alloc : forall kind size align,
+    I2F_memS I2F_State eq (place_alloc (Pa := PInf) kind size align) (place_alloc (Pa := PFin) kind size align).
 Proof.
-  intros init_bytes1 init_bytes2 Hbytes align pr; unfold Allocate_bytes_with_pr.
-  rewrite (Forall2_length_N Hbytes).
-  mbind; [apply I2F_get_frame_stack |].
-  intros fs1 fs2 Hfs.
-  eapply I2F_memS_bind with (RX := eq).
-  { destruct Hfs.
-    - mbind; [apply I2F_memS_next_key |]. intros a1 a2 ->. constructor; reflexivity.
-    - destruct (_ =? 0)%N.
-      + mbind; [apply I2F_memS_next_key |]. intros a1 a2 ->. constructor; reflexivity.
-      + mbind; [apply I2F_memS_place |]. intros a1 a2 ->. constructor; reflexivity. }
-  intros [k1 pl1] [k2 pl2] EQ. inversion EQ; subst. clear EQ.
-  destruct pl2 as [addr |].
-  - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
-    intros ptr1 ptr2 Hptr.
-    mbind; [apply I2F_memS_lift, I2F_get_consecutive_ptrs; exact Hptr |].
-    intros ptrs1 ptrs2 Hptrs.
-    mbind; [apply I2F_add_block_to_stack; auto |].
-    intros _ _ _.
-    mbind; [apply I2F_app_allocs; rec_eq Hptr |].
-    intros _ _ _. constructor; exact Hptr.
-  - constructor.
+  intros kind size align; unfold place_alloc.
+  destruct kind; [destruct (_ =? 0)%N | |];
+    first [ apply I2F_memS_place
+          | mbind; [apply I2F_memS_next_key |]; intros a1 a2 ->; constructor; reflexivity ].
 Qed.
 
-Lemma I2F_Malloc_bytes_with_pr : forall
+Lemma I2F_Allocate_bytes_with_pr : forall kind
     (init_bytes1 : list (@memory_byte PInf)) (init_bytes2 : list (@memory_byte PFin)),
     Forall2 I2F_memory_byte init_bytes1 init_bytes2 ->
     forall align pr,
     I2F_memS I2F_State I2F_Addr
-      (@Malloc_bytes_with_pr PInf init_bytes1 align pr)
-      (@Malloc_bytes_with_pr PFin init_bytes2 align pr).
+      (@Allocate_bytes_with_pr PInf kind init_bytes1 align pr)
+      (@Allocate_bytes_with_pr PFin kind init_bytes2 align pr).
 Proof.
-  intros init_bytes1 init_bytes2 Hbytes align pr; unfold Malloc_bytes_with_pr.
+  intros kind init_bytes1 init_bytes2 Hbytes align pr; unfold Allocate_bytes_with_pr.
   rewrite (Forall2_length_N Hbytes).
-  mbind; [apply I2F_memS_place |].
+  mbind; [apply I2F_place_alloc |].
   intros pl1 pl2 ->.
   destruct pl2 as [addr |].
   - mbind; [apply I2F_memS_lift, I2F_int_to_ptr |].
     intros ptr1 ptr2 Hptr.
     mbind; [apply I2F_memS_lift, I2F_get_consecutive_ptrs; exact Hptr |].
     intros ptrs1 ptrs2 Hptrs.
-    mbind; [apply I2F_add_block_to_heap; auto |].
+    mbind; [unfold add_block_of_kind; destruct kind;
+            [apply I2F_add_block_to_stack | apply I2F_add_block_to_heap
+            | apply I2F_add_block_to_stack]; auto |].
     intros _ _ _.
     mbind; [apply I2F_app_allocs; rec_eq Hptr |].
     intros _ _ _. constructor; exact Hptr.
-  - constructor. apply I2F_Addr_null.
+  - destruct kind; constructor. apply I2F_Addr_null.
 Qed.
 
 Lemma I2F_push_frame_stack :
@@ -929,24 +909,24 @@ Proof.
   apply I2F_write_bytes; auto.
 Qed.
 
-Lemma I2F_allocate_bytes : forall
+Lemma I2F_allocate_bytes : forall kind
     (init_bytes1 : list (@memory_byte PInf)) (init_bytes2 : list (@memory_byte PFin)),
     Forall2 I2F_memory_byte init_bytes1 init_bytes2 ->
     forall align,
     I2F_memS I2F_State I2F_Addr
-      (@allocate_bytes PInf _ init_bytes1 align) (@allocate_bytes PFin _ init_bytes2 align).
+      (@allocate_bytes PInf _ kind init_bytes1 align) (@allocate_bytes PFin _ kind init_bytes2 align).
 Proof.
-  intros init_bytes1 init_bytes2 Hbytes align; unfold allocate_bytes.
+  intros kind init_bytes1 init_bytes2 Hbytes align; unfold allocate_bytes.
   eapply I2F_memS_bind; [apply I2F_memS_fresh_prov |].
   intros pr1 pr2 ->.
   apply I2F_Allocate_bytes_with_pr; auto.
 Qed.
 
-Lemma I2F_allocate_dtyp : forall dt num_elements align,
+Lemma I2F_allocate_dtyp : forall kind dt num_elements align,
     I2F_memS I2F_State I2F_Addr
-      (@allocate_dtyp PInf _ dt num_elements align) (@allocate_dtyp PFin _ dt num_elements align).
+      (@allocate_dtyp PInf _ kind dt num_elements align) (@allocate_dtyp PFin _ kind dt num_elements align).
 Proof.
-  intros dt num_elements align; unfold allocate_dtyp.
+  intros kind dt num_elements align; unfold allocate_dtyp.
   destruct (dtyp_eqb dt DTYPE_Void).
   - constructor.
   - apply I2F_allocate_bytes.
@@ -1098,15 +1078,15 @@ Theorem I2F_handle_memoryM :
       (@handle_memoryM PInf _ T1 e1) (@handle_memoryM PFin _ T2 e2).
 Proof.
   intros T1 T2 e1 e2 H.
-  destruct e1 as [ | | t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1 | t1 a1 vs1 r1 | a1];
-    destruct e2 as [ | | t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2 | t2 a2 vs2 r2 | a2];
+  destruct e1 as [ | | k1 t1 n1 align1 | t1 a1 | t1 a1 v1 | cv1 tf1 v1 tt1 | t1 a1 vs1 r1 | a1];
+    destruct e2 as [ | | k2 t2 n2 align2 | t2 a2 | t2 a2 v2 | cv2 tf2 v2 tt2 | t2 a2 vs2 r2 | a2];
     cbn in H; try contradiction; unfold handle_memoryM.
   - (* MemPush *)
     eapply I2F_memS_mono; [ | apply I2F_Mempush]. intros; exact I.
   - (* MemPop *)
     eapply I2F_memS_mono; [ | apply I2F_Mempop]. intros; exact I.
   - (* Alloca *)
-    destruct H as [Ht [Hn Halign]]; subst.
+    destruct H as [Hk [Ht [Hn Halign]]]; subst.
     destruct align1 as [align|]; cbn.
     all: mbind; [apply I2F_allocate_dtyp |];
       intros ptr1 ptr2 Hptr;
@@ -1196,18 +1176,6 @@ Proof.
   apply Forall2_repeatN; auto.
 Qed.
 
-Lemma I2F_malloc_bytes : forall
-    (init_bytes1 : list (@memory_byte PInf)) (init_bytes2 : list (@memory_byte PFin)),
-    Forall2 I2F_memory_byte init_bytes1 init_bytes2 ->
-    forall align,
-    I2F_memS I2F_State I2F_Addr (malloc_bytes init_bytes1 align) (malloc_bytes init_bytes2 align).
-Proof.
-  intros init_bytes1 init_bytes2 Hbytes align; unfold malloc_bytes.
-  eapply I2F_memS_bind; [apply I2F_memS_fresh_prov |].
-  intros pr1 pr2 ->.
-  apply I2F_Malloc_bytes_with_pr; auto.
-Qed.
-
 (** The shared argument handling of memcpy and memmove.  (The lemma
     quantifies over the [overlap_ok] flag rather than over the copy
     primitive: spelling out a [memM]-valued function type here sends
@@ -1291,10 +1259,10 @@ Proof.
   destruct Hargs as [ | sz1 sz2 l1 l2 Hsz Hargs]; [apply I2F_Merr |].
   destruct Hsz as [ | szv i1 | ip1 ip2 Hip | | | | | ]; try (destruct Hargs; apply I2F_Merr).
   - destruct Hargs; [ | apply I2F_Merr].
-    apply I2F_malloc_bytes, I2F_generate_num_poison_bytes.
+    apply I2F_allocate_bytes, I2F_generate_num_poison_bytes.
   - destruct Hargs; [ | apply I2F_Merr].
-    red in Hip; subst; cbn.
-    apply I2F_malloc_bytes, I2F_generate_num_poison_bytes.
+    red in Hip; subst; cbn -[allocate_bytes].
+    apply I2F_allocate_bytes, I2F_generate_num_poison_bytes.
 Qed.
 
 Lemma I2F_handle_free : forall (args1 : list (@dvalue_base PInf)) (args2 : list (@dvalue_base PFin)),

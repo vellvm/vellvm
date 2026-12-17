@@ -81,11 +81,20 @@ Section withParams.
   Definition stack_raise       {E B} `{StackE -< E} e    : ctree E B _ := trigger (StackRaise e).
   Definition stack_get_exc     {E B} `{StackE -< E}      : ctree E B _ := trigger StackGetExc.
 
+  (* The kinds of object the memory holds.  The kind says where an object
+     is put, what happens when there is no room for it, and what may be
+     done to it: see [Allocate_bytes_with_pr] in the
+     implementation.
+     - [AK_Stack]: made by [alloca]; it dies with its frame.
+     - [AK_Heap]: made by [malloc]; it may be freed.
+     - [AK_Global]: static storage (globals, the arguments of [main]). *)
+  Variant alloc_kind : Set := AK_Stack | AK_Heap | AK_Global.
+
   (* Interactions with the memory *)
   Variant MemoryE : Type -> Type :=
     | MemPush : MemoryE unit
     | MemPop  : MemoryE unit
-    | Alloca  (t : dtyp) (num_elements : N) (align : option N) :  MemoryE dvalue
+    | Alloca  (k : alloc_kind) (t : dtyp) (num_elements : N) (align : option N) :  MemoryE dvalue
     | Load   (t : dtyp) (a : dvalue) : MemoryE dvalue
     | Store (t : dtyp) (a : dvalue) (v : dvalue) : MemoryE unit
     | Conv (cv : impure_conversion) (t_from : dtyp) (v : dvalue) (t_to : dtyp) : MemoryE dvalue
@@ -101,7 +110,7 @@ Section withParams.
   
   Definition mem_push {E B} `{MemoryE -< E}                      : ctree E B _ := trigger MemPush.
   Definition mem_pop  {E B} `{MemoryE -< E}                      : ctree E B _ := trigger MemPop.
-  Definition alloca   {E B} `{MemoryE -< E} t num_elements align : ctree E B _ := trigger (Alloca t num_elements align).
+  Definition alloca   {E B} `{MemoryE -< E} k t num_elements align : ctree E B _ := trigger (Alloca k t num_elements align).
   Definition load     {E B} `{MemoryE -< E} t a                  : ctree E B _ := trigger (Load t a).
   Definition store    {E B} `{MemoryE -< E} t a v                : ctree E B _ := trigger (Store t a v).
   Definition conv  {E B} `{MemoryE -< E} cv t_from v t_to     : ctree E B _ := trigger (Conv cv t_from v t_to).

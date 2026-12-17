@@ -130,7 +130,7 @@ Section withParams.
       (* Aliases don't allocate new storage space. *)
       ret tt 
     else
-      v <- alloca (g_typ g) 1%N None;;
+      v <- alloca AK_Global (g_typ g) 1%N None;;
       gwrite (g_ident g) v.
 
   Definition allocate_globals (gs:list (global dtyp)) : MCFGtop unit :=
@@ -151,13 +151,13 @@ Section withParams.
   Definition allocate_arg (arg : string) : MCFGtop dvalue :=
     let len := N.of_nat (String.length arg) + 1%N in
     (* tl;dr allocating the string in a C-like manner; + 1 for null terminator *)
-    v <- alloca i8 len None;;
+    v <- alloca AK_Global i8 len None;;
     store (DTYPE_Array false len i8) v (i8_array_of_string arg);;
     ret v.
 
   Definition allocate_args (args : list string) : MCFGtop dvalue :=
     let len := N.of_nat (Datatypes.length args) in
-      v <- alloca DTYPE_Pointer len None;;
+      v <- alloca AK_Global DTYPE_Pointer len None;;
       arg_addrs <- map_monad allocate_arg args;;
       store (DTYPE_Array false len DTYPE_Pointer) v
             (DVALUE_Array false arg_addrs);;
@@ -184,7 +184,7 @@ Section withParams.
     if is_intrinsic (dc_name d)
     then Ret tt (* Don't allocate pointers for LLVM intrinsics declarations *)
     else
-      'v <- alloca DTYPE_Pointer 1%N None;;
+      'v <- alloca AK_Global DTYPE_Pointer 1%N None;;
       gwrite (dc_name d) v.
 
   Definition allocate_declarations (ds:list (declaration dtyp)) : MCFGtop unit :=
@@ -224,7 +224,7 @@ Section withParams.
       own, under a reserved global name (see [blockaddress_id]). *)
   Definition allocate_block_address (fb : function_id * block_id) : MCFGtop unit :=
     let '(f, b) := fb in
-    v <- alloca (DTYPE_I 8) 1%N None;;
+    v <- alloca AK_Global (DTYPE_I 8) 1%N None;;
     gwrite (blockaddress_id f b) v.
 
   Definition allocate_block_addresses (fbs : list (function_id * block_id)) : MCFGtop unit :=

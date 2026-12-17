@@ -112,10 +112,10 @@ Section I2F.
       (gwrite (E := @MCFGEtop PI) (B := @DrawB PI) id w).
   Proof. intros H. unfold gwrite. tev. Qed.
 
-  Lemma F2I_t_alloca dt n al :
+  Lemma F2I_t_alloca k dt n al :
     F2I_top (dl := dl) (@F2I_dvalue dl)
-      (alloca (Pa := PF) (E := @MCFGEtop PF) (B := @DrawB PF) dt n al)
-      (alloca (Pa := PI) (E := @MCFGEtop PI) (B := @DrawB PI) dt n al).
+      (alloca (Pa := PF) (E := @MCFGEtop PF) (B := @DrawB PF) k dt n al)
+      (alloca (Pa := PI) (E := @MCFGEtop PI) (B := @DrawB PI) k dt n al).
   Proof. unfold alloca. tev. Qed.
 
   Lemma F2I_t_store dt a a' v v' :

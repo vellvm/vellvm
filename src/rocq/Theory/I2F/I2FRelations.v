@@ -252,7 +252,7 @@ Section I2F.
     match e, f with
     | MemPush, MemPush => True
     | MemPop, MemPop => True
-    | Alloca t1 n1 al1, Alloca t2 n2 al2 => t1 = t2 /\ n1 = n2 /\ al1 = al2
+    | Alloca k1 t1 n1 al1, Alloca k2 t2 n2 al2 => k1 = k2 /\ t1 = t2 /\ n1 = n2 /\ al1 = al2
     | Load t1 a1, Load t2 a2 => t1 = t2 /\ F2I_dvalue a1 a2
     | Store t1 a1 v1, Store t2 a2 v2 =>
         t1 = t2 /\ F2I_dvalue a1 a2 /\ F2I_dvalue v1 v2
@@ -268,7 +268,7 @@ Section I2F.
     match e in MemoryE A, f in MemoryE B return A -> B -> Prop with
     | MemPush, MemPush => fun _ _ => True
     | MemPop, MemPop => fun _ _ => True
-    | Alloca _ _ _, Alloca _ _ _ => F2I_dvalue
+    | Alloca _ _ _ _, Alloca _ _ _ _ => F2I_dvalue
     | Load _ _, Load _ _ => F2I_dvalue
     | Store _ _ _, Store _ _ _ => fun _ _ => True
     | Conv _ _ _ _, Conv _ _ _ _ => F2I_dvalue

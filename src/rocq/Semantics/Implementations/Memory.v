@@ -101,21 +101,21 @@ Section MemoryModel.
     generate_num_poison_bytes (store_size_dtyp dt).
 
   (** Allocating dtyps *)
-  Definition allocate_bytes (init_bytes : list memory_byte) (align : N) : memM ptr :=
+  Definition allocate_bytes (kind : alloc_kind) (init_bytes : list memory_byte) (align : N) : memM ptr :=
     pr <- fresh_prov tt;;
-    allocate_bytes_with_pr init_bytes align pr.
+    allocate_bytes_with_pr kind init_bytes align pr.
 
   (* [concat_acc] rather than [List.concat]: for a single (num_elements =
      1) large allocation this reduces to [poison_bytes ++ []] under the
      hood — [++]/[app] is non-tail, blowing the native stack (see
      perf/global-init.ll). [concat_acc_eq] shows it is a faithful
      replacement. *)
-  Definition allocate_dtyp (dt : dtyp) (num_elements : N) (align : N) : memM ptr :=
+  Definition allocate_dtyp (kind : alloc_kind) (dt : dtyp) (num_elements : N) (align : N) : memM ptr :=
     if dtyp_eqb dt DTYPE_Void
     then mub "allocating void type"
     else let element_bytes := repeatN num_elements (generate_poison_bytes dt) in
          let bytes := concat_acc element_bytes in
-         allocate_bytes bytes align.
+         allocate_bytes kind bytes align.
 
 
   Definition assert_inttoptr_types_ok (t_from : dtyp_base) (t_to : dtyp_base) : memM unit :=
@@ -195,7 +195,7 @@ Section MemoryModel.
       match m with
       | MemPush => mempush
       | MemPop => mempop
-      | Alloca t n align =>
+      | Alloca k t n align =>
           (* LangRef (alloca): "If not specified, the target can choose to
              align the allocation on any convenient boundary compatible with
              the type."  Like LLVM (which uses the preferred type alignment),
@@ -208,7 +208,7 @@ Section MemoryModel.
             | None => preferred_alignment (dtyp_alignment t)
             | Some align => align
             end in
-          ptr <- allocate_dtyp t n align;;
+          ptr <- allocate_dtyp k t n align;;
           ret (DVALUE_Base (DVALUE_Pointer ptr))
       | Load t a =>
           match a with
@@ -248,10 +248,6 @@ Section MemoryModel.
   (** ** Memory-sensitive intrinsics *)
   
   (** Malloc *)
-  Definition malloc_bytes (init_bytes : list memory_byte) (align : N) : memM ptr :=
-    pr <- fresh_prov tt;;
-    malloc_bytes_with_pr init_bytes align pr.
-
   (** Handle memcpy *)
   Definition memcpy (src dst : ptr) (size : N) (volatile : bool) : memM unit :=
     (* From LangRef: The ‘llvm.memcpy.*’ intrinsics copy a block of
@@ -351,9 +347,9 @@ Section MemoryModel.
   Definition handle_malloc (args : list dvalue_base) (align : N) : memM ptr :=
     match args with
     | [DVALUE_I bitwidth sz] =>
-        malloc_bytes (generate_num_poison_bytes (Z.to_N (unsigned sz))) align
+        allocate_bytes AK_Heap (generate_num_poison_bytes (Z.to_N (unsigned sz))) align
     | [DVALUE_Iptr sz] =>
-        malloc_bytes (generate_num_poison_bytes (Z.to_N (to_unsigned sz))) align
+        allocate_bytes AK_Heap (generate_num_poison_bytes (Z.to_N (to_unsigned sz))) align
     | _ => merr "Malloc: invalid arguments."
     end.
 
@@ -450,9 +446,6 @@ Section Implementation.
       allocation id of the object ([allocation_id_key]), which its bytes
       and the pointers based on it carry, and is dropped with the object:
       an id with no record is that of an object that no longer exists. *)
-  (* [AK_Global]: static storage, which is what is allocated in the bottom
-     frame (globals, function addresses, the arguments of [main]). *)
-  Variant alloc_kind : Set := AK_Stack | AK_Heap | AK_Global.
 
   Record AllocRecord : Set :=
     mkAllocRecord
@@ -777,50 +770,54 @@ Section Implementation.
     | None => set_byte_raw addr (byte,aid)
     end.
 
-  (* A stack object is put where the model chooses ([place]), or the
-     allocation fails.  Two kinds of object are always placed, as by
-     [next_key]:
-     - one allocated in the bottom frame, which has static storage;
-     - one of size 0, which needs no memory.  (Every call allocates one, for
-       its variadic arguments: see [push_call_frame].) *)
-  Definition Allocate_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
-    let size := N.length init_bytes in
-    let aid := provenance_to_allocation_id pr in
-    fs <- get_frame_stack ;;
-    '(kind, pl) <- match fs with
-                  | Singleton _ => addr <- next_key size align ;; ret (AK_Global, Placed addr)
-                  | Snoc _ _ =>
-                      if (size =? 0)%N
-                      then addr <- next_key size align ;; ret (AK_Stack, Placed addr)
-                      else pl <- place PK_stack size align ;; ret (AK_Stack, pl)
-                  end ;;
-    match pl with
-    | Placed addr =>
-        ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
-        ptrs <- lift (get_consecutive_ptrs ptr size);;
-        add_block_to_stack aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true false));;
-        ret ptr
-    (* nothing was done yet but taking a fresh provenance *)
-    | NoPlace => moom "Out of stack memory."
+  (** Allocation.  The kind of the object decides three things.
+
+      Where it is put:
+      - a heap object, and a stack object of positive size, where the model
+        chooses ([place]), or nowhere;
+      - a global, and a stack object of size 0 (which needs no memory:
+        every call allocates one, for its variadic arguments, see
+        [push_call_frame]), are always placed, as by [next_key].
+
+      What happens when it is put nowhere (nothing was done yet but taking
+      a fresh provenance): [malloc] returns null and the program carries
+      on; a stack allocation fails.
+
+      Where it is registered: a heap object in the heap, the others in the
+      current frame, which for a global is the bottom one. *)
+  Definition place_alloc (kind : alloc_kind) (size align : N) : memM placement :=
+    match kind with
+    | AK_Heap => place PK_heap size align
+    | AK_Stack =>
+        if (size =? 0)%N
+        then addr <- next_key size align ;; ret (Placed addr)
+        else place PK_stack size align
+    | AK_Global => addr <- next_key size align ;; ret (Placed addr)
     end.
 
-  (** Heap allocation.  A heap object is put where the model chooses
-      ([place]), like a stack object; but when it is put nowhere [malloc]
-      returns null, and the program carries on.  (Nothing was done yet but
-      taking a fresh provenance.) *)
-  Definition Malloc_bytes_with_pr (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
+  Definition add_block_of_kind (kind : alloc_kind) (aid : allocationId) (p : ptr)
+    (ptrs : list ptr) (init_bytes : list memory_byte) : memM unit :=
+    match kind with
+    | AK_Heap => add_block_to_heap aid p ptrs init_bytes
+    | AK_Stack | AK_Global => add_block_to_stack aid p ptrs init_bytes
+    end.
+
+  Definition Allocate_bytes_with_pr (kind : alloc_kind) (init_bytes : list memory_byte) (align : N) (pr : provenance) : memM ptr :=
     let size := N.length init_bytes in
     let aid := provenance_to_allocation_id pr in
-    pl <- place PK_heap size align ;;
+    pl <- place_alloc kind size align ;;
     match pl with
     | Placed addr =>
         ptr <- lift (int_to_ptr addr (allocation_id_to_prov aid)) ;;
         ptrs <- lift (get_consecutive_ptrs ptr size);;
-        add_block_to_heap aid ptr ptrs init_bytes;;
-        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size AK_Heap true true false));;
+        add_block_of_kind kind aid ptr ptrs init_bytes;;
+        app_allocs (set_alloc aid (mkAllocRecord (ptr_to_int ptr) size kind true true false));;
         ret ptr
-    | NoPlace => ret null
+    | NoPlace =>
+        match kind with
+        | AK_Heap => ret null
+        | AK_Stack | AK_Global => moom "Out of stack memory."
+        end
     end.
 
   Definition Mempush : memM unit :=
@@ -972,7 +969,6 @@ Section Implementation.
       read_byte := Read_byte ;
       write_byte := Write_byte ;
       allocate_bytes_with_pr := Allocate_bytes_with_pr ;
-      malloc_bytes_with_pr := Malloc_bytes_with_pr ;
       mempush := Mempush ;
       mempop := Mempop ;
       free := Free ;

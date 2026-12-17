@@ -17,6 +17,7 @@ From Vellvm.Semantics Require Import
   EOU
   VellvmIntegers
   Params
+  LLVMEvents
   Operations.
 
 From ExtLib Require Import
@@ -201,15 +202,12 @@ Class MemoryModelPrimitives {Pa : Params} :=
     (** Writes *)
     write_byte : ptr -> memory_byte -> memM unit ;
 
-    (** Stack allocations *)
+    (** Allocation of an object of the given kind (stack, heap, global) *)
     (* TODO: The list of bytes get huge in practice when allocating big chunk of memory.
        For performance reasons, it might be better to take a different representation here
        ([Fin n -> memory_byte] for [n] the length of the list?)
      *)
-    allocate_bytes_with_pr : list memory_byte -> N -> provenance -> memM ptr ;
-
-    (** Heap operations *)
-    malloc_bytes_with_pr : list memory_byte -> N -> provenance -> memM ptr ;
+    allocate_bytes_with_pr : alloc_kind -> list memory_byte -> N -> provenance -> memM ptr ;
 
     (* The free intrinsics is implementation specific to avoid exposing
        in the interface both the lookup from heap to blocs, and an iterator

@@ -642,7 +642,7 @@ Section Denotation.
         let align := explicit_alignment annotations in
         match find_option ann_num_elements annotations with
         | None =>
-            v <- alloca dt 1 align;;
+            v <- alloca AK_Stack dt 1 align;;
             lwrite id v
         | Some (t, num_exp) =>
             n <- denote_exp' (Some t) num_exp;;
@@ -652,7 +652,7 @@ Section Denotation.
             then raiseUB (err_loc tt ++ ": Alloca with poison element count.")
             else
             n' <- (lift (dvalue_to_dvalue_base n)) ;;
-            v <- alloca dt (Z.to_N (dvalue_base_int_unsigned n')) align;;
+            v <- alloca AK_Stack dt (Z.to_N (dvalue_base_int_unsigned n')) align;;
             lwrite id v
         end;;
         ret tt
@@ -1042,7 +1042,7 @@ Section Denotation.
     (* generate the corresponding writes to the local stack frame *)
     mem_push ;;
     stack_push (List.map (fun '(x, (_, v)) => (x, v)) bs) ;;
-    varargs <- alloca dt 1 None;;
+    varargs <- alloca AK_Stack dt 1 None;;
     store dt varargs (canonicalize_agg dt (List.map snd vs));;
     match varargs with
     | DVALUE_Base (DVALUE_Pointer varg) =>
