@@ -159,6 +159,37 @@ Section withParams.
   Definition interp_mcfg {R} (t: MCFGtop R) s : MCFGbot (Res R) :=
     interp_state stepping_h (interp_intrinsics t) s.
 
+  (** ** The model with the angel
+
+      [interp_mcfg] reads the provenance of an [inttoptr] pointer by late
+      binding.  In the model it is the answer of an angel
+      ([ProvE], [memM_angel]): the same stack over that handler, on trees
+      that have the event.  The handlers that do not touch the memory are
+      those of [interp_mcfg].
+
+      The theorems of the development are about [interp_mcfg] for now;
+      that it refines [interp_mcfg_angel] is still to prove (C36). *)
+  Definition MCFGEangel := ProvE +' MCFGEbot obs.
+  Definition MCFGangel := ctree MCFGEangel ModelB.
+
+  Definition on_mem_angel {T} (f : stateT state MCFGangel T)
+    : stateT FusedS MCFGangel T :=
+    fun '(m, rest) => '(m', r) <- f m;; ret ((m', rest), r).
+
+  Definition interp_vellvm_h_angel : MCFGEtop ~> stateT FusedS MCFGangel :=
+    fun T e =>
+      match e with
+      | inr1 (inl1 i) => on_mem_angel (handle_intrinsic memM_angel i)
+      | inr1 (inr1 (inr1 (inr1 (inl1 m)))) => on_mem_angel (handle_memory memM_angel m)
+      | _ => fun s => translate inr1 (interp_vellvm_h e s)
+      end.
+
+  Definition stepping_h_angel : MCFGEtop ~> stateT FusedS MCFGangel :=
+    stepping (fun T e => interp_vellvm_h_angel e).
+
+  Definition interp_mcfg_angel {R} (t: MCFGtop R) s : MCFGangel (Res R) :=
+    interp_state stepping_h_angel (interp_intrinsics t) s.
+
   (** The same two passes on a tree whose calls are not resolved yet
       ([CFGtop]): the body of a function, or a program that is not linked.
       A call is left in the tree, with the state it is made in; it answers

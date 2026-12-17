@@ -111,6 +111,28 @@ Section MemB.
     (* a provenance not used so far, given the last one used *)
     | FreshProv (cur : provenance) : MemB {p : provenance | provenance_lt cur p}.
 
+  (** ** The angel of [inttoptr]
+
+      In the model the pointer that [inttoptr] makes has the provenance
+      of an object that is exposed, or none.  Which one is an angelic
+      choice: the program has undefined behaviour only if every answer
+      leads to it.  The choice is an event, not a branch; a relation on
+      trees is told that the event is angelic by a predicate
+      (notes/vellvm-refinement.md, decisions 18 and 33).
+
+      The event carries the keys of the exposed objects, and its answers
+      are the acceptable ones. *)
+  Definition exposed_ok (exposed : list Z) (a : option provenance) : Prop :=
+    match a with
+    | Some p =>
+        exists k, allocation_id_key (provenance_to_allocation_id p) = Some k
+             /\ In k exposed
+    | None => True
+    end.
+
+  Variant ProvE : Type -> Type :=
+    | ExposedProv (exposed : list Z) : ProvE {a : option provenance | exposed_ok exposed a}.
+
 End MemB.
 
 Section withParams.
@@ -180,33 +202,64 @@ Section withParams.
        state_allocs := σ.(state_allocs) ;
        state_exposed_candidates := σ.(state_exposed_candidates) |}.
 
-  (** The model: the choices of [memS] are choices of the tree. *)
-  Fixpoint memM_model `{MemB -< B}
+  (** ** The trees of the memory monad
+
+      The choices of [memS] become choices of the tree: branches over
+      [MemB] for the address of a block, its placement and a new
+      provenance.  The provenance of an [inttoptr] pointer
+      ([Cexposed_prov]) has two readings, so it is a parameter: given the
+      state, a reading gives the answer and the state to go on in. *)
+  Definition prov_reading : Type :=
+    forall X, state -> (option provenance -> state -> ctree E B X) -> ctree E B X.
+
+  Fixpoint memM_tree `{MemB -< B} (rd : prov_reading)
     : memM ~> stateT state (ctree E B) :=
     fun T m σ => match m with
               | Mret x => ret (σ, x)
               | Moom s => raiseOOM s
               | Mub s => raiseUB s
               | Merr s => raise s
-              | Mget   k => memM_model (k σ) σ
-              | Mput σ' k => memM_model (k tt) σ'
+              | Mget   k => memM_tree rd (k σ) σ
+              | Mput σ' k => memM_tree rd (k tt) σ'
               | Mchoose (Cnext_key size align) k =>
                   z <- branch (NextKey σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
-                  memM_model (k (proj1_sig z)) σ
+                  memM_tree rd (k (proj1_sig z)) σ
               | Mchoose (Cplace pk size align) k =>
                   a <- branch (Place pk σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
-                  memM_model (k (proj1_sig a)) σ
+                  memM_tree rd (k (proj1_sig a)) σ
               (* the state remembers the last provenance used, so that the
                  next one differs from all the earlier ones *)
               | Mchoose Cfresh_prov k =>
                   p <- branch (FreshProv σ.(state_provenance)) ;;
-                  memM_model (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
-              (* the provenance of an [inttoptr] pointer, by late binding:
-                 a new provenance variable *)
+                  memM_tree rd (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
               | Mchoose Cexposed_prov k =>
-                  v <- branch (FreshProv σ.(state_provenance)) ;;
-                  memM_model (k (Some (proj1_sig v))) (with_prov_variable σ (proj1_sig v))
+                  rd _ σ (fun a σ' => memM_tree rd (k a) σ')
               end.
+
+  (** Late binding: a new provenance variable, whose candidates are the
+      objects exposed now ([with_prov_variable]). *)
+  Definition late_reading `{MemB -< B} : prov_reading :=
+    fun X σ k =>
+      v <- branch (FreshProv σ.(state_provenance)) ;;
+      k (Some (proj1_sig v)) (with_prov_variable σ (proj1_sig v)).
+
+  (** The angel: the provenance of an exposed object, or none ([ProvE]).
+      The state does not change: the pointer is an ordinary one, and no
+      provenance variable is made. *)
+  Definition angel_reading `{ProvE -< E} : prov_reading :=
+    fun X σ k =>
+      a <- trigger (ExposedProv (exposed_keys σ.(state_allocs))) ;;
+      k (proj1_sig a) σ.
+
+  (** [memM_model] reads the choice by late binding, and the theorems of
+      the development are about it for now.  [memM_angel] is the model
+      with the angel; that [memM_model] refines it is still to prove
+      (C36). *)
+  Definition memM_model `{MemB -< B} : memM ~> stateT state (ctree E B) :=
+    memM_tree late_reading.
+
+  Definition memM_angel `{MemB -< B} `{ProvE -< E} : memM ~> stateT state (ctree E B) :=
+    memM_tree angel_reading.
 
   (** The scheduler: the address and provenance of a bump allocator.
 
