@@ -136,6 +136,10 @@ Done on `series-P-provenance`, in order:
 | `652021e4` | one allocation primitive, which takes the kind of the object; `Alloca` carries the kind |
 | `40fa8dca` | a function is an object of its own kind, `AK_Function` (C45, first half) |
 | `c9750b33` | a call is resolved by the allocation id of the function (`Callee`, `Function_key`) |
+| `f7a33385` | the provenance of a pointer allows what all its members allow; `prov_join`, `prov_keys` (C47) |
+| `3c360169` | a pointer made of the bytes of several has the join of their provenances (C47) |
+| `68c8da2d` | the access check ranges over the members of a provenance (C47) |
+| `e4328ac7` | tests: pointers made of the bytes of two casts |
 
 **The relational library is done,** as series K on `series-K-memrel`.
 It was item 1 of what remained of series P.
@@ -190,7 +194,7 @@ two levels then hold different values, so the proof that the
 interpreter refines the model needs a relation on values and moves
 after series V. What stays in series P, in order:
 
-1. C47: a provenance is a set read as an intersection.
+1. *Done (the four commits above).* C47: a provenance is a set read as an intersection.
    `access_allowed` changes, and reassembling a pointer from bytes
    joins the provenances of the bytes. A definition at both levels;
    the tests of `tests/ub/provenance-rfc.ll` gain the case of two casts
@@ -220,7 +224,7 @@ for provenance.
 among those 28 (`tests/ub/call.ll` line 62 now passes). On the tip of
 `series-K-memrel`, now also that of `extcall-state`, it passes 3991 of
 4019 as before: the series adds theory files only. After the rebase
-`series-P-provenance` still passes 4037 of 4064. The `-finite` suite has not been run on
+`series-P-provenance` still passes 4037 of 4064. With C47 and its three tests it passes 4040 of 4067, with 27 failures as before. The `-finite` suite has not been run on
 any of them.
 
 **Open questions for Steve.**
