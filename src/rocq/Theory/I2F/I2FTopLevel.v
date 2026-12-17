@@ -328,7 +328,7 @@ Section I2F.
       apply F2I_cfg_lift. constructor.
   Qed.
 
-  (* reading a character: it fails, or it asks the memory *)
+  (* reading a character: the address fails to compute, or it asks the memory *)
   Lemma F2I_i8_shape p p' z :
     F2I_Addr (dl := dl) p p' ->
     F2I_cfg (dl := dl) (fun _ _ => False)
@@ -365,9 +365,9 @@ Section I2F.
       + intros x. apply F2I_dvalue_total.
       + intros x y Hxy. cbn in Hxy.
         eapply F2I_cfg_bind with (SS := @F2I_dvalue dl); [apply F2I_cfg_ret; exact Hxy |].
-        intros d d' Hd. red in Hd. destruct Hd as [b b' Hb | |]; try apply F2I_cfg_raise.
-        destruct Hb; try apply F2I_cfg_raise.
-        repeat (destruct sz as [sz | sz |]; try apply F2I_cfg_raise).
+        intros d d' Hd. red in Hd. destruct Hd as [b b' Hb | |]; try apply F2I_cfg_ub.
+        destruct Hb; try apply F2I_cfg_ub.
+        repeat (destruct sz as [sz | sz |]; try apply F2I_cfg_ub).
         apply F2I_cfg_ret. reflexivity.
   Qed.
 
@@ -414,8 +414,8 @@ Section I2F.
     F2I_fd (dl := dl) (putchar_denotation (Pa := PF)) (putchar_denotation (Pa := PI)).
   Proof.
     intros cc dt args args' Hargs. unfold putchar_denotation.
-    destruct Hargs as [| [t1 u1] [t2 u2] l l' [_ Hu] Hargs]; [apply F2I_cfg_raise |].
-    destruct Hargs; [| apply F2I_cfg_raise]. cbn in Hu.
+    destruct Hargs as [| [t1 u1] [t2 u2] l l' [_ Hu] Hargs]; [apply F2I_cfg_ub |].
+    destruct Hargs; [| apply F2I_cfg_ub]. cbn in Hu.
     apply F2I_cfg_inr.
     red in Hu. destruct Hu as [b b' Hb | |]; try apply F2I_cfg_ub.
     destruct Hb; try apply F2I_cfg_ub.
@@ -428,8 +428,8 @@ Section I2F.
     F2I_fd (dl := dl) (puts_denotation (Pa := PF)) (puts_denotation (Pa := PI)).
   Proof.
     intros cc dt args args' Hargs. unfold puts_denotation.
-    destruct Hargs as [| [t1 u1] [t2 u2] l l' [_ Hu] Hargs]; [apply F2I_cfg_raise |].
-    destruct Hargs; [| apply F2I_cfg_raise]. cbn in Hu.
+    destruct Hargs as [| [t1 u1] [t2 u2] l l' [_ Hu] Hargs]; [apply F2I_cfg_ub |].
+    destruct Hargs; [| apply F2I_cfg_ub]. cbn in Hu.
     apply F2I_cfg_inr.
     red in Hu. destruct Hu as [b b' Hb | |]; try apply F2I_cfg_ub.
     destruct Hb as [q q' HQ | | | | | | |]; try apply F2I_cfg_ub.

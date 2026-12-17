@@ -38,8 +38,8 @@ Section withParams.
       errors.
    *)
   (** A semantic function to read an i8 value at [strptr + index] from the memory.
-      Propagates all memory failures and raises a Vellvm "Failure" if the
-      value read does not concretize to a DVALUE_I8.
+      Propagates all memory failures; it is undefined behaviour if the
+      value read is not a defined [i8] (a poison byte, for instance).
    *)
   Definition i8_str_index (strptr : ptr) (index : Z) : CFGtop (@Integers.bit_int 8) :=
     iptr <- EOU_to_ctree (from_Z index) ;;
@@ -47,7 +47,7 @@ Section withParams.
     d_byte <- load (DTYPE_I 8) (DVALUE_Pointer addr) ;;
     match d_byte with
     | DVALUE_Base (DVALUE_I 8 b) => ret b
-    | bad => raise ("i8_str_index failed with non-DVALUE_I8 " ++ show_dvalue bad)
+    | bad => raiseUB ("i8_str_index failed with non-DVALUE_I8 " ++ show_dvalue bad)
     end.
 
   (** Semantic function that triggers a single IO_stdout event to print
@@ -72,7 +72,7 @@ Section withParams.
        fun (_ : cconv) (_ : dtyp) (args : list (dtyp * dvalue)) =>
          match args with
          | (_, char)::[] => inr <$> putchar_body char
-         | _ => raise "putc called with zero or more than one arguments"
+         | _ => raiseUB "putc called with zero or more than one arguments"
          end.
 
   (** Semantic function that treats [u_strptr] as a C-style string pointer:
@@ -104,7 +104,7 @@ Section withParams.
     fun (_ : cconv) (_ : dtyp) (args : list (dtyp * dvalue)) =>
       match args with
       | (_, strptr)::[] => inr <$> puts_body strptr
-      | _ => raise "puts called with zero or more than one arguments"
+      | _ => raiseUB "puts called with zero or more than one arguments"
       end.
 
     (* *********DO NOT USE DIRECTLY*********
