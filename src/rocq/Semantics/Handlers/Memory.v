@@ -91,16 +91,6 @@ Section MemB.
     eapply int_to_ptr_between; [exact H1 | exact H2 | lia].
   Qed.
 
-  (* [a] may be where a new stack object goes.
-     - [Placed z]: [z] is a free address for it ([key_ok]) and the object's
-       addresses exist.  In the finite model this is what bounds the stack.
-     - [NoPlace]: failing is always allowed, whatever the memory. *)
-  Definition place_ok {A} (m : IntMap A) (size align : N) (a : placement) : Prop :=
-    match a with
-    | Placed z => key_ok m size align z /\ object_addr_ok z size
-    | NoPlace => True
-    end.
-
   Definition state_mem (σ : state) : memory :=
     σ.(state_memory_stack).(Memory_stack_memory).
 
@@ -110,13 +100,45 @@ Section MemB.
        state_allocs := σ.(state_allocs) ;
        state_exposed_candidates := σ.(state_exposed_candidates) |}.
 
+  Definition state_heap (σ : state) : heap :=
+    σ.(state_memory_stack).(Memory_stack_heap).
+
+  (* [z] may be the address of a new block of [size] bytes: none of the
+     block's addresses holds a byte ([key_ok] of the memory), and none is
+     the start of a heap block ([key_ok] of the heap).  The second says
+     more than the first only for a heap block with no bytes. *)
+  Definition addr_free (σ : state) (size align : N) (z : Z) : Prop :=
+    key_ok (state_mem σ) size align z /\ key_ok (state_heap σ) size align z.
+
+  (* The addresses that a new object of [size] bytes must find free.  A
+     heap block with no bytes is placed as a block of one byte, so that no
+     two blocks of the heap start at the same address: [free] is given
+     nothing but that address (notes/vellvm-refinement.md, decision 35).
+     Stack objects with no bytes may share an address. *)
+  Definition footprint (k : place_kind) (size : N) : N :=
+    match k with
+    | PK_heap => N.max size 1
+    | PK_stack => size
+    end.
+
+  (* [a] may be where a new stack or heap object goes.
+     - [Placed z]: [z] is a free address for it ([addr_free]) and the
+       object's addresses exist.  In the finite model this is what bounds
+       the stack.
+     - [NoPlace]: failing is always allowed, whatever the memory. *)
+  Definition place_ok (k : place_kind) (σ : state) (size align : N) (a : placement) : Prop :=
+    match a with
+    | Placed z => addr_free σ (footprint k size) align z /\ object_addr_ok z size
+    | NoPlace => True
+    end.
+
   (** The answers that the state [σ] allows to the choice [c]: any free
       address, any placement the memory allows, any provenance not used
       so far. *)
   Definition choice_ok (c : memC) : state -> @memCType provenance c -> Prop :=
     match c with
-    | Cnext_key size align => fun σ z => key_ok (state_mem σ) size align z
-    | Cplace _ size align => fun σ a => place_ok (state_mem σ) size align a
+    | Cnext_key size align => fun σ z => addr_free σ size align z
+    | Cplace k size align => fun σ a => place_ok k σ size align a
     | Cfresh_prov => fun σ p => provenance_lt σ.(state_provenance) p
     end.
 
@@ -171,14 +193,19 @@ Section withParams.
   Definition pad_to (align : N) (sz : N) :=
     (sz + pad_amount align sz)%N.
 
-  Definition next_key_with_alignment {A} (m : IntMap A) (align : N) : Z :=
+  (* An address above all the keys of [m] *)
+  Definition top {A} (m : IntMap A) : N :=
     match IM_greatest_key m with
-    | Some k => Z.of_N (pad_to align (1 + Z.to_N k))
-    (* Never allocate at address 0: that is null's address, and no allocated
-       object (function, global, alloca, heap block) may compare equal to
-       null. *)
-    | None => Z.of_N (pad_to align 1)
+    | Some k => Z.to_N k
+    | None => 0
     end.
+
+  (* The bump allocator: the next aligned address above every byte and
+     every start of a heap block.  It is never 0: that is null's address,
+     and no allocated object (function, global, alloca, heap block) may
+     compare equal to null. *)
+  Definition next_addr (σ : state) (align : N) : Z :=
+    Z.of_N (pad_to align (1 + N.max (top (state_mem σ)) (top (state_heap σ)))).
 
   (* The bump allocator's address is acceptable. *)
   Lemma pad_to_ge : forall align n, (n <= pad_to align n)%N.
@@ -196,25 +223,26 @@ Section withParams.
     apply N.Div0.mod_mul.
   Qed.
 
-  Lemma next_key_with_alignment_ok : forall {A} (m : IntMap A) size align,
-      key_ok m size align (next_key_with_alignment m align).
+  Lemma key_ok_above : forall {A} (m : IntMap A) size align n,
+      (top m <= n)%N -> key_ok m size align (Z.of_N (pad_to align (1 + n))).
   Proof.
-    intros A m size align.
-    assert (ALIGNED : forall n,
-               align = 0%N \/ (Z.of_N (pad_to align n) mod Z.of_N align = 0)%Z).
-    { intros n. destruct (N.eq_dec align 0) as [-> | NZ]; [now left | right].
-      rewrite <- N2Z.inj_mod, (pad_to_aligned n NZ); reflexivity. }
-    unfold next_key_with_alignment.
-    destruct (IM_greatest_key m) as [gk |] eqn:GK.
-    - pose proof (pad_to_ge align (1 + Z.to_N gk)) as GE.
-      repeat split; [lia | apply ALIGNED |].
-      intros i Hi IN.
-      apply next_key_correct in IN. unfold IntMaps.next_key in IN.
-      rewrite GK in IN. lia.
-    - pose proof (pad_to_ge align 1) as GE.
-      repeat split; [lia | apply ALIGNED |].
-      intros i Hi [v MAPS].
-      apply IM_greatest_key_none in GK. eapply GK; eauto.
+    intros A m size align n LE.
+    pose proof (pad_to_ge align (1 + n)) as GE.
+    repeat split; [lia | |].
+    - destruct (N.eq_dec align 0) as [-> | NZ]; [now left | right].
+      rewrite <- N2Z.inj_mod, (pad_to_aligned (1 + n) NZ); reflexivity.
+    - intros i Hi IN. unfold top in LE.
+      destruct (IM_greatest_key m) as [gk |] eqn:GK.
+      + apply next_key_correct in IN. unfold IntMaps.next_key in IN.
+        rewrite GK in IN. lia.
+      + destruct IN as [v MAPS].
+        apply IM_greatest_key_none in GK. eapply GK; eauto.
+  Qed.
+
+  Lemma next_addr_free : forall σ size align,
+      addr_free σ size align (next_addr σ align).
+  Proof.
+    intros σ size align. split; apply key_ok_above; lia.
   Qed.
 
   (** ** The trees of the memory monad
@@ -297,20 +325,18 @@ Section withParams.
     : forall σ, {a : memCType c | choice_ok c σ a} :=
     match c with
     | Cnext_key size align =>
-        fun σ => exist _ (next_key_with_alignment (state_mem σ) align)
-                (next_key_with_alignment_ok (state_mem σ) size align)
+        fun σ => exist _ (next_addr σ align) (next_addr_free σ size align)
     | Cplace k size align =>
         fun σ =>
-          let m := state_mem σ in
-          let z := next_key_with_alignment m align in
+          let z := next_addr σ align in
           (* the bump allocator's address, if the object's addresses exist
              there; otherwise the allocation fails.  (It does not look for
              room lower down.) *)
           match sched_for ss k, addr_ok_check z, addr_ok_check (z + Z.of_N size) with
           | SS_place, Datatypes.Some lo, Datatypes.Some hi =>
-              exist (place_ok m size align) (Placed z)
-                (conj (next_key_with_alignment_ok m size align) (conj lo hi))
-          | _, _, _ => exist (place_ok m size align) NoPlace I
+              exist (place_ok k σ size align) (Placed z)
+                (conj (next_addr_free σ (footprint k size) align) (conj lo hi))
+          | _, _, _ => exist (place_ok k σ size align) NoPlace I
           end
     | Cfresh_prov =>
         fun σ => exist _ (next_provenance σ.(state_provenance))

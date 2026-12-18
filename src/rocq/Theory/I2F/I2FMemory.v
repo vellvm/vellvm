@@ -231,16 +231,6 @@ Qed.
 
 (** ** [IM_Refine]/map-operation corollaries *)
 
-Lemma I2F_next_key_with_alignment : forall m1 m2,
-    I2F_memory m1 m2 ->
-    forall align, next_key_with_alignment m1 align = next_key_with_alignment m2 align.
-Proof.
-  intros m1 m2 [DOM _] align.
-  unfold next_key_with_alignment.
-  rewrite (IM_greatest_key_morph _ _ DOM).
-  reflexivity.
-Qed.
-
 Lemma I2F_free_frame_memory : forall f f',
     I2F_Frame f f' ->
     forall m1 m2, I2F_memory m1 m2 ->
@@ -587,6 +577,19 @@ Proof.
            (fun ec => fold_right (narrow_candidates o) ec (Z.of_N n :: List.map Z.of_N l))).
 Qed.
 
+Lemma I2F_check_access_key : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)) o msg1 msg2,
+    I2F_Addr p1 p2 ->
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@check_access_key PInf p1 o msg1) (@check_access_key PFin p2 o msg2).
+Proof.
+  intros [z1 pr1] [z2 pr2] o msg1 msg2 [HI ->]; unfold check_access_key; cbn.
+  destruct pr2 as [[| n l] |]; cbn; try (constructor; fail).
+  constructor. intros σ1 σ2 Hσ. rewrite (i2f_st_exposed_candidates Hσ).
+  if2; [| constructor].
+  exact (I2F_app_exposed_candidates
+           (fun ec => fold_right (narrow_candidates o) ec (Z.of_N n :: List.map Z.of_N l))).
+Qed.
+
 Lemma I2F_Read_byte : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p1 p2 ->
     I2F_memS I2F_State I2F_memory_byte (Read_byte p1) (Read_byte p2).
@@ -699,7 +702,12 @@ Lemma I2F_add_block_to_heap : forall aid (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p
 Proof.
   intros aid p1 p2 Hp ptrs1 ptrs2 Hptrs bytes1 bytes2 Hbytes; unfold add_block_to_heap.
   mbind; [apply I2F_add_block; auto |].
-  intros _ _ _; apply I2F_add_ptrs_to_heap; auto.
+  intros _ _ _. destruct Hptrs as [| q1 q2 qs1 qs2 Hq Hqs].
+  - apply I2F_app_mem_stack. intros [m1 s1 h1] [m2 s2 h2] [Hm Hs Hh].
+    destruct p1 as [z1 pr1], p2 as [z2 pr2]. destruct Hp as [HI ->]; red in HI; subst.
+    constructor; cbn in *; auto.
+    apply IM_Refine_add; auto.
+  - apply I2F_add_ptrs_to_heap; auto.
 Qed.
 
 (* the record of a new object: the same on both sides *)
@@ -827,12 +835,23 @@ Proof.
     | |- I2F_memS _ _ (if ?c1 then _ else _) (if ?c2 then _ else _) =>
         replace c1 with c2 by (f_equal; symmetry; exact E); destruct c2
     end; [| constructor].
-    destruct (_ =? _)%N; [apply I2F_app_allocs; reflexivity | apply I2F_free_block; auto].
-  - mbind; [apply I2F_read_byte_raw; exact Hp |].
-    intros [b1 aid1] [b2 aid2] [Hb Haid]; cbn.
-    rewrite Haid.
-    mbind; [now apply I2F_check_access |]. intros _ _ _.
-    apply I2F_free_block; auto.
+    mbind; [apply I2F_free_block; auto |]. intros _ _ _.
+    apply I2F_app_allocs; reflexivity.
+  - mbind; [apply I2F_get_mem |]. intros m1 m2 Hm.
+    pose proof (I2F_Addr_to_int _ _ Hp) as E.
+    pose proof (IM_Refine_lookup _ _ _ Hm (ptr_to_int p2)) as HL.
+    unfold read_byte_raw_mem. rewrite E. unfold lookup in HL. revert HL.
+    match goal with |- option_rel _ ?a ?b -> _ =>
+      destruct a as [[? aid1] |], b as [[? aid2] |] end;
+      intros HL; inversion HL; subst.
+    + match goal with H : I2F_byte _ _ |- _ => destruct H as [_ Haid] end.
+      cbn in Haid. rewrite Haid.
+      mbind; [now apply I2F_check_access |]. intros _ _ _.
+      apply I2F_free_block; auto.
+    + destruct (empty_heap_block_at (ptr_to_int p2) al2) as [o |]; [| constructor].
+      mbind; [now apply I2F_check_access_key |]. intros _ _ _.
+      mbind; [apply I2F_free_block; auto |]. intros _ _ _.
+      apply I2F_app_allocs; reflexivity.
 Qed.
 
 Lemma I2F_Object_bounds : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),

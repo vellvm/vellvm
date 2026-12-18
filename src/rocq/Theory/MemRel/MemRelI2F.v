@@ -93,7 +93,7 @@ Section I2F_Model.
     intros Hσ Ha.
     pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.
     destruct c as [size align | pk size align |]; cbn in *.
-    - split; [eapply I2F_key_ok; eauto | exact Hσ].
+    - split; [eapply I2F_addr_free; eauto | exact Hσ].
     - split; [eapply I2F_place_ok; eauto | exact Hσ].
     - split; [rewrite (i2f_st_prov Hσ); exact Ha |].
       destruct Hσ. constructor; cbn; auto.

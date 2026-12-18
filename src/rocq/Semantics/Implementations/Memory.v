@@ -711,12 +711,22 @@ Section Implementation.
     add_block aid p ptrs init_bytes;;
     add_ptrs_to_frame ptrs.
 
-  (** Add a block of bytes to memory, and register it in the heap. *)
-  (* Should we make sure ptr (the root) is added even if ptrs is empty? *)
+  (* Register a block with no bytes in the heap, at its address *)
+  Definition add_empty_to_heap (root : ptr) (m : memory_stack) : memory_stack :=
+    let '(mkMemoryStack m s h) := m in
+    mkMemoryStack m s (IM.add (ptr_to_int root) [] h).
+
+  (** Add a block of bytes to memory, and register it in the heap.  A
+      block with no bytes is registered too: the heap says which
+      addresses are the start of a block, and no other object is placed
+      at the start of an empty one ([Handlers.Memory.choice_ok]). *)
   Definition add_block_to_heap (aid : allocationId) (p : ptr)
     (ptrs : list ptr) (init_bytes : list memory_byte) : memM unit :=
     add_block aid p ptrs init_bytes;;
-    add_ptrs_to_heap ptrs.
+    match ptrs with
+    | [] => app_mem_stack (add_empty_to_heap p)
+    | _ :: _ => add_ptrs_to_heap ptrs
+    end.
 
   (** ** Provenance variables *)
 
@@ -759,6 +769,31 @@ Section Implementation.
           else mub msg
       | _, _ => mub msg
       end.
+
+  (* The key of the heap block with no bytes at the address [z], if there
+     is one.  There is at most one: no two blocks of the heap start at
+     the same address. *)
+  Definition empty_heap_block_at (z : Z) (al : Allocs) : option Z :=
+    option_map fst
+      (find (fun '(_, r) =>
+               match r.(ar_kind) with
+               | AK_Heap => (r.(ar_size) =? 0)%N && (r.(ar_base) =? z)%Z
+               | _ => false
+               end)
+         (IM.elements al)).
+
+  (* [check_access], for an object that has no byte to carry its
+     allocation id: the object is given by its key [o], and the
+     provenance of [p] is known not to be that of the object. *)
+  Definition check_access_key (p : ptr) (o : Z) (msg : string) : memM unit :=
+    match prov_keys (ptr_provenance p) with
+    | (_ :: _) as vs =>
+        ec <- get_exposed_candidates ;;
+        if forallb (can_stand_for ec o) vs
+        then app_exposed_candidates (fun ec => fold_right (narrow_candidates o) ec vs)
+        else mub msg
+    | [] => mub msg
+    end.
 
   Definition Read_byte (p : ptr) : memM memory_byte :=
     '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
@@ -899,10 +934,14 @@ Section Implementation.
        and [p] must be allowed to access it ([check_access]): for a
        variable this makes it stand for the block, as an access does.
 
-     A heap block of size 0 has no bytes and is not in the heap map:
-     freeing it drops its record, as freeing any other block does, so a
-     later use or a second [free] is UB.  It has no byte to find it by, so
-     it cannot be freed through an [inttoptr] pointer. *)
+     A heap block of size 0 has no bytes, but it is in the heap map, so
+     it is freed as any other.  Through an [inttoptr] pointer it is not
+     found by a byte at the address but among the allocation records
+     ([empty_heap_block_at]).
+
+     The record of the block is dropped, so a later use or a second
+     [free] is UB.  [free_block] drops the records of the block's bytes,
+     which leaves that of a block with no bytes. *)
   Definition Free (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
@@ -910,16 +949,25 @@ Section Implementation.
         match r.(ar_kind) with
         | AK_Heap =>
             if (ptr_to_int p =? r.(ar_base))%Z
-            then if (r.(ar_size) =? 0)%N
-                 then app_allocs (drop_alloc aid)
-                 else free_block p
+            then free_block p ;; app_allocs (drop_alloc aid)
             else mub "Attempt to free a pointer that is not the start of a heap block."
         | _ => mub "Attempt to free non-heap allocated address."
         end
     | None =>
-        '(_, aid) <- read_byte_raw p "Attempt to free non-heap allocated address." ;;
-        check_access p aid "Attempt to free a block with invalid provenance." ;;
-        free_block p
+        m <- get_mem ;;
+        match read_byte_raw_mem m (ptr_to_int p) with
+        | Some (_, aid) =>
+            check_access p aid "Attempt to free a block with invalid provenance." ;;
+            free_block p
+        | None =>
+            match empty_heap_block_at (ptr_to_int p) al with
+            | Some o =>
+                check_access_key p o "Attempt to free a block with invalid provenance." ;;
+                free_block p ;;
+                app_allocs (IM.remove o)
+            | None => mub "Attempt to free non-heap allocated address."
+            end
+        end
     end.
 
   Definition Object_bounds (p : ptr) : memM (option (Z * N)) :=

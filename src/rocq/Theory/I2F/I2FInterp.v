@@ -121,24 +121,34 @@ Section I2F.
   (** ** The memory monad, as trees *)
 
   (* the two memories have the same addresses *)
-  Lemma I2F_key_ok m1 m2 size align z :
-    @I2F_memory dl m1 m2 -> key_ok m2 size align z -> key_ok m1 size align z.
+  Lemma I2F_key_ok {V W} (R : V -> W -> Prop) (m1 : IntMap V) (m2 : IntMap W) size align z :
+    IM_Refine R m1 m2 -> key_ok m2 size align z -> key_ok m1 size align z.
   Proof.
     intros [DOM _] (P & A & F). repeat split; auto.
     intros i Hi IN. apply (F i Hi).
     apply IntMaps.IM.mem_2. apply DOM. apply IntMaps.IM.mem_1. exact IN.
   Qed.
 
+  (* and their heaps have blocks at the same addresses *)
+  Lemma I2F_addr_free σ1 σ2 size align z :
+    @I2F_State dl σ1 σ2 ->
+    @addr_free PF σ2 size align z -> @addr_free PI σ1 size align z.
+  Proof.
+    intros Hσ [KM KH]. split.
+    - exact (I2F_key_ok (i2f_ms_memory (i2f_st_ms Hσ)) KM).
+    - exact (I2F_key_ok (i2f_ms_heap (i2f_st_ms Hσ)) KH).
+  Qed.
+
   (* every address is one of the infinite model *)
   Lemma addr_ok_inf z : @addr_ok PI z.
   Proof. eexists. reflexivity. Qed.
 
-  Lemma I2F_place_ok m1 m2 size align a :
-    @I2F_memory dl m1 m2 ->
-    @place_ok PF _ m2 size align a -> @place_ok PI _ m1 size align a.
+  Lemma I2F_place_ok k σ1 σ2 size align a :
+    @I2F_State dl σ1 σ2 ->
+    @place_ok PF k σ2 size align a -> @place_ok PI k σ1 size align a.
   Proof.
-    intros Hm. destruct a as [z |]; cbn; auto.
-    intros [K _]. split; [eapply I2F_key_ok; eauto | split; apply addr_ok_inf].
+    intros Hσ. destruct a as [z |]; cbn; auto.
+    intros [K _]. split; [exact (I2F_addr_free Hσ K) | split; apply addr_ok_inf].
   Qed.
 
   Definition st_rel {X1 X2} (RR : X1 -> X2 -> Prop) :
@@ -174,12 +184,12 @@ Section I2F.
       destruct c as [size align | pk size align |].
       + br_both. intros [z Hz].
         eapply wsim_br_r
-          with (x := exist (choice_ok (Cnext_key size align) σ1) z (I2F_key_ok Hmem Hz)).
+          with (x := exist (choice_ok (Cnext_key size align) σ1) z (I2F_addr_free Hσ Hz)).
         apply IH; auto.
       + br_both. intros [a Ha].
         eapply wsim_br_r
           with (x := exist (choice_ok (Cplace pk size align) σ1) a
-                       (I2F_place_ok _ _ _ Hmem Ha)).
+                       (I2F_place_ok _ _ _ _ Hσ Ha)).
         apply IH; auto.
       + br_both. intros [p Hp].
         assert (Hp' : provenance_lt (state_provenance σ1) p)
