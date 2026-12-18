@@ -30,7 +30,6 @@ From Vellvm Require Import
   Theory.I2F.I2FRelations
   Theory.I2F.I2FMemS
   Theory.I2F.I2FMemory
-  Theory.I2F.I2FInterp
   Theory.MemRel.MemRel
   Theory.MemRel.MemRelModel.
 
@@ -81,6 +80,41 @@ Section I2F_Model.
   Variable dl : data_layout.
   Context {OR : ObsRel dl}.
 
+  (* the two memories have the same addresses *)
+  Lemma I2F_key_ok {V W} (R : V -> W -> Prop) (m1 : IntMap V) (m2 : IntMap W) size align z :
+    IM_Refine R m1 m2 -> key_ok m2 size align z -> key_ok m1 size align z.
+  Proof.
+    intros [DOM _] (P & A & F). repeat split; auto.
+    intros i Hi IN. apply (F i Hi).
+    apply IntMaps.IM.mem_2. apply DOM. apply IntMaps.IM.mem_1. exact IN.
+  Qed.
+
+  (* and their heaps have blocks at the same addresses *)
+  Lemma I2F_addr_free σ1 σ2 size align z :
+    @I2F_State dl σ1 σ2 ->
+    @addr_free (PFin dl) σ2 size align z -> @addr_free (PInf dl) σ1 size align z.
+  Proof.
+    intros Hσ [KM KH]. split.
+    - exact (I2F_key_ok (i2f_ms_memory (i2f_st_ms Hσ)) KM).
+    - exact (I2F_key_ok (i2f_ms_heap (i2f_st_ms Hσ)) KH).
+  Qed.
+
+  (* every address is one of the infinite model *)
+  Lemma addr_ok_inf z : @addr_ok (PInf dl) z.
+  Proof. eexists. reflexivity. Qed.
+
+  Lemma I2F_place_ok k σ1 σ2 size align a :
+    @I2F_State dl σ1 σ2 ->
+    @place_ok (PFin dl) k σ2 size align a -> @place_ok (PInf dl) k σ1 size align a.
+  Proof.
+    intros Hσ. destruct a as [z |]; cbn; auto.
+    intros [K _]. split; [exact (I2F_addr_free Hσ K) | split; apply addr_ok_inf].
+  Qed.
+
+  Definition st_rel {X1 X2} (RR : X1 -> X2 -> Prop) :
+    rel (@State (PFin dl) * X2) (@State (PInf dl) * X1) :=
+    fun a b => @I2F_State dl (fst b) (fst a) /\ RR (snd b) (snd a).
+
   (* the source makes the choice of the target: the two memories have the
      same addresses, and every address is one of the infinite model *)
   Lemma I2F_model_choices c σ1 σ2 a :
@@ -113,27 +147,24 @@ Section I2F_Model.
     - now apply I2F_with_prov_variable.
   Qed.
 
-  (** [F2I_memM_model], for a cut of the source that holds failure. *)
-  Theorem F2I_memM_model_cut {X1 X2} (RR : X1 -> X2 -> Prop)
-    (ub : forall Z, @MCFGEbot (PInf dl) (@obs (PInf dl) (@obsI dl OR)) Z -> Prop)
-    m1 m2 :
-    (forall u, ub void (subevent void (ThrowUB u))) ->
-    (forall k u, ub void (subevent void (Throw k u))) ->
+  (** Related computations of the memory monad give related trees.  The
+      cut of the source holds failure besides undefined behaviour, as
+      [mem_rel] asks. *)
+  Theorem F2I_memM_model {X1 X2} (RR : X1 -> X2 -> Prop) m1 m2 :
     I2F_memS (@I2F_State dl) RR m1 m2 ->
     forall σ1 σ2, @I2F_State dl σ1 σ2 ->
-      wsim (L_bot (st_rel (dl := dl) RR)) (@oom_bot (PFin dl) (@obsF dl OR)) ub
-        (@no_ang _) (@no_ang _)
-        (Active (memM_model (Pa := PFin dl)
-                   (E := @MCFGEbot (PFin dl) (@obs (PFin dl) (@obsF dl OR)))
-                   (B := @ModelB (PFin dl)) m2 σ2))
-        (Active (memM_model (Pa := PInf dl)
-                   (E := @MCFGEbot (PInf dl) (@obs (PInf dl) (@obsI dl OR)))
-                   (B := @ModelB (PInf dl)) m1 σ1)).
+      F2I_bot (dl := dl) (st_rel RR)
+        (memM_model (Pa := PFin dl)
+           (E := @MCFGEbot (PFin dl) (@obs (PFin dl) (@obsF dl OR)))
+           (B := @ModelB (PFin dl)) m2 σ2)
+        (memM_model (Pa := PInf dl)
+           (E := @MCFGEbot (PInf dl) (@obs (PInf dl) (@obsI dl OR)))
+           (B := @ModelB (PInf dl)) m1 σ1).
   Proof.
-    intros Hub Hfail HM σ1 σ2 Hσ.
+    intros HM σ1 σ2 Hσ. unfold F2I_bot.
     eapply mem_rel_model
       with (Φ := fun σ1 x1 σ2 x2 => @I2F_State dl σ1 σ2 /\ RR x1 x2);
-      [exact Hub | exact Hfail | intros; exact I | intros ? [] | |].
+      [intros; exact I | intros; exact I | intros; exact I | intros ? [] | |].
     - intros ? ? ? ? [? ?]. split; auto.
     - eapply I2F_memS_mem_rel; [reflexivity | reflexivity | | | exact HM | exact Hσ].
       + intros; now apply I2F_model_choices.

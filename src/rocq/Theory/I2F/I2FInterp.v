@@ -1,10 +1,7 @@
 (** * Infinite to finite: the handlers
 
-    - A computation of the memory monad becomes a tree, and its choices
-      branches ([memM_model]).  Related computations give related
-      trees: for a choice of the target, the source makes the same one,
-      which is allowed there because the two memories have the same
-      addresses, and every address is one of the infinite model.
+    - Related computations of the memory monad give related trees:
+      [F2I_memM_model], in MemRel/MemRelI2F.v.
     - The relation on the states of the interpreter, and each family of
       events: globals, locals, the stack, the memory and its
       intrinsics.  Together: [F2I_state_handlers]. *)
@@ -50,7 +47,8 @@ From Vellvm Require Import
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues
   Theory.I2F.I2FMemS
-  Theory.I2F.I2FMemory.
+  Theory.I2F.I2FMemory
+  Theory.MemRel.MemRelI2F.
 
 Import ListNotations.
 
@@ -116,91 +114,6 @@ Section I2F.
       (raise (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) FK_unclassified s').
   Proof.
     unfold raise, trigger_cast'. apply wsim_event; auto; try exact I; intros [].
-  Qed.
-
-  (** ** The memory monad, as trees *)
-
-  (* the two memories have the same addresses *)
-  Lemma I2F_key_ok {V W} (R : V -> W -> Prop) (m1 : IntMap V) (m2 : IntMap W) size align z :
-    IM_Refine R m1 m2 -> key_ok m2 size align z -> key_ok m1 size align z.
-  Proof.
-    intros [DOM _] (P & A & F). repeat split; auto.
-    intros i Hi IN. apply (F i Hi).
-    apply IntMaps.IM.mem_2. apply DOM. apply IntMaps.IM.mem_1. exact IN.
-  Qed.
-
-  (* and their heaps have blocks at the same addresses *)
-  Lemma I2F_addr_free σ1 σ2 size align z :
-    @I2F_State dl σ1 σ2 ->
-    @addr_free PF σ2 size align z -> @addr_free PI σ1 size align z.
-  Proof.
-    intros Hσ [KM KH]. split.
-    - exact (I2F_key_ok (i2f_ms_memory (i2f_st_ms Hσ)) KM).
-    - exact (I2F_key_ok (i2f_ms_heap (i2f_st_ms Hσ)) KH).
-  Qed.
-
-  (* every address is one of the infinite model *)
-  Lemma addr_ok_inf z : @addr_ok PI z.
-  Proof. eexists. reflexivity. Qed.
-
-  Lemma I2F_place_ok k σ1 σ2 size align a :
-    @I2F_State dl σ1 σ2 ->
-    @place_ok PF k σ2 size align a -> @place_ok PI k σ1 size align a.
-  Proof.
-    intros Hσ. destruct a as [z |]; cbn; auto.
-    intros [K _]. split; [exact (I2F_addr_free Hσ K) | split; apply addr_ok_inf].
-  Qed.
-
-  Definition st_rel {X1 X2} (RR : X1 -> X2 -> Prop) :
-    rel (@State PF * X2) (@State PI * X1) :=
-    fun a b => @I2F_State dl (fst b) (fst a) /\ RR (snd b) (snd a).
-
-  (* a branch on both sides: the source takes the choice of the target *)
-  Ltac br_both :=
-    unfold F2I_bot;
-    eapply wsim_Seq_l with (t := Active (Br _ _));
-      [constructor; symmetry; apply bind_branch |];
-    eapply wsim_Seq_r with (s := Active (Br _ _));
-      [constructor; symmetry; apply bind_branch |];
-    apply wsim_br_l.
-
-  Lemma F2I_memM_model {X1 X2} (RR : X1 -> X2 -> Prop) m1 m2 :
-    I2F_memS (@I2F_State dl) RR m1 m2 ->
-    forall σ1 σ2, @I2F_State dl σ1 σ2 ->
-      F2I_bot (dl := dl) (st_rel RR)
-        (memM_model (Pa := PF) (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) m2 σ2)
-        (memM_model (Pa := PI) (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) m1 σ1).
-  Proof.
-    induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 HK IH
-                   | σa σb k1 k2 HS HK IH | c k1 k2 HK IH | c k1 k2 HK IH];
-      intros σ1 σ2 Hσ; cbn.
-    - apply F2I_bot_ret. split; auto.
-    - apply F2I_bot_raise.
-    - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
-    - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
-    - apply IH; auto.
-    - apply IH; auto.
-    - pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.
-      destruct c as [size align | pk size align |].
-      + br_both. intros [z Hz].
-        eapply wsim_br_r
-          with (x := exist (choice_ok (Cnext_key size align) σ1) z (I2F_addr_free Hσ Hz)).
-        apply IH; auto.
-      + br_both. intros [a Ha].
-        eapply wsim_br_r
-          with (x := exist (choice_ok (Cplace pk size align) σ1) a
-                       (I2F_place_ok _ _ _ _ Hσ Ha)).
-        apply IH; auto.
-      + br_both. intros [p Hp].
-        assert (Hp' : provenance_lt (state_provenance σ1) p)
-          by (rewrite (i2f_st_prov Hσ); exact Hp).
-        eapply wsim_br_r with (x := exist (choice_ok Cfresh_prov σ1) p Hp').
-        apply IH. destruct Hσ. constructor; cbn; auto.
-    - destruct c; cbn. br_both. intros [p Hp].
-        assert (Hp' : provenance_lt (state_provenance σ1) p)
-          by (rewrite (i2f_st_prov Hσ); exact Hp).
-        eapply wsim_br_r with (x := exist (choice_ok Cfresh_prov σ1) p Hp').
-        apply IH. now apply I2F_with_prov_variable.
   Qed.
 
   (** ** The states of the interpreter *)
