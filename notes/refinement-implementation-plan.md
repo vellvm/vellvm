@@ -457,10 +457,25 @@ decision: `bit_refine`, `bv_refine`, `byte_refine`, `base_refine`,
 that follow `I2F_dvalue` case by case and add the rules for poison, and
 `dvalue_refine_at dt`, which adds `dvalue_has_dtyp` of both sides. They
 are to be restated with the target first, and shown again, before the
-first commit of series V. Three points were raised with them and are
-not settled: a `BYTE_I` or `BYTE_Pointer` of the source is refined only
-by the same constructor, though bytes in memory are not all canonical;
+first commit of series V. Three points were raised with them: a
+`BYTE_I` or `BYTE_Pointer` of the source is refined only by the same
+constructor, though bytes in memory are not all canonical;
 `DVALUE_None` refines only itself; both sides are in one `Params`.
+
+The first is settled (2026-12-18). The semantics keeps the values of
+registers canonical, but not the bytes of memory, and the relation has
+to serve both. So `bv_refine` compares the bits of the two sides,
+whatever constructor represents them:
+`Forall2 bit_refine (dvalue_bv_to_memory_bits bv') (dvalue_bv_to_memory_bits bv)`.
+With it went a second question, whether a poison bit may be refined by
+a pointer bit, which gives the target provenance where the source has
+none. Steve's inclination was no. The sources say yes, and that is the
+decision: the LangRef lets poison be replaced by any value of the type,
+which at `ptr` is a pointer; `store` is monotone only if the bytes
+follow the value; and Alive2 accepts any byte in place of a poison byte
+(entry 6 of `langref-questions.md`). The other two points stand as
+shown: `DVALUE_None` refines itself and poison, and one `Params` is
+enough until C36.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
@@ -530,6 +545,14 @@ relate `x' x`).
   be executed on it, or dead only if the function has a marker for it.
   What `Set_lifetime` and `alloca` take the initial state to be in
   Vellvm was not checked against either reading.
+- *Added 2026-12-18, for C36.* The target may hold provenance where the
+  source holds poison, since any bit refines a poison bit. It may then
+  also expose it, or let it escape to an external call, where the
+  source exposes nothing. Using the poison as an address is undefined
+  behaviour of the source, so accesses are no concern. But an argument
+  that what the target exposes is bounded by what the source exposes
+  has to take a poison position of the source as "anything". What the
+  clause for provenance (`RP`) and the world must say for that is open.
 - Whether `choice_sem` should become the definition of the handlers.
   Partly answered by C50: `choice_ok` and `choice_upd` are now defined
   beside the handler, `memM_tree` and `mem_run` use them for every

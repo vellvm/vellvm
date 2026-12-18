@@ -128,6 +128,40 @@ returns null (decision 25).
 *Established:* carried over from the design notes (O10, "LangRef is
 silent"); not searched again.
 
+## 6. What may take the place of a poison bit?
+
+*The sources.* The LangRef, under poison values: "It is correct to
+replace a poison value with an undef value or any value of the type."
+Under the byte type it lists three kinds of bit, an integer bit, part
+of a pointer value, and `poison`, and says nothing of what may replace
+a poison bit. The paper that introduces the byte type (Lobo et al.,
+PLDI 2026, "Towards Removing Undef Values from LLVM IR") gives the
+order of refinement for integers only (its Fig. 1). Its `freeze` on a
+poison bit yields "a non-det non-poison bit" (Fig. 3), which read
+literally may be a pointer bit, though an integer bit is probably
+meant. For the refinement of memory it refers to Alive2. There, the
+comparison of a source byte with a target byte accepts any target byte
+when the source byte is poison, also a pointer byte for a poison
+integer byte (`ir/memory.cpp`).
+
+*The problem.* Whether a poison bit of the source may become a pointer
+bit of the target, which has provenance, is said nowhere for bits. At
+the level of values it follows from the LangRef's sentence: folding
+`select i1 %c, ptr poison, ptr %p` to `%p` is an instance. If the
+value is then stored, the source writes poison bits and the target
+pointer bits, so a relation on memory that forbids it is not preserved
+by `store`.
+
+*What Vellvm does.* Any bit refines a poison bit (`bit_refine`,
+series V). The consequence, that the target may expose provenance
+where the source has poison, is an open question of the implementation
+plan, for C36. Whether `freeze` of a poison bit may produce a pointer
+bit was not decided here.
+
+*Established:* the LangRef and the paper were read on 2026-12-18. The
+copy of Alive2 read is `~/Research/alive2` at `fcf72f8` (2020-11-18),
+older than the byte type; its present code was not read.
+
 ## Not ambiguous, but Vellvm departs from it
 
 One place where the LangRef is clear and Vellvm does otherwise on
