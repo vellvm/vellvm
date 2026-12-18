@@ -78,4 +78,171 @@ Section ValueRefinement.
   Definition dvalue_refine_at (dt : dtyp) (v' v : dvalue) : Prop :=
     dvalue_refine v' v /\ dvalue_has_dtyp v' dt /\ dvalue_has_dtyp v dt.
 
+  (** ** The induction principle *)
+
+  Section Ind.
+    Variable P : dvalue -> dvalue -> Prop.
+    Hypothesis HP : forall v', P v' (DVALUE_Base DVALUE_Poison).
+    Hypothesis HB : forall b' b, base_refine b' b -> P (DVALUE_Base b') (DVALUE_Base b).
+    Hypothesis HS : forall p s' s,
+        Forall2 dvalue_refine s' s -> Forall2 P s' s -> P (DVALUE_Struct p s') (DVALUE_Struct p s).
+    Hypothesis HA : forall v s' s,
+        Forall2 dvalue_refine s' s -> Forall2 P s' s -> P (DVALUE_Array v s') (DVALUE_Array v s).
+
+    Fixpoint dvalue_refine_ind (v' v : dvalue) (H : dvalue_refine v' v) {struct H} : P v' v.
+    Proof.
+      destruct H as [v' | b' b H | p s' s F | a s' s F].
+      - apply HP.
+      - apply HB, H.
+      - apply HS; [exact F |].
+        induction F as [| x y l l' Hxy _ IH]; constructor; [apply dvalue_refine_ind, Hxy | exact IH].
+      - apply HA; [exact F |].
+        induction F as [| x y l l' Hxy _ IH]; constructor; [apply dvalue_refine_ind, Hxy | exact IH].
+    Defined.
+  End Ind.
+
+  (** ** Poison is the top *)
+
+  Lemma bits_refine_psn (bits : list memory_bit) :
+    Forall2 bit_refine bits (repeat Bit_psn (length bits)).
+  Proof. induction bits; cbn; constructor; [constructor | assumption]. Qed.
+
+  (* every byte of eight bits refines an uninitialized byte *)
+  Lemma byte_refine_poison (b : memory_byte) :
+    length (dvalue_bv_to_memory_bits b) = 8%nat -> byte_refine b poison_memory_byte.
+  Proof.
+    intros H. unfold byte_refine, bv_refine, poison_memory_byte. cbn [dvalue_bv_to_memory_bits].
+    rewrite <- H. apply bits_refine_psn.
+  Qed.
+
+  (* poison refines poison only *)
+  Lemma base_refine_poison_inv b : base_refine DVALUE_Poison b -> b = DVALUE_Poison.
+  Proof. intros H; inversion H; reflexivity. Qed.
+
+  Lemma dvalue_refine_is_poison v' v :
+    dvalue_refine v' v -> dvalue_is_poison v' = true -> dvalue_is_poison v = true.
+  Proof.
+    intros H Hp. apply dvalue_is_poison_true in Hp; subst.
+    inversion H as [| b1 b2 Hle | |]; subst; [reflexivity |].
+    now rewrite (base_refine_poison_inv Hle).
+  Qed.
+
+  (** ** Inversions *)
+
+  (* a source that is not poison has the shape of the target *)
+  Lemma dvalue_refine_not_poison v' v :
+    dvalue_refine v' v -> dvalue_is_poison v = false ->
+    match v with
+    | DVALUE_Base b => exists b', v' = DVALUE_Base b' /\ base_refine b' b
+    | DVALUE_Struct p s => exists s', v' = DVALUE_Struct p s' /\ Forall2 dvalue_refine s' s
+    | DVALUE_Array a s => exists s', v' = DVALUE_Array a s' /\ Forall2 dvalue_refine s' s
+    end.
+  Proof.
+    intros H Hp. destruct H; cbn in Hp; try discriminate; eauto.
+  Qed.
+
+  (* A base value with no poison, no pointer and no byte value in it is
+     refined by itself only. *)
+  Definition base_rigid (b : dvalue_base) : bool :=
+    match b with
+    | DVALUE_Poison | DVALUE_Pointer _ | DVALUE_B _ _ => false
+    | _ => true
+    end.
+
+  Lemma base_refine_rigid b' b : base_refine b' b -> base_rigid b = true -> b' = b.
+  Proof. intros []; cbn; (reflexivity || discriminate). Qed.
+
+  Lemma dvalue_refine_rigid v' b :
+    dvalue_refine v' (DVALUE_Base b) -> base_rigid b = true -> v' = DVALUE_Base b.
+  Proof.
+    intros H Hb. inversion H as [| b1 b2 Hle | |]; subst; [discriminate |].
+    now rewrite (base_refine_rigid Hle Hb).
+  Qed.
+
+  (** ** Reflexivity, where the relation on pointers is reflexive *)
+
+  Section Refl.
+    Hypothesis RP_refl : forall p, RP p p.
+
+    Lemma bit_refine_refl b : bit_refine b b.
+    Proof. destruct b; constructor; auto. Qed.
+
+    Lemma bits_refine_refl bits : Forall2 bit_refine bits bits.
+    Proof. induction bits; constructor; auto using bit_refine_refl. Qed.
+
+    Lemma bv_refine_refl {sz} (bv : dvalue_bv sz) : bv_refine bv bv.
+    Proof. apply bits_refine_refl. Qed.
+
+    Lemma base_refine_refl b : base_refine b b.
+    Proof. destruct b; constructor; auto using bv_refine_refl. Qed.
+
+    Lemma dvalue_refine_refl v : dvalue_refine v v.
+    Proof.
+      induction v as [b | p fields IH | a elts IH] using dvalue_ind.
+      - apply dvalue_refine_Base, base_refine_refl.
+      - apply dvalue_refine_Struct. induction IH; constructor; auto.
+      - apply dvalue_refine_Array. induction IH; constructor; auto.
+    Qed.
+
+    Lemma dvalues_refine_refl vs : Forall2 dvalue_refine vs vs.
+    Proof. induction vs; constructor; auto using dvalue_refine_refl. Qed.
+
+    Lemma dvalue_refine_at_refl dt v : dvalue_has_dtyp v dt -> dvalue_refine_at dt v v.
+    Proof. intros H. repeat split; auto using dvalue_refine_refl. Qed.
+  End Refl.
+
+  (** ** Transitivity, where the relation on pointers is transitive
+
+      The source is last: [v3] refines [v2], which refines [v1]. *)
+
+  Section Trans.
+    Hypothesis RP_trans : forall p3 p2 p1, RP p3 p2 -> RP p2 p1 -> RP p3 p1.
+
+    Lemma bit_refine_trans b3 b2 b1 : bit_refine b3 b2 -> bit_refine b2 b1 -> bit_refine b3 b1.
+    Proof.
+      intros H32 H21. destruct H21; [constructor | |]; inversion H32; subst; constructor; eauto.
+    Qed.
+
+    Lemma bits_refine_trans l3 l2 l1 :
+      Forall2 bit_refine l3 l2 -> Forall2 bit_refine l2 l1 -> Forall2 bit_refine l3 l1.
+    Proof.
+      intros H; revert l1. induction H; intros l1 H'; inversion H'; subst; constructor;
+        eauto using bit_refine_trans.
+    Qed.
+
+    Lemma bv_refine_trans {sz} (bv3 bv2 bv1 : dvalue_bv sz) :
+      bv_refine bv3 bv2 -> bv_refine bv2 bv1 -> bv_refine bv3 bv1.
+    Proof. apply bits_refine_trans. Qed.
+
+    Lemma base_refine_trans b3 b2 b1 : base_refine b3 b2 -> base_refine b2 b1 -> base_refine b3 b1.
+    Proof.
+      intros H32 H21. destruct H21; [constructor | ..]; inversion H32; subst;
+        repeat match goal with
+          | H : existT _ _ _ = existT _ _ _ |- _ =>
+              apply Eqdep_dec.inj_pair2_eq_dec in H; [| apply Pos.eq_dec]
+          end; subst; constructor; eauto using bv_refine_trans.
+    Qed.
+
+    Lemma dvalue_refine_trans v3 v2 v1 : dvalue_refine v3 v2 -> dvalue_refine v2 v1 -> dvalue_refine v3 v1.
+    Proof.
+      intros H32 H21; revert v3 H32.
+      induction H21 as [v2 | b2 b1 Hb | p s2 s1 F IH | a s2 s1 F IH] using dvalue_refine_ind;
+        intros v3 H32.
+      - constructor.
+      - inversion H32 as [| b3 b2' Hb' | |]; subst.
+        + apply base_refine_poison_inv in Hb; subst. constructor.
+        + apply dvalue_refine_Base. eapply base_refine_trans; eassumption.
+      - inversion H32 as [| | p' s3 s2' F' |]; subst. apply dvalue_refine_Struct.
+        clear H32 F. revert s3 F'. induction IH; intros s3 F'; inversion F'; subst; constructor; auto.
+      - inversion H32 as [| | | a' s3 s2' F']; subst. apply dvalue_refine_Array.
+        clear H32 F. revert s3 F'. induction IH; intros s3 F'; inversion F'; subst; constructor; auto.
+    Qed.
+
+    Lemma dvalue_refine_at_trans dt v3 v2 v1 :
+      dvalue_refine_at dt v3 v2 -> dvalue_refine_at dt v2 v1 -> dvalue_refine_at dt v3 v1.
+    Proof.
+      intros (H & T3 & _) (H' & _ & T1). repeat split; eauto using dvalue_refine_trans.
+    Qed.
+  End Trans.
+
 End ValueRefinement.
