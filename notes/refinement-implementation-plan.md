@@ -108,7 +108,7 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | the reading is done; no code yet | the relation as shown to Steve, target first; then C6, then C36 |
+| V | begun 2026-12-18 on `series-V-values`: the relation, its order laws, and the repairs of the semantics that the scalar operations need | the lemma that failure is decided by the type, then monotonicity of the scalar operations; the table below |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -477,6 +477,83 @@ follow the value; and Alive2 accepts any byte in place of a poison byte
 shown: `DVALUE_None` refines itself and poison, and one `Params` is
 enough until C36.
 
+**Series V, as built so far** (2026-12-18, on `series-V-values`, cut
+from `extcall-state` after the change of order below; not merged).
+
+| Commit | Content |
+|---|---|
+| `a85b487a` | the relation: `Theory/ValueRefinement.v` |
+| `1c59a468` | it is an order where the relation on pointers is; the induction principle; inversions |
+| `3b6f41c4` | two laws of `IPtrTheory`, and `no_ub` |
+| `c00cca40` | `no_cut` moves to `EOU.v` |
+| `a3a1df30` | an unsupported operation fails on every operand, poison included |
+| `2813720d` | tests for it: `tests/ll/unsupported-poison.ll` |
+
+The suite passes 4064 of 4091, with the 27 failures it had.
+
+*What the scalar operations need, and why the semantics changed.* The
+list first proposed had a lemma "well-typed operands do not fail". It
+is false. Some operations are not supported and fail on well-typed
+numbers; and they gave poison when an operand was poison. Then
+`frem poison, d` returns and `frem d, d`, which refines it, fails, and
+a failure of the target is no refinement (decision 5). Two statements
+were possible. One adds a predicate "the operation is supported at the
+type" to every lemma, and in the end to the theorem, as a hypothesis on
+the program. The other says that failure is decided by the type: if the
+operation fails on well-typed operands, it fails on every well-typed
+operand of that type. Steve chose the second, with the semantics
+repaired so that it holds: it is the cut that `eou_rel` has, it puts no
+hypothesis on the program, and an unsupported operation then behaves
+the same with poison and without, which is the honest account. To
+implement the operations instead was considered and is the better
+repair where it can be done; see the two questions below.
+
+Five places were repaired (`a3a1df30`): `frem`; `sdiv`, `srem` and
+`ashr` at `iptr`; the signed predicates of `icmp` at `iptr`; `trunc`,
+`zext` and `sext` with the sizes in the wrong order; `uitofp` and
+`sitofp` to a floating-point type other than `float` and `double`.
+`convert_pure_base` was read case by case for this. `fptoui`,
+`fptosi`, `fpext` and `fptrunc` need nothing: at an unsupported source
+type no number is well typed.
+
+*Where it will come up again.* The pattern is a failure that depends on
+a value which may be poison in the source. Of the roughly 130 places
+where `Semantics/` fails, most are dynamic type errors, which typing
+excludes on both sides; some are unsupported features decided by the
+type alone, which are harmless once the test comes before the poison
+case; the rest depend on a value or on the state. Those are to be
+expected in the aggregates (`extractvalue`, `insertvalue`,
+`insertelement`: the branch `value-refinement` met shapes and indices
+there), in the conversions through memory (`inttoptr`, `ptrtoint`,
+`bitcast`, in `Semantics/Implementations/Memory.v`, not read yet), and
+in the memory handlers; C51 is one already known. This is from reading
+the scalar operations and from the count, not from an audit of every
+place.
+
+*What is next in stage 1.*
+
+| # | Commit | Content |
+|---|---|---|
+| 5 | Proof: failure of a scalar operation is decided by its type | for `eval_iop`, `eval_icmp`, `eval_fop`, `eval_fcmp`, `eval_fneg`, `eval_select`, `convert_pure`: if it fails on well-typed operands it fails on all of that type. Statements drafted, to show to Steve before the proofs |
+| 6 | Proof: floating point is monotone | `eval_fop`, `eval_fcmp`, `eval_fneg`, with the lemma on vectors |
+| 7 | Proof: integer arithmetic is monotone | `eval_iop`, with the lemmas that a division is not undefined |
+| 8 | Proof: comparison, select and conversion are monotone | `eval_icmp`, `eval_select`, `convert_pure` |
+
+Commits 6 to 8 conclude `eou_rel (dvalue_refine RP)` from
+`dvalue_refine_at` of the operands. Under `eou_rel` a target whose
+source is poison may run out of memory, but must be neither undefined
+nor a failure: the first is `no_ub`, the second is commit 5. What the
+lemmas need of `RP` (that it preserves the address, for the comparison
+of pointers) is a hypothesis of the section where it is first needed.
+That the result has the type is a separate group of lemmas, for the
+stage of the denotation. Two things are not yet tested: that typing
+makes the branch's changes to `vector_elts` and `eval_select`
+unnecessary, as assumed when they were dropped; and the size of
+commit 5.
+
+The later stages are those of the branch: aggregates and
+`getelementptr`; bytes; memory; the denotation, with C26.
+
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
 specification had the target first: `wsim` and `ssim` of the ctrees
@@ -553,6 +630,21 @@ relate `x' x`).
   that what the target exposes is bounded by what the source exposes
   has to take a poison position of the source as "anything". What the
   clause for provenance (`RP`) and the world must say for that is open.
+- *Added 2026-12-18.* `frem` is not implemented. Flocq, the library of
+  floating-point numbers, has no remainder: it has `Bplus`, `Bminus`,
+  `Bmult`, `Bdiv`, `Bfma`, `Bsqrt`, `Bnearbyint`, `Btrunc`, `Bldexp`,
+  `Bfrexp`. It cannot be composed from these, since
+  `x - y * trunc (x / y)` is wrong once the quotient is rounded; it
+  would be written on the mantissas, with exact integers, and
+  validated. Until then `frem` fails on every operand.
+- *Added 2026-12-18.* What a sign means at `iptr` in the infinite
+  model. There `iptr` is an unbounded integer with no sign bit, and
+  `sdiv`, `srem`, `ashr` and the signed predicates of `icmp` fail at
+  `iptr`, on purpose as it seems. An `iptr` of 64 bits with its top
+  bit set is negative when read with a sign, and the same number is
+  positive in the infinite model, so a meaning for these operations in
+  both models has to be reconciled with the infinite-to-finite
+  refinement. Until that is decided they fail on every operand.
 - Whether `choice_sem` should become the definition of the handlers.
   Partly answered by C50: `choice_ok` and `choice_upd` are now defined
   beside the handler, `memM_tree` and `mem_run` use them for every
