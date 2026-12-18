@@ -450,7 +450,7 @@ Section I2F.
     - intros Z e O. split_top e; try contradiction.
       apply ooms_vis; [exact I | auto].
     - intros Z e U. split_top e; try contradiction.
-      apply reaches_ub_vis. exact I.
+      all: apply reaches_ub_vis; exact I.
   Qed.
 
   (** The pass of the states, for a relation [Rs] on the states. *)
@@ -489,14 +489,14 @@ Section I2F.
                                : ctree EbotF (@ModelB PFin) (@FusedS PFin * Z))))).
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U. split_top e; try contradiction.
-      cbn. unfold fused_trigger.
-      change (reaches_ub (@ub_bot PInf obsI) (@no_ang EbotI)
+      all: cbn; unfold fused_trigger.
+      all: change (reaches_ub (@ub_bot PInf obsI) (@no_ang EbotI)
                 (WBisim.bindS
                    (Active (Vis (subevent Z e) (fun x => Ret x)
                             : ctree EbotI (@ModelB PInf) Z))
                    (fun r : Z => (Ret (σ1, r)
                                : ctree EbotI (@ModelB PInf) (@FusedS PInf * Z))))).
-      apply reaches_ub_bindS, reaches_ub_vis. exact I.
+      all: apply reaches_ub_bindS, reaches_ub_vis; exact I.
   Qed.
 
   (** Together: the model. *)

@@ -112,7 +112,12 @@ End Generic.
 Section withParams.
   Context {Pa : Params} {Ob : ExtObs}.
 
-(** Out of memory and undefined behaviour, before interpretation... *)
+(** The cuts, before interpretation: out of memory, which cuts the
+    target, and undefined behaviour and failure, which cut the source.
+    Once the source can fail nothing more is asked of the target, as for
+    undefined behaviour (decision 5 of notes/vellvm-refinement.md).
+    Failure stays an event of its own, so the two are still told apart
+    when they are observed. *)
 Definition oom_top : forall Z, MCFGEtop Z -> Prop :=
   fun Z e =>
     match e with
@@ -124,6 +129,7 @@ Definition ub_top : forall Z, MCFGEtop Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inl1 _))))))) => True
+    | inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 (inr1 _))))))) => True
     | _ => False
     end.
 
@@ -139,6 +145,7 @@ Definition ub_bot : forall Z, (MCFGEbot obs) Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inr1 (inr1 (inl1 _))) => True
+    | inr1 (inr1 (inr1 (inr1 _))) => True
     | _ => False
     end.
 
@@ -175,7 +182,7 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     - intros Z e U.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
-      apply reaches_ub_vis. exact I.
+      all: apply reaches_ub_vis; exact I.
   Qed.
 
   (** *** The pass of the states *)
@@ -202,11 +209,11 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     - intros Z e σ1 U.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
-      cbn. unfold fused_trigger.
-      change (reaches_ub ub_bot (@no_ang (MCFGEbot obs))
+      all: cbn; unfold fused_trigger.
+      all: change (reaches_ub ub_bot (@no_ang (MCFGEbot obs))
                 (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree (MCFGEbot obs) ModelB Z))
                    (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
-      apply reaches_ub_bindS, reaches_ub_vis. exact I.
+      all: apply reaches_ub_bindS, reaches_ub_vis; exact I.
   Qed.
 
   (** *** The model is monotone *)
@@ -223,7 +230,7 @@ End withParams.
 (** ** The denotation
 
     Before the knot of the calls is tied, a tree also asks [CallE]
-    events; they are neither out of memory nor undefined behaviour. *)
+    events; they are not cuts. *)
 Section Denotation.
   Context {Pa : Params} {Ob : ExtObs}.
 
@@ -266,7 +273,7 @@ Section Denotation.
     - intros Z e U.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
         try contradiction.
-      reflexivity.
+      all: reflexivity.
   Qed.
 
   (** *** The knot of the calls
