@@ -27,6 +27,10 @@ Arguments EOU: clear implicits.
       end
   |}.
 
+(* The computation is not undefined behaviour. *)
+Definition no_ub {X} (c : EOU X) : Prop :=
+  match c with raise_ub _ => False | _ => True end.
+
 Lemma map_monad_EOU_Forall2 :
   forall {A B} (f : A -> EOU B) l res,
     map_monad f l = ret res <->

@@ -158,6 +158,7 @@ Proof.
     apply B in E1, E2.
     assert (E : (0 <= z <= @Integers.max_unsigned sz)%Z) by lia.
     apply B in E; rewrite E; eexists; reflexivity.
+  - intros x y; cbn; repeat split; repeat break_match; exact I.
 Qed.
 
 (* The 64-bit instance, by name *)

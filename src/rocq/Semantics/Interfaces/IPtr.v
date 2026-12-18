@@ -70,7 +70,23 @@ Class IPtrTheory {IP : IPtr} :=
       from_Z z2 = ret i2 ->
       (z1 <= z <= z2)%Z ->
       exists i, from_Z z = ret i;
-    
+
+    (* Arithmetic at [iptr] may run out of memory (a bounded [iptr]) but
+       is never undefined by itself: undefined behaviour is decided by
+       the operations of the language, from [munsigned] and [msigned].
+       Used for "anything refines poison" (Theory/ValueRefinement.v):
+       an operation that gives poison for a poison argument must not be
+       undefined for any value of that argument. *)
+    VMemInt_iptr_no_ub :
+    forall x y : iptr,
+      no_ub (@madd iptr VMemInt_iptr x y)
+      /\ no_ub (@msub iptr VMemInt_iptr x y)
+      /\ no_ub (@mmul iptr VMemInt_iptr x y)
+      /\ no_ub (@mshl iptr VMemInt_iptr x y)
+      /\ no_ub (@mnegative iptr VMemInt_iptr x);
+
+    VMemInt_iptr_munsigned :
+    forall x, @munsigned iptr VMemInt_iptr x = to_Z x;
   }.
 
 From Stdlib Require Import Basics.
