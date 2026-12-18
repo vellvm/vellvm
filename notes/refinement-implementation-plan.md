@@ -105,7 +105,7 @@ after that is the plan as first written, kept for the record.
 |---|---|---|
 | K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
 | P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
-| A | half done on `series-A-small` (C5b, C5) | rebase onto the tip, then C4 and C24 |
+| A | on `series-A-small`, rebased onto the merged tip: C5b, C5, C4 done; C24 written, not committed | Steve's review of C24, then merge |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | waits for Q24; no Rocq sketch yet |
 | V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
@@ -117,6 +117,46 @@ and `series-P-provenance` point at the same commit, the one that adds
 this paragraph. The checks made before the merge are under "The test
 baseline" below. The next paragraph describes the branches as they were
 the day before.
+
+**Series A on 2026-12-18.** `series-A-small` was rebased onto the
+merged tip; the failure kind had to be added at three sites that P and
+K brought. Then, in order:
+
+| Commit | Content |
+|---|---|
+| `79da14da` | C4: `ub_top` and `ub_bot` hold failure, each case named |
+| `579f7fa7` | `F2I_memM_model` is a corollary of `mem_rel_model`, and moves to `MemRel/MemRelI2F.v` |
+| `0226d85e` | `eou_rel` in place of `I2F_EOU` and `F2I_EOU` |
+| `2b8ae32b` | the lemmas about `eou_rel` take its name and move to `Theory/EOURel.v` |
+| `65145897` | `cfin` chooses its lemma by the shape of the goal |
+
+Replacing `I2F_EOU` reached further than its own rule. `I2F_EOUP` and
+`I2F_memS` had the same rule, both sides fail, and the lemmas that pass
+between them and `eou_rel` need it to be a cut of the source in all
+three; so it is. `no_cut`, which says that a computation whose result
+is matched on takes no cut, now excludes failure as well; the byte
+computations it is proved of never fail.
+
+The last commit is a repair. `cfin` tried `F2I_cfg_raise` on goals that
+are undefined behaviour, and the unification that fails there was slow:
+a minute for `I2FInstr.v`, and no return at all once
+`IntrinsicsDefinitions.v` had one more definition. A compile of that
+file that takes more than a few seconds is this again.
+
+C24 is written and in the working tree, not committed, for Steve to
+read. It is not done as the design sketched it (a test on the name at
+the call site), because libll *defines* some `llvm.` names
+(`llvm.dbg.declare`, `llvm.expect.i1`, `llvm.fmuladd`), and a test on
+the name alone fails every program that links it. Instead a declared
+`llvm.` name that is not in the table gets a denotation among the
+library functions, `unsupported_intrinsic`, which raises a failure of
+kind unsupported. The failure is at the call, direct or through a
+pointer; a name the module defines is called as before; `Denotation.v`
+does not change. No test outcome changes in either model, so no no-op
+intrinsic had to be added to the table. Open: whether a definition of
+an `llvm.` name in a module should be allowed at all (the design calls
+it ill-formed; that is a clause for C51), and that the kind of failure
+is not shown by the driver.
 
 **Branches** (as of 2026-12-17). Nothing is pushed. `extcall-state` is
 the integration line. Series K, the relational library (below), was merged
@@ -372,9 +412,9 @@ would take them:
 
 1. *Done.* Merge `series-P-provenance` into `extcall-state`. T, B and
    M all sit on the result.
-2. *Finish series A.* Rebase `series-A-small` onto the new tip, then
-   C4 (failure as a cut of the source; after it the proof in
-   `I2FInterp.v` becomes a corollary of `mem_rel_model`) and C24.
+2. *Finish series A.* Done but for C24, which waits for review (see
+   "Series A on 2026-12-18" above); then merge it into
+   `extcall-state`.
 3. *Start series V with a reading of the `value-refinement` branch,*
    as series P began with `provenance`: what it already has of C6,
    and whether to rebase it or re-apply it. V is on the way to C36, O
