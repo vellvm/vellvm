@@ -2078,9 +2078,18 @@ different states. There are two such places.
   model is undefined at the `free`. What must be unique is the heap
   block that starts at an address. **Decided (decision 35,
   2026-12-17):** a heap block of size 0 is placed as a block of size 1
-  is (`key_ok` with size 1), which is C's rule; the stack is left as
-  it is. The candidate for `free` is then unique. This narrows the answer set of `Cplace` for the heap
-  only; it bears on the same blocks as Q24.
+  is, which is C's rule; the stack is left as it is. The candidate for
+  `free` is then unique.
+
+  Placing the block so is half of it. An empty block has no bytes, so
+  the memory does not show where it is, and a later object could be
+  placed at its address: two calls of `malloc(0)` gave the same
+  pointer. So the empty block is registered in the heap map, which
+  holds the start of every heap block, and a placement must avoid the
+  starts of heap blocks as it avoids bytes. The answers to a choice
+  therefore depend on more of the state than the memory: the branch of
+  a choice carries the whole state (`Choice c σ`), and `choice_ok` says
+  what the answers depend on. Q24 is expected to need the same.
 - *Lifetime markers (Q26).* `Set_lifetime` acts on the object the
   pointer is based on, whatever the address, and resets its contents to
   poison. Through a cast pointer every candidate on the stack would be
@@ -2532,7 +2541,9 @@ what it changes in this file.
     may share its address with another object, as the LangRef says
     of `alloca`. An empty heap block is placed as a block of size 1
     is, so no two live heap blocks start at the same address and
-    `free` through an `inttoptr` pointer has one candidate.
+    `free` through an `inttoptr` pointer has one candidate. For this
+    to last after the placement, the block is in the heap map and no
+    later object is placed over the start of a heap block.
     Reasoning in O14. Changes: C50; C49.
 
 ## 11. Proposed changes to Vellvm
@@ -2607,8 +2618,8 @@ while stage 1 is under way.
 | C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model. The theorem relates values by refinement under the angel's answers (O14), so it comes after C6. With it, late binding becomes a translation of the memory computation that replaces the angel's node (`Mangel`) by a demonic choice of a fresh provenance variable; the theorem says that the translated computation refines the original, and the flag `an_angelic` of `choice_sem` goes, an angel's node being angelic at every level. | decisions 18 and 33; C6 | late binding done for accesses; the theorem to do, after C6 |
 | C47 | The provenance of a pointer is a set of provenances read as an intersection: it admits an object when every member does. `access_allowed` changes from the union it is today; reassembling a pointer from bytes joins the provenances of the bytes, where today it wants the bytes of one pointer. | decision 33 | decided; to do, first |
 | C48 | The angel in the model: `inttoptr` chooses an exposed object or none (`ProvE`, an angelic event), and the pointer holds that object's provenance. The interpreter reads the same choice as a fresh variable whose candidates are the exposed objects. | decisions 18 and 33; C47 | decided; to do |
-| C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | decided; to do |
-| C50 | An empty heap block is placed as a block of size 1: the answers to `Cplace` for the heap satisfy `key_ok` with size 1 when the size is 0. The stack is unchanged. | decision 35 | decided; to do, before the rule for `free` in C49 |
+| C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | reassembly done with C47, `free` done with C50 (`cb9acaa3`); the check of lifetime markers to do, and where it lives is open |
+| C50 | An empty heap block is alone at its address. It is placed as a block of size 1 (`footprint`) and registered in the heap map; a placement reads the heap map besides the memory (`addr_free`), so no later object covers the start of a heap block. For that the branch of a choice carries the state: `MemB` has one constructor, `Choice c σ`, with the answers of `choice_ok`. The angel of `inttoptr` is apart from the demonic choices, as a node `Mangel` of `memS` over `memA`. The stack is unchanged; an empty stack object may share the address of an empty heap block. | decision 35 | done (`2e86cd62`, `ec3abb12`, `cb9acaa3`) |
 | C41 | A semantics for attributes, as part of the provenance work: `readonly` and `captures` definitely, and as many others as can be done (`noalias`, `nofree`, `writeonly`, `memory(...)`, `nocapture` in its old form, `dereferenceable` variants not yet covered). Each attribute given a semantics leaves the list to which the rule of C33 applies, and can then carry the result of an analysis from one pass to the next. | decision 23 | decided; to do, stage 1 |
 
 ### Stage 1b: the memory model for `mem2reg`

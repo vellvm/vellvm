@@ -143,6 +143,68 @@ Done on `series-P-provenance`, in order:
 | `f7d92a76` | the provenance of an `inttoptr` pointer is a choice, read by late binding (C48, first half; no change of behaviour) |
 | `b2833b62` | `ProvE`; `memM_tree` with the reading of the choice as a parameter; `memM_angel`, `interp_mcfg_angel` (C48, second half) |
 
+Also done: `9724f2f7`, adequacy of `mem_rel` for the model with the
+angel. `MemRelModel.v` now has one theorem, `mem_rel_adequate`, over any
+two ways of running the memory monad that satisfy `src_rules` and
+`tgt_rules`; the angel is the instance `angel_src`, with `angel_sem`.
+
+**A trial of C36, outside the series** (2026-12-17). The untracked file
+`src/rocq/Theory/MemRel/AngelTrial.v` proves, for `Inttoptr_prov` and
+`check_access` only, that late binding is related by `mem_rel` to the
+model with the angel. It compiles by hand (`rocq compile -R rocq Vellvm`)
+and is not in `_RocqProject`. What it found:
+
+- The argument of O14 goes through for these two operations. The world
+  maps the key of a provenance variable to the angel's answer. The
+  relation on states says: the allocation records are equal; the
+  model's table of candidates is empty; an answer of the angel is still
+  among the candidates of its variable; only variables have candidates;
+  and the variables are provenances already used.
+- No bijection on allocation ids is needed. The interpreter uses a
+  provenance for each variable and the model does not, so the counters
+  differ; but a new provenance is a demonic choice of any later one, so
+  the model can take the interpreter's. The relation asks only that the
+  model's counter is not ahead.
+- The interface of provenances lacks laws the proof needs, taken as
+  hypotheses: a provenance has a key, and the key determines it;
+  `prov_keys` of the provenance of one object and of none; and
+  `access_allowed` in terms of `prov_keys`. They hold of the one
+  instance. The wildcard has to be excluded at each step, though it is
+  made nowhere: a reason to remove `wildcard_prov`.
+- The relation on provenances is provisional ("whatever the model's
+  provenance allows, every member of the interpreter's stands for"),
+  and the memory is left out of the relation on states. Both are for
+  series V.
+
+**C50 is done** (2026-12-18), in three commits.
+
+| Commit | Content |
+|---|---|
+| `2e86cd62` | the angel of `inttoptr` is its own node of `memS`: `Mangel` over `memA`; `memC` holds the demonic choices only; `choice_sem` has `an_ok`, `an_upd` and the flag `an_angelic`; `mem_rel` has two more rules, for a level that answers for the angel |
+| `ec3abb12` | `MemB` has one branch for every demonic choice, `Choice c σ`, which carries the state; `choice_ok` and `choice_upd` are beside the handler |
+| `cb9acaa3` | an empty heap block is in the heap map; a placement reads the heap map besides the memory (`addr_free`, `footprint`); `free` treats an empty block as any other, and finds it among the records when it is given an `inttoptr` pointer |
+
+Asking `key_ok` with size 1 when the block is placed was not enough for
+decision 35: an empty block has no bytes, so the memory did not show
+where it was, and the bump allocator gave two calls of `malloc(0)` the
+same address. That is why the placement had to see more of the state.
+
+The flag `an_angelic` is to go with C36: late binding is then a
+translation of the computation that replaces `Mangel` by a demonic
+choice, and an angel's node is angelic at every level (noted at C36 in
+the design).
+
+The trial file `AngelTrial.v` was written before these commits and no
+longer compiles against them.
+
+**One point to settle before C49 goes on** (found 2026-12-17).
+
+- *The lifetime markers.* There is no pass that checks a program
+  before it runs. The check of decision 34 needs a home: the
+  denotation of the call (which sees the operand, not the instruction
+  that defined it), a pass in Rocq over the module, or the OCaml front
+  end.
+
 **The relational library is done,** as series K on `series-K-memrel`.
 It was item 1 of what remained of series P.
 
@@ -173,8 +235,9 @@ else.
 
 - *The angel rules are not exercised.* No choice is angelic in
   `model_sem` yet, because the tree has no event for the angel until
-  `ProvE` exists; `Cexposed_prov` has the single answer `None`, as in
-  the handler. The ctrees library has `wsim_ang_r` and `wsim_ang_l` in
+  `ProvE` exists; the choice of `inttoptr` has the single answer `None`,
+  as in the handler. (No longer so: see C48 and C50 above; `angel_sem`
+  has the angelic choice and `angel_src` uses `wsim_ang_r`.) The ctrees library has `wsim_ang_r` and `wsim_ang_l` in
   the shapes of the two rules, so the cases of the adequacy proofs are
   expected to be one application each.
 - *Failure is a cut of the source in `mem_rel` and in `eou_rel`*
@@ -202,7 +265,8 @@ after series V. What stays in series P, in order:
    the tests of `tests/ub/provenance-rfc.ll` gain the case of two casts
    whose bytes are mixed.
 2. *Done (the two commits above), without theorems.* C48: `ProvE`,
-   the angel in the model. `inttoptr` asks the choice `Cexposed_prov`,
+   the angel in the model. `inttoptr` asks the angelic choice
+   `Aexposed_prov` (a choice `Cexposed_prov` of `memC` until C50),
    which has two readings: late binding (`memM_model`, and so
    `interp_mcfg` and the executable, all unchanged) and the angel
    (`memM_angel`, `interp_mcfg_angel`, on a signature with `ProvE`).
@@ -212,11 +276,12 @@ after series V. What stays in series P, in order:
    `choice_sem` for the angel, the predicate that marks `ProvE`, the
    angelic cases of the adequacy theorems, and moving the statements to
    the model with the angel.
-3. C49: the interpreter's rules that are new: the check that a
-   lifetime marker is applied to the result of an `alloca` (decision
-   34); the placement of an empty heap block as a block of size 1
-   (C50, decision 35), and then `free` of such a block through a
+3. *Done (the three commits above).* C50: an empty heap block is
+   alone at its address, and `free` of such a block through a
    provenance variable.
+4. C49, what is left of it: the check that a lifetime marker is
+   applied to the result of an `alloca` (decision 34). Where the check
+   lives is the open point above.
 
 The theorem (C36) is no longer in this series. Its world is the
 answers given to the angel so far, a map from provenance variables to
@@ -225,7 +290,9 @@ for provenance.
 
 **The test baseline.** On `extcall-state`, `make test` passes 3991 of
 4019; the 28 failures were there before this work. On the tip of
-`series-P-provenance` it passes 4037 of 4064, with 27 failures, all
+`series-P-provenance` it passed 4037 of 4064 before C47 and passes 4048 of 4075 after C50
+(three tests came with C47, eight with C50), with 27 failures (since
+C47 only the count was compared), all
 among those 28 (`tests/ub/call.ll` line 62 now passes). On the tip of
 `series-K-memrel`, now also that of `extcall-state`, it passes 3991 of
 4019 as before: the series adds theory files only. After the rebase
