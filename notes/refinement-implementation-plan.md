@@ -404,6 +404,23 @@ the finite model, not about series P.
 - Whether the harness's check of the line of an `ASSERT UB` is meant to
   be strict: a wrong line number was accepted.
 - Boundary versions of the exposure tests, which belong to series B.
+- *Added 2026-12-18.* What a `getelementptr` that leaves the address
+  range should do in the finite model. It is an out-of-memory failure
+  now, at the instruction, also when the result is only cast or
+  compared and never accessed. Four tests fail with `-finite` for that
+  reason: `tests/ll/bool-literals.ll` `@gep_index_true`, the
+  `wraps_below_null` and `wraps_to_null` cases of
+  `tests/ll/icmp-ptr.ll`, and, since functions became objects of one
+  byte in series P, `tests/ll/gep-index-width.ll` `@gep_i8(i8 -128)`.
+  Each expects the address to wrap. Whether it should wrap, and
+  whether the LangRef says so for a `getelementptr` without `nusw` or
+  `inbounds`, was not looked up.
+- *Added 2026-12-18.* What a stack object is before its first
+  `lifetime.start`. The LangRef can be read two ways (entry 2 of
+  `langref-questions.md`): dead from its allocation if a marker will
+  be executed on it, or dead only if the function has a marker for it.
+  What `Set_lifetime` and `alloca` take the initial state to be in
+  Vellvm was not checked against either reading.
 - Whether `choice_sem` should become the definition of the handlers.
   Partly answered by C50: `choice_ok` and `choice_upd` are now defined
   beside the handler, `memM_tree` and `mem_run` use them for every
