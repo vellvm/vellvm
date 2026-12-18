@@ -9,7 +9,7 @@ From Stdlib Require Import Program.Equality List String ZArith.
 
 From ITree Require Import Basics.HeterogeneousRelations.
 
-From Vellvm Require Import Utils.Tactics.
+From Vellvm Require Import Utils.Tactics Theory.EOURel.
 
 From CTree Require Import
   CTree
@@ -59,9 +59,9 @@ Section I2F.
 
   (* a pure computation; [RR] relates the source first, as in [I2FValues] *)
   Lemma F2I_cfg_liftI {X Y} (RR : Y -> X -> Prop) (c : EOU X) (c' : EOU Y) :
-    I2F_EOU RR c' c ->
+    eou_rel RR c' c ->
     F2I_cfg (dl := dl) (fun x y => RR y x) (EOU_to_ctree c) (EOU_to_ctree c').
-  Proof. intros H. apply F2I_cfg_lift. apply (F2I_EOU_of H). Qed.
+  Proof. intros H. apply F2I_cfg_lift. exact H. Qed.
 
   Lemma F2I_cfg_raise {X Y} (RR : rel X Y) s s' :
     F2I_cfg (dl := dl) RR

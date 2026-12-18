@@ -20,6 +20,7 @@ From ExtLib Require Import Structures.Monads.
 From ITree Require Import Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Params
@@ -84,7 +85,7 @@ Qed.
 (** [intptr_seq] traverses the SAME (Params-independent) index list on
     both sides: a single-list [map_monad] compatibility suffices. *)
 Lemma I2F_intptr_seq : forall start size,
-    I2F_EOU (Forall2 I2F_Iptr) (@intptr_seq IPZ start size) (@intptr_seq IP64Bit start size).
+    eou_rel (Forall2 I2F_Iptr) (@intptr_seq IPZ start size) (@intptr_seq IP64Bit start size).
 Proof.
   intros start size; unfold intptr_seq.
   rewrite 2 seq_map_monad_acc_eq.
@@ -95,7 +96,7 @@ Qed.
 Lemma I2F_ptr_byte_offset : forall p p' ix1 ix2,
     I2F_Addr p p' ->
     I2F_Iptr ix1 ix2 ->
-    I2F_EOU I2F_Addr (@ptr_byte_offset PInf p ix1) (@ptr_byte_offset PFin p' ix2).
+    eou_rel I2F_Addr (@ptr_byte_offset PInf p ix1) (@ptr_byte_offset PFin p' ix2).
 Proof.
   intros p p' ix1 ix2 HA HI.
   destruct p, p'; destruct HA as [HA ->]; red in HA, HI; subst.
@@ -105,7 +106,7 @@ Qed.
 Lemma I2F_get_consecutive_ptrs : forall p p',
     I2F_Addr p p' ->
     forall n,
-      I2F_EOU (Forall2 I2F_Addr)
+      eou_rel (Forall2 I2F_Addr)
         (@get_consecutive_ptrs PInf p n)
         (@get_consecutive_ptrs PFin p' n).
 Proof.
@@ -118,7 +119,7 @@ Proof.
 Qed.
 
 Lemma I2F_coerce_integer_to_int : forall b z,
-    I2F_EOU I2F_dvalue_base (@coerce_integer_to_int PInf b z) (@coerce_integer_to_int PFin b z).
+    eou_rel I2F_dvalue_base (@coerce_integer_to_int PInf b z) (@coerce_integer_to_int PFin b z).
 Proof.
   intros [sz|] z; unfold coerce_integer_to_int.
   - repeat constructor.
@@ -488,7 +489,7 @@ Proof. intros; apply I2F_app_frame_stack; auto. Qed.
 
 Lemma I2F_pop_frame_stack : forall fs1 fs2,
     I2F_Framestack fs1 fs2 ->
-    I2F_EOU I2F_Framestack (pop_frame_stack fs1) (pop_frame_stack fs2).
+    eou_rel I2F_Framestack (pop_frame_stack fs1) (pop_frame_stack fs2).
 Proof.
   intros fs1 fs2 Hfs; destruct Hfs as [f f' Hf | s s' f f' Hs Hf]; cbn.
   - constructor.
@@ -1083,9 +1084,9 @@ Proof.
   3: { (* vector: [vector_elts] expands both sides to related lanes, as in
          [I2F_convert_pure]; the result is canonicalised at [t_to] *)
     pose proof (I2F_vector_elts sz Hv) as V.
-    destruct (get_vector_conversion_type _ t_to) as [[tf' tt']|]; [| apply I2F_Merr].
+    destruct (get_vector_conversion_type _ t_to) as [[tf' tt']|]; [| apply I2F_Merr_l].
     destruct (vector_elts sz v1) as [elts1|], (vector_elts sz v2) as [elts2|];
-      try contradiction; [| apply I2F_Merr].
+      try contradiction; [| apply I2F_Merr_l].
     eapply I2F_memS_bind.
     { apply I2F_memS_lift, I2F_EOU_map_monad2 with (RA := I2F_dvalue); auto.
       intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
@@ -1098,8 +1099,8 @@ Proof.
     clear - Hval. induction Hval as [| x y l l' Hxy _ IH]; cbn; constructor;
       [constructor; exact Hxy | exact IH]. }
   (* a scalar type: only a base value converts *)
-  all: destruct Hv as [b1 b2 Hb | p s1 s2 Hs | v s1 s2 Hs]; try apply I2F_Merr.
-  all: destruct (get_base_conversion_type _ t_to) as [[tf' tt']|]; cbn; [| apply I2F_Merr].
+  all: destruct Hv as [b1 b2 Hb | p s1 s2 Hs | v s1 s2 Hs]; try apply I2F_Merr_l.
+  all: destruct (get_base_conversion_type _ t_to) as [[tf' tt']|]; cbn; [| apply I2F_Merr_l].
   all: eapply I2F_memS_bind; [apply I2F_convert_impure_base; auto |].
   all: intros b1' b2' Hb'; apply I2F_Mret; constructor; auto.
 Qed.
@@ -1175,8 +1176,8 @@ Proof.
       [exact Hr | repeat constructor].
   - (* Seal *)
     unfold F2I_dvalue in H.
-    destruct H as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs]; try apply I2F_Merr.
-    destruct Hb as [p1 p2 Hp | | | | | | | ]; try apply I2F_Merr.
+    destruct H as [b1 b2 Hb | p1 s1 s2 Hs | v1' s1 s2 Hs]; try apply I2F_Merr_l.
+    destruct Hb as [p1 p2 Hp | | | | | | | ]; try apply I2F_Merr_l.
     eapply I2F_memS_mono; [ | apply (I2F_Seal_object _ _ Hp)]. intros; exact I.
   - (* Callee *)
     unfold F2I_dvalue in H.
@@ -1242,15 +1243,15 @@ Lemma I2F_handle_memtransfer : forall overlap_ok
       (handle_memtransfer overlap_ok args1) (handle_memtransfer overlap_ok args2).
 Proof.
   intros overlap_ok args1 args2 Hargs; unfold handle_memtransfer.
-  destruct Hargs as [ | dst1 dst2 l1 l2 Hdst Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | src1 src2 l1' l2' Hsrc Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | sz1 sz2 l1'' l2'' Hsz Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | vol1 vol2 l1''' l2''' Hvol Hargs]; [apply I2F_Merr |].
-  destruct Hvol as [ | szv2 vv1 | | | | | | ]; try apply I2F_Merr.
-  destruct Hargs; [ | apply I2F_Merr].
+  destruct Hargs as [ | dst1 dst2 l1 l2 Hdst Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | src1 src2 l1' l2' Hsrc Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | sz1 sz2 l1'' l2'' Hsz Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | vol1 vol2 l1''' l2''' Hvol Hargs]; [apply I2F_Merr_l |].
+  destruct Hvol as [ | szv2 vv1 | | | | | | ]; try apply I2F_Merr_l.
+  destruct Hargs; [ | apply I2F_Merr_l].
   (* The length: the same [N] on both sides, UB for poison, or an error. *)
   eapply I2F_memS_bind with (RX := fun (n1 n2 : BinNums.N) => n1 = n2).
-  { destruct Hsz as [ | szv i1 | ip1 ip2 Hip | | | | | ]; try apply I2F_Merr.
+  { destruct Hsz as [ | szv i1 | ip1 ip2 Hip | | | | | ]; try apply I2F_Merr_l.
     - constructor; reflexivity.
     - red in Hip; subst; cbn; constructor; reflexivity.
     - apply I2F_Mub_l. }
@@ -1259,7 +1260,7 @@ Proof.
      side, and with length 0 a no-op on both. *)
   destruct Hdst as [pdst1 pdst2 Hpdst | | | | | | | ];
     destruct Hsrc as [psrc1 psrc2 Hpsrc | | | | | | | ];
-    try apply I2F_Merr;
+    try apply I2F_Merr_l;
     try (destruct (size =? 0)%N; [constructor; auto | apply I2F_Mub_l]).
   destruct overlap_ok; [apply I2F_memmove | apply I2F_memcpy]; auto.
 Qed.
@@ -1280,27 +1281,27 @@ Lemma I2F_handle_memset : forall (args1 : list (@dvalue_base PInf)) (args2 : lis
     I2F_memS I2F_State (fun (_ _ : unit) => True) (handle_memset args1) (handle_memset args2).
 Proof.
   intros args1 args2 Hargs; unfold handle_memset.
-  destruct Hargs as [ | dst1 dst2 l1 l2 Hdst Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | val1 val2 l1' l2' Hval Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | len1 len2 l1'' l2'' Hlen Hargs]; [apply I2F_Merr |].
-  destruct Hargs as [ | vol1 vol2 l1''' l2''' Hvol Hargs]; [apply I2F_Merr |].
-  destruct Hvol as [ | szvol vv1 | | | | | | ]; try apply I2F_Merr.
-  destruct Hargs; [ | apply I2F_Merr].
+  destruct Hargs as [ | dst1 dst2 l1 l2 Hdst Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | val1 val2 l1' l2' Hval Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | len1 len2 l1'' l2'' Hlen Hargs]; [apply I2F_Merr_l |].
+  destruct Hargs as [ | vol1 vol2 l1''' l2''' Hvol Hargs]; [apply I2F_Merr_l |].
+  destruct Hvol as [ | szvol vv1 | | | | | | ]; try apply I2F_Merr_l.
+  destruct Hargs; [ | apply I2F_Merr_l].
   (* The fill byte: the same i8 byte, or poison bytes, on both sides. *)
   eapply I2F_memS_bind with (RX := I2F_memory_byte).
-  { destruct Hval as [ | szval v1 | | | | | | ]; try apply I2F_Merr.
-    - destruct (Pos.eqb szval 8); [repeat constructor | apply I2F_Merr].
+  { destruct Hval as [ | szval v1 | | | | | | ]; try apply I2F_Merr_l.
+    - destruct (Pos.eqb szval 8); [repeat constructor | apply I2F_Merr_l].
     - constructor; apply I2F_poison_memory_byte. }
   intros byte1 byte2 Hbyte.
   (* The length: the same [N] on both sides, UB for poison, or an error. *)
   eapply I2F_memS_bind with (RX := fun (n1 n2 : N) => n1 = n2).
-  { destruct Hlen as [ | szlen ln1 | | | | | | ]; try apply I2F_Merr.
+  { destruct Hlen as [ | szlen ln1 | | | | | | ]; try apply I2F_Merr_l.
     - constructor; reflexivity.
     - apply I2F_Mub_l. }
   intros size ? <-.
   (* The destination: poison with a nonzero length is UB on the infinite
      side, and with length 0 a no-op on both. *)
-  destruct Hdst as [pdst1 pdst2 Hpdst | | | | | | | ]; try apply I2F_Merr.
+  destruct Hdst as [pdst1 pdst2 Hpdst | | | | | | | ]; try apply I2F_Merr_l.
   - apply I2F_memset; auto.
   - destruct (size =? 0)%N; [constructor; auto | apply I2F_Mub_l].
 Qed.
@@ -1311,11 +1312,11 @@ Lemma I2F_handle_malloc : forall (args1 : list (@dvalue_base PInf)) (args2 : lis
     I2F_memS I2F_State I2F_Addr (handle_malloc args1 align) (handle_malloc args2 align).
 Proof.
   intros args1 args2 Hargs align; unfold handle_malloc.
-  destruct Hargs as [ | sz1 sz2 l1 l2 Hsz Hargs]; [apply I2F_Merr |].
-  destruct Hsz as [ | szv i1 | ip1 ip2 Hip | | | | | ]; try (destruct Hargs; apply I2F_Merr).
-  - destruct Hargs; [ | apply I2F_Merr].
+  destruct Hargs as [ | sz1 sz2 l1 l2 Hsz Hargs]; [apply I2F_Merr_l |].
+  destruct Hsz as [ | szv i1 | ip1 ip2 Hip | | | | | ]; try (destruct Hargs; apply I2F_Merr_l).
+  - destruct Hargs; [ | apply I2F_Merr_l].
     apply I2F_allocate_bytes, I2F_generate_num_poison_bytes.
-  - destruct Hargs; [ | apply I2F_Merr].
+  - destruct Hargs; [ | apply I2F_Merr_l].
     red in Hip; subst; cbn -[allocate_bytes].
     apply I2F_allocate_bytes, I2F_generate_num_poison_bytes.
 Qed.
@@ -1325,9 +1326,9 @@ Lemma I2F_handle_free : forall (args1 : list (@dvalue_base PInf)) (args2 : list 
     I2F_memS I2F_State (fun (_ _ : unit) => True) (handle_free args1) (handle_free args2).
 Proof.
   intros args1 args2 Hargs; unfold handle_free.
-  destruct Hargs as [ | p1 p2 l1 l2 Hp Hargs]; [apply I2F_Merr |].
-  destruct Hp as [pdst1 pdst2 Hpdst | | | | | | | ]; try apply I2F_Merr;
-    (destruct Hargs; [ | apply I2F_Merr]).
+  destruct Hargs as [ | p1 p2 l1 l2 Hp Hargs]; [apply I2F_Merr_l |].
+  destruct Hp as [pdst1 pdst2 Hpdst | | | | | | | ]; try apply I2F_Merr_l;
+    (destruct Hargs; [ | apply I2F_Merr_l]).
   - (* The free(NULL) test sees the same addresses on both sides. *)
     assert (HNULL : @ptr_to_int _ _ (@P2I PInf) null = @ptr_to_int _ _ (@P2I PFin) null)
       by reflexivity.
@@ -1344,11 +1345,11 @@ Lemma I2F_handle_lifetime : forall alive
       (handle_lifetime alive args1) (handle_lifetime alive args2).
 Proof.
   intros alive args1 args2 Hargs; unfold handle_lifetime.
-  destruct Hargs as [ | a1 a2 l1 l2 Ha Hargs]; [apply I2F_Merr |].
+  destruct Hargs as [ | a1 a2 l1 l2 Ha Hargs]; [apply I2F_Merr_l |].
   destruct Hargs as [ | b1 b2 l1 l2 Hb Hargs].
-  - destruct Ha; try apply I2F_Merr; [now apply I2F_Set_lifetime | constructor; auto].
-  - destruct Hargs; [| destruct Ha, Hb; apply I2F_Merr].
-    destruct Hb; try (destruct Ha; apply I2F_Merr).
+  - destruct Ha; try apply I2F_Merr_l; [now apply I2F_Set_lifetime | constructor; auto].
+  - destruct Hargs; [| destruct Ha, Hb; apply I2F_Merr_l].
+    destruct Hb; try (destruct Ha; apply I2F_Merr_l).
     + destruct Ha; now apply I2F_Set_lifetime.
     + destruct Ha; constructor; auto.
 Qed.
@@ -1373,7 +1374,7 @@ Proof.
     eapply I2F_EOU_map_monad2; [exact (F2I_targs_snd_flip Hargs) |].
     intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
   intros args1' args2' Hargs'.
-  destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr.
+  destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr_l.
   - mbind; [apply I2F_handle_memcpy; auto |].
     intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
   - mbind; [apply I2F_handle_memmove; auto |].

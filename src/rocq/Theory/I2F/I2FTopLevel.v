@@ -24,6 +24,7 @@ From ITree Require Import
   Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Params
@@ -314,11 +315,11 @@ Section I2F.
     (k : X -> @CFGtop PF X') (k' : Y -> @CFGtop PI Y') t t' :
     t = CTree.bind (EOU_to_ctree c) k ->
     t' = CTree.bind (EOU_to_ctree c') k' ->
-    I2F_EOU RR c' c ->
+    eou_rel RR c' c ->
     F2I_cfg (dl := dl) (fun _ _ => False) t t' \/
     exists x y, RR y x /\ t ≅ k x /\ t' ≅ k' y.
   Proof.
-    intros -> -> H. destruct H as [y x HR | s1 s2 | s m | m s].
+    intros -> -> H. destruct H as [y x HR | s m | s m | m s].
     - right. exists x, y. cbn. split; [exact HR | split; apply Equ.bind_ret_l].
     - left. eapply F2I_cfg_bind with (SS := fun _ _ => False); [| intros ? ? []].
       apply F2I_cfg_lift. constructor.

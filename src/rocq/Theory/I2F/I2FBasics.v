@@ -22,6 +22,7 @@ From ITree Require Import
   Basics.Basics.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Params
@@ -51,6 +52,12 @@ Proof.
   - exists []. constructor.
   - exists (a :: l'). now constructor.
 Qed.
+
+(** ** Pure computations
+
+    [eou_rel] (Theory/EOURel.v), with the target first, as the relations
+    on trees are stated. *)
+Abbreviation F2I_EOU RR c c' := (eou_rel (fun y x => RR x y) c' c).
 
 Section I2F.
   Variable dl : data_layout.
@@ -110,17 +117,6 @@ Section I2F.
   Corollary F2I_dvalue_total (v : @dvalue PF) : exists w, F2I_dvalue v w.
   Proof. apply I2F_dvalue_total. Qed.
 
-  (** ** Pure computations
-
-      Target first.  They agree on a returned value and on an error; the
-      source may have undefined behaviour, and the target may run out of
-      memory, whatever the other does. *)
-  Variant F2I_EOU {X Y} (RR : rel X Y) : EOU X -> EOU Y -> Prop :=
-  | F2I_EOU_ret x y : RR x y -> F2I_EOU RR (raise_ret x) (raise_ret y)
-  | F2I_EOU_error s1 s2 : F2I_EOU RR (raise_error s1) (raise_error s2)
-  | F2I_EOU_ub m s : F2I_EOU RR m (raise_ub s)
-  | F2I_EOU_oom s m : F2I_EOU RR (raise_oom s) m.
-
   (** ** Rules, at the signature of the denotation *)
 
   Lemma F2I_cfg_ret {X Y} (RR : rel X Y) x y :
@@ -169,13 +165,10 @@ Section I2F.
     F2I_EOU RR c c' ->
     F2I_cfg (dl := dl) RR (EOU_to_ctree c) (EOU_to_ctree c').
   Proof.
-    intros [x y HR | s1 s2 | m s | s m]; cbn.
+    intros [y x HR | s m | s m | m s]; cbn.
     - apply F2I_cfg_ret. exact HR.
-    - unfold raise, trigger_cast'. apply F2I_cfg_vis.
-      + exact I.
-      + intros [].
-      + intros [].
     - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
+    - unfold raise, trigger_cast'. apply wsim_ub_vis. exact I.
     - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
   Qed.
 

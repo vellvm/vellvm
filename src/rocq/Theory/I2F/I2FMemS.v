@@ -11,6 +11,7 @@
 From Stdlib Require Import List ZArith.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Semantics.EOU
   Semantics.Interfaces.Memory
@@ -25,7 +26,7 @@ Section I2F_MemS.
   Inductive I2F_memS {X1 X2} (RS : S1 -> S2 -> Prop) (RR : X1 -> X2 -> Prop)
     : memS S1 A1 P X1 -> memS S2 A2 P X2 -> Prop :=
   | I2F_Mret  x1 x2 : RR x1 x2 -> I2F_memS RS RR (Mret x1) (Mret x2)
-  | I2F_Merr  s1 s2 : I2F_memS RS RR (Merr s1) (Merr s2)
+  | I2F_Merr_l s m2 : I2F_memS RS RR (Merr s) m2
   | I2F_Mub_l s m2  : I2F_memS RS RR (Mub s) m2
   | I2F_Moom_r m1 s : I2F_memS RS RR m1 (Moom s)
   | I2F_Mget  k1 k2 :
@@ -56,7 +57,7 @@ Section I2F_MemS.
       relation: [lift] never touches the state or the choice oracle. *)
   Lemma I2F_memS_lift {X1 X2} (RS : S1 -> S2 -> Prop) (RR : X1 -> X2 -> Prop)
     (m1 : EOU X1) (m2 : EOU X2) :
-    I2F_EOU RR m1 m2 -> I2F_memS RS RR (lift m1) (lift m2).
+    eou_rel RR m1 m2 -> I2F_memS RS RR (lift m1) (lift m2).
   Proof.
     intros H; destruct H; cbn; constructor; auto.
   Qed.

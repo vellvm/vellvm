@@ -224,6 +224,7 @@ Section I2F.
     destruct (@default_dvalue_of_dtyp PInf dt), (@default_dvalue_of_dtyp PFin dt);
       try contradiction; try (inversion HD; fail).
     - apply F2I_top_raise.
+    - unfold F2I_top, raise, trigger_cast'. apply wsim_ub_vis. exact I.
     - unfold F2I_top.
       eapply wsim_Seq_l with (t := Active (Br _ _));
         [constructor; symmetry; apply bind_branch |].

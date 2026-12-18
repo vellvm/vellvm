@@ -19,6 +19,7 @@ From ITree Require Import
   Basics.Basics.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Params
@@ -86,16 +87,13 @@ Section I2F.
 
   (* a pure computation; [RR] relates the source first, as in [I2FValues] *)
   Lemma F2I_top_lift {X Y} (RR : Y -> X -> Prop) (c : EOU X) (c' : EOU Y) :
-    I2F_EOU RR c' c ->
+    eou_rel RR c' c ->
     F2I_top (dl := dl) (fun x y => RR y x) (EOU_to_ctree c) (EOU_to_ctree c').
   Proof.
-    intros [y x HR | s1 s2 | s m | m s]; cbn.
+    intros [y x HR | s m | s m | m s]; cbn.
     - apply F2I_top_ret. exact HR.
-    - unfold raise, trigger_cast'. apply F2I_top_vis.
-      + exact I.
-      + intros [].
-      + intros [].
     - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
+    - unfold raise, trigger_cast'. apply wsim_ub_vis. exact I.
     - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
   Qed.
 

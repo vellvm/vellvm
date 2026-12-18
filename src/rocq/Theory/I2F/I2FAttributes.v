@@ -12,6 +12,7 @@ From ExtLib Require Import Structures.Monads.
 From ITree Require Import Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Semantics
@@ -63,7 +64,7 @@ Section I2FAttributes.
 
   (** Related pointers have the same address, so every alignment check
       ([ptr_aligned_to]) gives the same answer on both sides. *)
-  Hint Constructors I2F_EOU : core.
+  Hint Constructors eou_rel : core.
   Hint Constructors I2F_EOUP : core.
   Hint Constructors MaybePoisonRel : core.
 
@@ -73,7 +74,7 @@ Section I2FAttributes.
     side raises UB. *)
 Lemma I2F_assert_aligned_to a1 a2 align msg :
   I2F_dvalue a1 a2 ->
-  I2F_EOU (fun _ _ => True)
+  eou_rel (fun _ _ => True)
     (@assert_aligned_to PInf a1 align msg) (@assert_aligned_to PFin a2 align msg).
 Proof.
   intros H; unfold assert_aligned_to.
@@ -82,7 +83,7 @@ Proof.
   (* The two conditions differ in hidden instance arguments, so equate
      them by [apply] (up to conversion) rather than rewriting. *)
   match goal with
-  | |- I2F_EOU _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+  | |- eou_rel _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
       assert (EQ : b1 = b2) by (apply I2F_Addr_ptr_aligned_to; assumption);
       rewrite EQ; destruct b2
   end; now constructor.
@@ -92,7 +93,7 @@ Qed.
     layout gives the type, which is the same in both models. *)
 Lemma I2F_assert_access_alignment dt a1 a2 anns msg :
   I2F_dvalue a1 a2 ->
-  I2F_EOU (fun _ _ => True)
+  eou_rel (fun _ _ => True)
     (@assert_access_alignment PInf dt a1 anns msg)
     (@assert_access_alignment PFin dt a2 anns msg).
 Proof.
@@ -100,7 +101,7 @@ Proof.
   destruct (find_option ann_align anns); [now apply I2F_assert_aligned_to |].
   inv H; [inv H0 | |]; cbn; try now constructor.
   match goal with
-  | |- I2F_EOU _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+  | |- eou_rel _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
       assert (EQ : b1 = b2) by (apply I2F_Addr_ptr_aligned_to; assumption);
       rewrite EQ; destruct b2
   end; now constructor.
@@ -108,7 +109,7 @@ Qed.
 
 Lemma I2F_assert_alignment a1 a2 anns msg :
   I2F_dvalue a1 a2 ->
-  I2F_EOU (fun _ _ => True)
+  eou_rel (fun _ _ => True)
     (@assert_alignment PInf a1 anns msg) (@assert_alignment PFin a2 anns msg).
 Proof. apply I2F_assert_aligned_to. Qed.
 
@@ -205,13 +206,13 @@ Qed.
     values, or the infinite side raises UB. *)
 Lemma I2F_apply_value_attrs attrs msg dt v1 v2 :
   I2F_dvalue v1 v2 ->
-  I2F_EOU I2F_dvalue
+  eou_rel I2F_dvalue
     (@apply_value_attrs PInf attrs msg dt v1) (@apply_value_attrs PFin attrs msg dt v2).
 Proof.
   intros H; unfold apply_value_attrs; cbv zeta.
   pose proof (I2F_value_attrs_poison attrs dt H) as HP.
   match goal with
-  | |- I2F_EOU _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+  | |- eou_rel _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
       assert (EQ : b1 = b2)
         by (f_equal; f_equal; apply I2F_dvalue_well_defined; exact HP);
       rewrite EQ; destruct b2
@@ -258,7 +259,7 @@ Qed.
 Lemma I2F_check_call_result fattrs msg args1 args2 r1 r2 :
   Forall2 I2F_dvalue args1 args2 ->
   sum_rel I2F_dvalue I2F_dvalue r1 r2 ->
-  I2F_EOU (fun _ _ => True)
+  eou_rel (fun _ _ => True)
     (@check_call_result PInf fattrs msg args1 r1) (@check_call_result PFin fattrs msg args2 r2).
 Proof.
   intros HA H; unfold check_call_result.
@@ -273,7 +274,7 @@ Qed.
     addresses agree on being null. *)
 Lemma I2F_check_callee f1 f2 :
   I2F_dvalue f1 f2 ->
-  I2F_EOU (fun _ _ => True) (@check_callee PInf f1) (@check_callee PFin f2).
+  eou_rel (fun _ _ => True) (@check_callee PInf f1) (@check_callee PFin f2).
 Proof.
   intros H; unfold check_callee.
   inv H; [inv H0 | |]; cbn; try now constructor.

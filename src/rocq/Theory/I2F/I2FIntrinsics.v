@@ -24,6 +24,7 @@ From ITree Require Import
   Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
+  Theory.EOURel
   Utils
   Syntax
   Params
@@ -70,7 +71,7 @@ Section Pure.
 
   Lemma I2F_llvm_fabs args1 args2 :
     Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    I2F_EOU BR (llvm_fabs args1) (llvm_fabs args2).
+    eou_rel BR (llvm_fabs args1) (llvm_fabs args2).
   Proof.
     intros Hargs; unfold llvm_fabs.
     i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
@@ -78,7 +79,7 @@ Section Pure.
 
   Lemma I2F_llvm_maxnum args1 args2 :
     Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    I2F_EOU BR (llvm_maxnum args1) (llvm_maxnum args2).
+    eou_rel BR (llvm_maxnum args1) (llvm_maxnum args2).
   Proof.
     intros Hargs; unfold llvm_maxnum.
     i2f_arg Hargs; i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
@@ -86,7 +87,7 @@ Section Pure.
 
   Lemma I2F_llvm_minimum args1 args2 :
     Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    I2F_EOU BR (llvm_minimum args1) (llvm_minimum args2).
+    eou_rel BR (llvm_minimum args1) (llvm_minimum args2).
   Proof.
     intros Hargs; unfold llvm_minimum.
     i2f_arg Hargs; i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
@@ -94,7 +95,7 @@ Section Pure.
 
   Lemma I2F_llvm_assume args1 args2 :
     Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    I2F_EOU BR (llvm_assume args1) (llvm_assume args2).
+    eou_rel BR (llvm_assume args1) (llvm_assume args2).
   Proof.
     intros Hargs; unfold llvm_assume.
     destruct Hargs as [| a1 a2 l1 l2 Ha Hargs]; [constructor |].
@@ -104,10 +105,10 @@ Section Pure.
 
   Lemma I2F_llvm_vellvm_internal_throw args1 args2 :
     Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    I2F_EOU BR (llvm_vellvm_internal_throw args1) (llvm_vellvm_internal_throw args2).
+    eou_rel BR (llvm_vellvm_internal_throw args1) (llvm_vellvm_internal_throw args2).
   Proof.
     intros Hargs; unfold llvm_vellvm_internal_throw.
-    destruct Hargs; [apply I2F_EOU_ret; repeat constructor | constructor].
+    destruct Hargs; [apply ER_ret; repeat constructor | constructor].
   Qed.
 
   (** ** The integer intrinsics: functions of the integers of their
@@ -136,7 +137,7 @@ Section Pure.
 
   Lemma I2F_llvm_int_intrinsic f t args1 args2 :
     Forall2 (@I2F_dvalue dl) args1 args2 ->
-    I2F_EOU XR (@llvm_int_intrinsic (PInf dl) f t args1) (@llvm_int_intrinsic (PFin dl) f t args2).
+    eou_rel XR (@llvm_int_intrinsic (PInf dl) f t args1) (@llvm_int_intrinsic (PFin dl) f t args2).
   Proof.
     intros Hargs. unfold llvm_int_intrinsic.
     rewrite (I2F_dvalues_to_ivals Hargs).
@@ -148,10 +149,10 @@ Section Pure.
   Lemma I2F_pure_base_to_pure
     (f1 : @pure_base_function (PInf dl)) (f2 : @pure_base_function (PFin dl)) :
     (forall args1 args2, Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-       I2F_EOU BR (f1 args1) (f2 args2)) ->
+       eou_rel BR (f1 args1) (f2 args2)) ->
     forall args1 args2,
       Forall2 (@I2F_dvalue dl) args1 args2 ->
-      I2F_EOU XR (pure_base_to_pure f1 args1) (pure_base_to_pure f2 args2).
+      eou_rel XR (pure_base_to_pure f1 args1) (pure_base_to_pure f2 args2).
   Proof.
     intros Hf args1 args2 Hargs. unfold pure_base_to_pure.
     eapply I2F_EOU_bind.
@@ -159,7 +160,7 @@ Section Pure.
     intros args1' args2' Hargs'.
     eapply I2F_EOU_bind; [apply Hf; auto |].
     intros [a1 | a1] [a2 | a2] Hans; cbn in Hans; try contradiction;
-      apply I2F_EOU_ret; exact (@I2F_dvalue_Base dl _ _ Hans).
+      apply ER_ret; exact (@I2F_dvalue_Base dl _ _ Hans).
   Qed.
 
 End Pure.
@@ -173,7 +174,7 @@ Section I2F.
 
   (* a function of the values *)
   Lemma F2I_pure_to_semantic (f : @pure_function PF) (f' : @pure_function PI) args args' va va' :
-    I2F_EOU (fun a b => XD b a) (f' args') (f args) ->
+    eou_rel (fun a b => XD b a) (f' args') (f args) ->
     F2I_top (dl := dl) XD
       (pure_to_semantic (E := @MCFGEtop PF) (B := @DrawB PF) f args va)
       (pure_to_semantic (E := @MCFGEtop PI) (B := @DrawB PI) f' args' va').
