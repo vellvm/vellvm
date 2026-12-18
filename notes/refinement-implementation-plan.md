@@ -108,9 +108,10 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
+| V | the reading is done; no code yet | the relation as shown to Steve, target first; then C6, then C36 |
 | W | not started | C51 |
-| R, O, F, D, L | not started | as in the order table |
+| R | the order of arguments is done (2026-12-18, on `series-R-target-first`, not merged) | the names: C1, C2, and those listed below |
+| O, F, D, L | not started | as in the order table |
 
 **Series P was merged on 2026-12-18,** by fast-forward: `extcall-state`
 and `series-P-provenance` point at the same commit, the one that adds
@@ -393,6 +394,112 @@ finite model; three tests of the baseline fail for that reason already
 of `icmp-ptr.ll`). Whether it should wrap instead is a question about
 the finite model, not about series P.
 
+**The `value-refinement` branch was assessed** (2026-12-18; item 3 of
+"Where to begin next time"). It was cut from `b91fef53` on 2026-12-07
+and is 58 commits behind `extcall-state`. It holds one commit of code,
+`4fcf8324`, and two of notes; its plan and findings are in
+`notes/value-refinement.md` on that branch.
+
+What it has of C6. The relation (`Theory/ValueRefinement.v`, 222
+lines): `bit_refine`, `bv_refine`, `byte_refine`, `base_refine`,
+`dvalue_refine`, reflexive and transitive, with inversions. It is
+syntactic and untyped, the target is its first argument, and pointers
+are equal. The file compiles unchanged against the current line, in
+under a second. Then the scalar operations
+(`Theory/ValueRefinementOps.v`, 701 lines): `eval_iop`, `eval_icmp`,
+`eval_fop`, `eval_fcmp`, `eval_fneg`, `eval_select` and `convert_pure`
+are monotone, vectors included. And three changes to the semantics
+that those lemmas needed: `vector_elts` rejects a vector with the
+wrong number of lanes; `eval_select` gives the one value at an empty
+type and expands its operands by `vector_elts`; `IPtrTheory` has two
+more laws. Nothing of aggregates, bytes, memory or the denotation
+(its stages V2 to V5).
+
+The outcome is to re-apply, not to rebase. The one commit mixes the
+changes of the semantics with the theory, which the practice here
+separates; a trial cherry-pick conflicts in `I2FValues.v`, where
+`I2F_EOU` has since become `eou_rel`; and the other five files of the
+semantics it touches have not changed since, so their hunks apply as
+they are.
+
+Three things on the branch do not fit what was decided after it.
+
+- *Failure.* Its relation on pure computations, `EOU_refine`, lets a
+  target that fails with a type error refine anything. That was the
+  price of a relation with no types: `fadd poison, x` is poison, and
+  the value that refines poison may be one `fadd` rejects. Decision 5
+  and C4 make failure a cut of the source, and `eou_rel` has that
+  rule. For `eou_rel` the untyped statement is false, by the same
+  example. So the lemmas need the target's operands well typed, and
+  the half of type safety the branch called optional ("on well-typed
+  operands, no `raise_error`") becomes an obligation. This settles
+  the question the branch left open on 2026-12-07 in favour of the
+  typed relation, `dvalue_refine_at dt`, which Steve preferred then.
+- *Orientation.* The branch has the target first, as `wsim` does.
+  `eou_rel`, `mem_rel` and the infinite-to-finite relations have the
+  source first, and they are what the lemmas are to be stated with.
+- *Provenance.* O14 asks for the relation of C6 "with one more clause,
+  for provenance", indexed by the answers given to the angel. The
+  branch has pointers equal, in `base_refine` and inside `bv_refine`
+  (a `BYTE_Pointer`).
+
+Steve's answers (2026-12-18). The relation is typed and stated with
+`eou_rel`; `EOU_refine` goes. The changes to `vector_elts` and
+`eval_select` are dropped from the series, since a typed relation does
+not need them; the two laws of `IPtrTheory` stay. The relation on
+pointers is a parameter, equality for C6 and the clause for provenance
+for C36. On the orientation the answer was to make the whole
+development consistent first, which is the next paragraph.
+
+The definitions were shown to Steve with the source first, before that
+decision: `bit_refine`, `bv_refine`, `byte_refine`, `base_refine`,
+`dvalue_refine` over a relation `RP` on pointers, with constructors
+that follow `I2F_dvalue` case by case and add the rules for poison, and
+`dvalue_refine_at dt`, which adds `dvalue_has_dtyp` of both sides. They
+are to be restated with the target first, and shown again, before the
+first commit of series V. Three points were raised with them and are
+not settled: a `BYTE_I` or `BYTE_Pointer` of the source is refined only
+by the same constructor, though bytes in memory are not all canonical;
+`DVALUE_None` refines only itself; both sides are in one `Params`.
+
+**Every refinement relation has the target first** (2026-12-18). Before
+this the development had two conventions. The trees and the
+specification had the target first: `wsim` and `ssim` of the ctrees
+library, `refine_top`, `refine_bot`, `refine_cfg`, the label relations
+and `t ⊑ s` of the design. Values, states and computations of the pure
+and the memory monads had the source first: the `I2F_` relations, a
+habit of the development on itrees, and `eou_rel` and `mem_rel`, which
+had followed them. Where the two met, the sides were exchanged by hand.
+Steve's decision: one order everywhere, the target first, and no
+notation that reverses it.
+
+Done on the branch `series-R-target-first`, cut from `extcall-state`,
+in two commits and not merged:
+
+| Commit | Content |
+|---|---|
+| `e12e3be6` | `mem_rel`, `mem_triple`, `mem_krel`: side 1 is the target; the rules are mirrored, not only the arguments |
+| `a136c179` | `eou_rel` and every relation of `Theory/I2F/`; about 1,500 lines, most of them by script |
+
+Both build in full with no `Admitted`. They touch `Theory/` only, so
+the tests were not run again. What was learned: most of the change is
+the exchange of two arguments and can be scripted; the proofs that
+break name both sides in a pattern, pass both by position, or rely on
+the direction of an equation, about 45 places in 9,000 lines; and a
+`rewrite` that aligns two convertible terms can depend on which side it
+meets first.
+
+Left for a pass on names, which Steve wants later and as one piece:
+the prefix `I2F_` (and `F2I_` would be no better, since neither model
+is translated to the other); `F2I_dvalue`, `F2I_Addr`, `F2I_FusedS`
+and `F2I_EOU`, which are now other names for the same relations; the
+constructors `I2F_Merr_l`, `I2F_Mub_l` and `I2F_Moom_r`, whose
+suffixes now say the wrong side; the lemmas `F2I_Forall2`,
+`F2I_Forall2_flip` and `F2I_cfg_liftI`, which are identities or
+duplicates since the flip; and the primes and the order of binders
+(statements read `I2F_dvalue v' v`, and many lemmas bind `x x'` and
+relate `x' x`).
+
 **Open questions for Steve.**
 
 - *Answered 2026-12-18 (decision 36):* Q24, the coexistence
@@ -441,10 +548,13 @@ would take them:
    M all sit on the result.
 2. *Done.* Series A is merged into `extcall-state`, by fast-forward:
    the two branches point at the commit that adds this line.
-3. *Start series V with a reading of the `value-refinement` branch,*
-   as series P began with `provenance`: what it already has of C6,
-   and whether to rebase it or re-apply it. V is on the way to C36, O
-   and F, so it holds up the most.
+3. *The reading of `value-refinement` is done* (above), and so is the
+   change it led to, the target first in every relation. Next: merge
+   `series-R-target-first` into `extcall-state` when Steve has reviewed
+   it; cut `series-V-values` from the result; restate the relation on
+   values with the target first and show it to Steve; then a list of
+   commits for C6. V is on the way to C36, O and F, so it holds up the
+   most.
 4. *T or B,* after the merge.
 
 Series M has Steve's answer to Q24 (decision 36), so it is unblocked.
