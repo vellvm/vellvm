@@ -58,7 +58,7 @@ Import ListNotations.
 
 (** ** The functions on base values
 
-    Source first, as in [I2FValues]. *)
+    Target first, as in [I2FValues]. *)
 
 (* the first argument, by cases on how it is related *)
 Ltac i2f_arg Hargs :=
@@ -70,32 +70,32 @@ Section Pure.
   Abbreviation BR := (CTree.Utils.Utils.sum_rel (@I2F_dvalue_base dl) (@I2F_dvalue_base dl)).
 
   Lemma I2F_llvm_fabs args1 args2 :
-    Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    eou_rel BR (llvm_fabs args1) (llvm_fabs args2).
+    Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+    eou_rel BR (llvm_fabs args2) (llvm_fabs args1).
   Proof.
     intros Hargs; unfold llvm_fabs.
     i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
   Qed.
 
   Lemma I2F_llvm_maxnum args1 args2 :
-    Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    eou_rel BR (llvm_maxnum args1) (llvm_maxnum args2).
+    Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+    eou_rel BR (llvm_maxnum args2) (llvm_maxnum args1).
   Proof.
     intros Hargs; unfold llvm_maxnum.
     i2f_arg Hargs; i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
   Qed.
 
   Lemma I2F_llvm_minimum args1 args2 :
-    Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    eou_rel BR (llvm_minimum args1) (llvm_minimum args2).
+    Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+    eou_rel BR (llvm_minimum args2) (llvm_minimum args1).
   Proof.
     intros Hargs; unfold llvm_minimum.
     i2f_arg Hargs; i2f_arg Hargs; destruct Hargs; cbn; repeat constructor.
   Qed.
 
   Lemma I2F_llvm_assume args1 args2 :
-    Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    eou_rel BR (llvm_assume args1) (llvm_assume args2).
+    Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+    eou_rel BR (llvm_assume args2) (llvm_assume args1).
   Proof.
     intros Hargs; unfold llvm_assume.
     destruct Hargs as [| a1 a2 l1 l2 Ha Hargs]; [constructor |].
@@ -104,8 +104,8 @@ Section Pure.
   Qed.
 
   Lemma I2F_llvm_vellvm_internal_throw args1 args2 :
-    Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-    eou_rel BR (llvm_vellvm_internal_throw args1) (llvm_vellvm_internal_throw args2).
+    Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+    eou_rel BR (llvm_vellvm_internal_throw args2) (llvm_vellvm_internal_throw args1).
   Proof.
     intros Hargs; unfold llvm_vellvm_internal_throw.
     destruct Hargs; [apply ER_ret; repeat constructor | constructor].
@@ -115,7 +115,7 @@ Section Pure.
       arguments, whatever the model *)
 
   Lemma I2F_dvalue_to_ival v1 v2 :
-    @I2F_dvalue dl v1 v2 -> @dvalue_to_ival (PInf dl) v1 = @dvalue_to_ival (PFin dl) v2.
+    @I2F_dvalue dl v2 v1 -> @dvalue_to_ival (PInf dl) v1 = @dvalue_to_ival (PFin dl) v2.
   Proof.
     intros Hv.
     destruct Hv as [b b' Hb | p s1 s2 Hs | v s1 s2 Hs]; [destruct Hb; reflexivity | reflexivity |].
@@ -125,7 +125,7 @@ Section Pure.
   Qed.
 
   Lemma I2F_dvalues_to_ivals vs1 vs2 :
-    Forall2 (@I2F_dvalue dl) vs1 vs2 ->
+    Forall2 (@I2F_dvalue dl) vs2 vs1 ->
     @dvalues_to_ivals (PInf dl) vs1 = @dvalues_to_ivals (PFin dl) vs2.
   Proof.
     intros Hvs.
@@ -133,11 +133,11 @@ Section Pure.
     now rewrite (I2F_dvalue_to_ival Hxy), IH.
   Qed.
 
-  Abbreviation XR := (fun a b => @F2I_exc_dvalue dl b a).
+  Abbreviation XR := (@F2I_exc_dvalue dl).
 
   Lemma I2F_llvm_int_intrinsic f t args1 args2 :
-    Forall2 (@I2F_dvalue dl) args1 args2 ->
-    eou_rel XR (@llvm_int_intrinsic (PInf dl) f t args1) (@llvm_int_intrinsic (PFin dl) f t args2).
+    Forall2 (@I2F_dvalue dl) args2 args1 ->
+    eou_rel XR (@llvm_int_intrinsic (PFin dl) f t args2) (@llvm_int_intrinsic (PInf dl) f t args1).
   Proof.
     intros Hargs. unfold llvm_int_intrinsic.
     rewrite (I2F_dvalues_to_ivals Hargs).
@@ -148,11 +148,11 @@ Section Pure.
 
   Lemma I2F_pure_base_to_pure
     (f1 : @pure_base_function (PInf dl)) (f2 : @pure_base_function (PFin dl)) :
-    (forall args1 args2, Forall2 (@I2F_dvalue_base dl) args1 args2 ->
-       eou_rel BR (f1 args1) (f2 args2)) ->
+    (forall args1 args2, Forall2 (@I2F_dvalue_base dl) args2 args1 ->
+       eou_rel BR (f2 args2) (f1 args1)) ->
     forall args1 args2,
-      Forall2 (@I2F_dvalue dl) args1 args2 ->
-      eou_rel XR (pure_base_to_pure f1 args1) (pure_base_to_pure f2 args2).
+      Forall2 (@I2F_dvalue dl) args2 args1 ->
+      eou_rel XR (pure_base_to_pure f2 args2) (pure_base_to_pure f1 args1).
   Proof.
     intros Hf args1 args2 Hargs. unfold pure_base_to_pure.
     eapply eou_rel_bind.
@@ -174,13 +174,13 @@ Section I2F.
 
   (* a function of the values *)
   Lemma F2I_pure_to_semantic (f : @pure_function PF) (f' : @pure_function PI) args args' va va' :
-    eou_rel (fun a b => XD b a) (f' args') (f args) ->
+    eou_rel XD (f args) (f' args') ->
     F2I_top (dl := dl) XD
       (pure_to_semantic (E := @MCFGEtop PF) (B := @DrawB PF) f args va)
       (pure_to_semantic (E := @MCFGEtop PI) (B := @DrawB PI) f' args' va').
   Proof.
     intros H. unfold pure_to_semantic.
-    exact (@F2I_top_lift dl _ _ (fun a b => XD b a) _ _ H).
+    exact (@F2I_top_lift dl _ _ XD _ _ H).
   Qed.
 
   (** ** [va_start], [va_copy], [va_end] *)

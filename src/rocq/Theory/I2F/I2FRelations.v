@@ -15,10 +15,9 @@
     with [oom] the [OOME] events of the target and [ub] the [UBE] events
     of the source.
 
-    The value relations are written source first ([I2F_x inf fin]), as
-    in the previous development ([Theory/I2F/Refinement.v], on itrees);
-    the relations on events and answers are written target first, as
-    [wsim] takes them. *)
+    Every relation is written target first ([I2F_x fin inf]), as [wsim]
+    takes them: the relations on values, and those on events and
+    answers. *)
 
 From Stdlib Require Import Program.Equality List String ZArith.
 
@@ -66,40 +65,40 @@ Section I2F.
 
   (** ** Values *)
 
-  Definition I2F_Iptr : @iptr (@IPTR PInf) -> @iptr (@IPTR PFin) -> Prop :=
-    fun z i => z = Integers.unsigned i.
+  Definition I2F_Iptr : @iptr (@IPTR PFin) -> @iptr (@IPTR PInf) -> Prop :=
+    fun i z => z = Integers.unsigned i.
 
-  Definition I2F_Addr : @ptr _ (@PTR PInf) -> @ptr _ (@PTR PFin) -> Prop :=
-    fun '(z, p) '(i, p') => I2F_Iptr z i /\ p = p'.
+  Definition I2F_Addr : @ptr _ (@PTR PFin) -> @ptr _ (@PTR PInf) -> Prop :=
+    fun '(i, p') '(z, p) => I2F_Iptr i z /\ p = p'.
 
-  Variant I2F_memory_bit : @memory_bit PInf -> @memory_bit PFin -> Prop :=
+  Variant I2F_memory_bit : @memory_bit PFin -> @memory_bit PInf -> Prop :=
   | I2F_Bit_ptr p p' idx :
-    I2F_Addr p p' ->
-    I2F_memory_bit (@Bit_ptr PInf p idx) (@Bit_ptr PFin p' idx)
+    I2F_Addr p' p ->
+    I2F_memory_bit (@Bit_ptr PFin p' idx) (@Bit_ptr PInf p idx)
   | I2F_Bit_psn :
-    I2F_memory_bit (@Bit_psn PInf) (@Bit_psn PFin)
+    I2F_memory_bit (@Bit_psn PFin) (@Bit_psn PInf)
   | I2F_Bit_bit b :
-    I2F_memory_bit (@Bit_bit PInf b) (@Bit_bit PFin b).
+    I2F_memory_bit (@Bit_bit PFin b) (@Bit_bit PInf b).
 
-  Variant I2F_dvalue_bv {sz} : @dvalue_bv PInf sz -> @dvalue_bv PFin sz -> Prop :=
+  Variant I2F_dvalue_bv {sz} : @dvalue_bv PFin sz -> @dvalue_bv PInf sz -> Prop :=
   | I2F_BYTE_I i :
     I2F_dvalue_bv (BYTE_I i) (BYTE_I i)
   | I2F_BYTE_Pointer p p' n :
-    I2F_Addr p p' ->
-    I2F_dvalue_bv (@BYTE_Pointer PInf sz p n) (@BYTE_Pointer PFin sz p' n)
+    I2F_Addr p' p ->
+    I2F_dvalue_bv (@BYTE_Pointer PFin sz p' n) (@BYTE_Pointer PInf sz p n)
   | I2F_BYTE_Mixed bits bits' :
-    Forall2 I2F_memory_bit bits bits' ->
-    I2F_dvalue_bv (@BYTE_Mixed PInf sz bits) (@BYTE_Mixed PFin sz bits').
+    Forall2 I2F_memory_bit bits' bits ->
+    I2F_dvalue_bv (@BYTE_Mixed PFin sz bits') (@BYTE_Mixed PInf sz bits).
 
-  Variant I2F_dvalue_base : @dvalue_base PInf -> @dvalue_base PFin -> Prop :=
+  Variant I2F_dvalue_base : @dvalue_base PFin -> @dvalue_base PInf -> Prop :=
   | I2F_dvalue_Pointer p p' :
-    I2F_Addr p p' ->
-    I2F_dvalue_base (@DVALUE_Pointer PInf p) (@DVALUE_Pointer PFin p')
+    I2F_Addr p' p ->
+    I2F_dvalue_base (@DVALUE_Pointer PFin p') (@DVALUE_Pointer PInf p)
   | I2F_dvalue_Int sz i :
     I2F_dvalue_base (DVALUE_I sz i) (DVALUE_I sz i)
   | I2F_dvalue_Ptr p p' :
-    I2F_Iptr p p' ->
-    I2F_dvalue_base (@DVALUE_Iptr PInf p) (@DVALUE_Iptr PFin p')
+    I2F_Iptr p' p ->
+    I2F_dvalue_base (@DVALUE_Iptr PFin p') (@DVALUE_Iptr PInf p)
   | I2F_dvalue_Double d :
     I2F_dvalue_base (DVALUE_Double d) (DVALUE_Double d)
   | I2F_dvalue_Float f :
@@ -109,25 +108,24 @@ Section I2F.
   | I2F_dvalue_None :
     I2F_dvalue_base DVALUE_None DVALUE_None
   | I2F_dvalue_B sz bv bv' :
-    I2F_dvalue_bv bv bv' ->
-    I2F_dvalue_base (@DVALUE_B PInf sz bv) (@DVALUE_B PFin sz bv').
+    I2F_dvalue_bv bv' bv ->
+    I2F_dvalue_base (@DVALUE_B PFin sz bv') (@DVALUE_B PInf sz bv).
 
   Unset Elimination Schemes.
-  Inductive I2F_dvalue : @dvalue PInf -> @dvalue PFin -> Prop :=
+  Inductive I2F_dvalue : @dvalue PFin -> @dvalue PInf -> Prop :=
   | I2F_dvalue_Base b b' :
-    I2F_dvalue_base b b' ->
-    I2F_dvalue (DVALUE_Base b) (DVALUE_Base b')
+    I2F_dvalue_base b' b ->
+    I2F_dvalue (DVALUE_Base b') (DVALUE_Base b)
   | I2F_dvalue_Struct p s1 s2 :
-    Forall2 I2F_dvalue s1 s2 ->
-    I2F_dvalue (DVALUE_Struct p s1) (DVALUE_Struct p s2)
+    Forall2 I2F_dvalue s2 s1 ->
+    I2F_dvalue (DVALUE_Struct p s2) (DVALUE_Struct p s1)
   | I2F_dvalue_Array v s1 s2 :
-    Forall2 I2F_dvalue s1 s2 ->
-    I2F_dvalue (DVALUE_Array v s1) (DVALUE_Array v s2).
+    Forall2 I2F_dvalue s2 s1 ->
+    I2F_dvalue (DVALUE_Array v s2) (DVALUE_Array v s1).
   Set Elimination Schemes.
 
-  (** The same, target first. *)
-  Definition F2I_dvalue : rel (@dvalue PFin) (@dvalue PInf) :=
-    fun v w => I2F_dvalue w v.
+  (** The names the relations on events and answers use. *)
+  Definition F2I_dvalue : rel (@dvalue PFin) (@dvalue PInf) := I2F_dvalue.
 
   Definition F2I_exc_dvalue : rel (@exc PFin + @dvalue PFin) (@exc PInf + @dvalue PInf) :=
     sum_rel F2I_dvalue F2I_dvalue.
@@ -136,8 +134,7 @@ Section I2F.
     rel (list (dtyp * @dvalue PFin)) (list (dtyp * @dvalue PInf)) :=
     Forall2 (fun a b => fst a = fst b /\ F2I_dvalue (snd a) (snd b)).
 
-  Definition F2I_Addr : rel (@ptr _ (@PTR PFin)) (@ptr _ (@PTR PInf)) :=
-    fun p q => I2F_Addr q p.
+  Definition F2I_Addr : rel (@ptr _ (@PTR PFin)) (@ptr _ (@PTR PInf)) := I2F_Addr.
 
   Definition opt_rel {A B} (R : rel A B) : rel (option A) (option B) :=
     fun a b =>

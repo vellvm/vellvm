@@ -57,19 +57,8 @@ Section I2F.
 
   (** ** Which values may be drawn *)
 
-  (* related pointers are equal together *)
-  Lemma I2F_Addr_eq {p q p' q'} :
-    I2F_Addr p p' -> I2F_Addr q q' -> (p = q <-> p' = q').
-  Proof.
-    destruct p as [z pr], q as [z' pr2], p' as [i pr'], q' as [i' pr2'].
-    intros [HI ->] [HI' ->]. unfold I2FRelations.I2F_Iptr in *. subst. split.
-    - intros EQ. inversion EQ as [[EQi EQp]]. f_equal.
-      rewrite <- (repr_unsigned i), <- (repr_unsigned i'). now rewrite EQi.
-    - intros EQ. inversion EQ. reflexivity.
-  Qed.
-
   Lemma I2F_eq_dec_ptr {p q p' q'} :
-    I2F_Addr p p' -> I2F_Addr q q' ->
+    I2F_Addr p' p -> I2F_Addr q' q ->
     (if @eq_dec_ptr _ (@PTR PInf) p q then true else false)
     = (if @eq_dec_ptr _ (@PTR PFin) p' q' then true else false).
   Proof.
@@ -78,7 +67,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_all_pointer_bits_from p p' bits bits' :
-    I2F_Addr p p' -> Forall2 I2F_memory_bit bits bits' ->
+    I2F_Addr p' p -> Forall2 I2F_memory_bit bits' bits ->
     forall j, @all_pointer_bits_from PInf p j bits = @all_pointer_bits_from PFin p' j bits'.
   Proof.
     intros HP F. induction F as [| b b' bs bs' Hb F IH]; intros j; cbn; [reflexivity |].
@@ -87,7 +76,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_is_pointer_chunk sz {bits bits'} :
-    Forall2 I2F_memory_bit bits bits' ->
+    Forall2 I2F_memory_bit bits' bits ->
     @is_pointer_chunk PInf sz bits = @is_pointer_chunk PFin sz bits'.
   Proof.
     intros F. unfold is_pointer_chunk.
@@ -98,7 +87,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_forallb_poison_bits {bits bits'} :
-    Forall2 I2F_memory_bit bits bits' ->
+    Forall2 I2F_memory_bit bits' bits ->
     forallb (@is_poison_bit PInf) bits = forallb (@is_poison_bit PFin) bits'.
   Proof.
     intros F; induction F as [| b b' bs bs' Hb F IH]; cbn; auto.
@@ -106,7 +95,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_dvalue_bv_canonical {sz} {bv : @dvalue_bv PInf sz} {bv' : @dvalue_bv PFin sz} :
-    I2F_dvalue_bv bv bv' ->
+    I2F_dvalue_bv bv' bv ->
     dvalue_bv_canonical bv = dvalue_bv_canonical bv'.
   Proof.
     intros [i | p p' n HA | bits bits' F]; cbn; auto.
@@ -115,12 +104,12 @@ Section I2F.
     reflexivity.
   Qed.
 
-  Lemma I2F_dvalue_is_canonical : forall v1 v2,
-      I2F_dvalue v1 v2 ->
+  Lemma I2F_dvalue_is_canonical : forall v2 v1,
+      I2F_dvalue v2 v1 ->
       forall dt, @dvalue_is_canonical PInf dt v1 = @dvalue_is_canonical PFin dt v2.
   Proof.
     apply (@I2F_dvalue_ind dl
-             (fun v1 v2 => forall dt, @dvalue_is_canonical PInf dt v1
+             (fun v2 v1 => forall dt, @dvalue_is_canonical PInf dt v1
                                  = @dvalue_is_canonical PFin dt v2));
       [intros b b' Hb dt | intros p s1 s2 HF IH dt | intros v s1 s2 HF IH dt].
     - destruct Hb as [| | | | | | | sz bv bv' HBV]; destruct dt as [tb | |];
@@ -142,7 +131,7 @@ Section I2F.
   (* a pointer of the finite model without provenance is one in the
      infinite model *)
   Lemma I2F_ptr_no_provenance p p' :
-    I2F_Addr p p' ->
+    I2F_Addr p' p ->
     @ptr_no_provenance PFin p' = true -> @ptr_no_provenance PInf p = true.
   Proof.
     destruct p as [z pr], p' as [i pr']. intros [HI ->].
@@ -155,12 +144,12 @@ Section I2F.
       [reflexivity | exfalso; apply NE; reflexivity].
   Qed.
 
-  Lemma I2F_dvalue_no_provenance : forall v1 v2,
-      I2F_dvalue v1 v2 ->
+  Lemma I2F_dvalue_no_provenance : forall v2 v1,
+      I2F_dvalue v2 v1 ->
       @dvalue_no_provenance PFin v2 = true -> @dvalue_no_provenance PInf v1 = true.
   Proof.
     apply (@I2F_dvalue_ind dl
-             (fun v1 v2 => @dvalue_no_provenance PFin v2 = true
+             (fun v2 v1 => @dvalue_no_provenance PFin v2 = true
                         -> @dvalue_no_provenance PInf v1 = true));
       [intros b b' Hb | intros p s1 s2 _ IH | intros v s1 s2 _ IH]; cbn.
     - destruct Hb as [p p' HA | | | | | | | sz bv bv' HBV]; cbn; auto.
@@ -178,7 +167,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_draw_ok dt v1 v2 :
-    I2F_dvalue v1 v2 ->
+    I2F_dvalue v2 v1 ->
     @draw_ok PFin dt v2 = true -> @draw_ok PInf dt v1 = true.
   Proof.
     intros HV. unfold draw_ok.
@@ -304,11 +293,11 @@ Section I2F.
   Ltac tret := apply F2I_top_ret.
   Ltac tmap :=
     unfold CTree.map;
-    eapply F2I_top_bind with (SS := fun x y => I2F_dvalue_base y x);
+    eapply F2I_top_bind with (SS := fun x y => I2F_dvalue_base x y);
     [tret; repeat constructor; auto | intros ? ? HH; tret; constructor; exact HH].
 
   Lemma F2I_freeze_base dt (a : @dvalue_base PInf) (b : @dvalue_base PFin) :
-    I2F_dvalue_base a b ->
+    I2F_dvalue_base b a ->
     F2I_topV
       (freeze_base (Pa := PFin) (E := @MCFGEtop PFin) (B := @DrawB PFin) dt b)
       (freeze_base (Pa := PInf) (E := @MCFGEtop PInf) (B := @DrawB PInf) dt a).
@@ -324,14 +313,14 @@ Section I2F.
   Qed.
 
   Lemma F2I_freeze_fields s1 s2 :
-    Forall2 (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
-               forall dt, F2I_topV (FRZF dt b) (FRZI dt a)) s1 s2 ->
+    Forall2 (fun (b : @dvalue PFin) (a : @dvalue PInf) =>
+               forall dt, F2I_topV (FRZF dt b) (FRZI dt a)) s2 s1 ->
     forall dts acc1 acc2,
       Forall2 (@F2I_dvalue dl) acc2 acc1 ->
       F2I_top (dl := dl) (Forall2 (@F2I_dvalue dl))
         (freeze_fields _ _ _ _ s2 dts acc2) (freeze_fields _ _ _ _ s1 dts acc1).
   Proof.
-    intros HF. induction HF as [| v1 v2 vs1 vs2 Hv HF IH];
+    intros HF. induction HF as [| v2 v1 vs2 vs1 Hv HF IH];
       intros [| t ts] acc1 acc2 HACC; cbn.
     - tret. now apply Forall2_rev_append.
     - apply F2I_top_raise.
@@ -340,14 +329,14 @@ Section I2F.
   Qed.
 
   Lemma F2I_freeze_elts t s1 s2 :
-    Forall2 (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
-               forall dt, F2I_topV (FRZF dt b) (FRZI dt a)) s1 s2 ->
+    Forall2 (fun (b : @dvalue PFin) (a : @dvalue PInf) =>
+               forall dt, F2I_topV (FRZF dt b) (FRZI dt a)) s2 s1 ->
     forall acc1 acc2,
       Forall2 (@F2I_dvalue dl) acc2 acc1 ->
       F2I_top (dl := dl) (Forall2 (@F2I_dvalue dl))
         (freeze_elts _ _ _ _ t s2 acc2) (freeze_elts _ _ _ _ t s1 acc1).
   Proof.
-    intros HF. induction HF as [| v1 v2 vs1 vs2 Hv HF IH]; intros acc1 acc2 HACC; cbn.
+    intros HF. induction HF as [| v2 v1 vs2 vs1 Hv HF IH]; intros acc1 acc2 HACC; cbn.
     - tret. now apply Forall2_rev_append.
     - tbind; [apply Hv |]. intros r2 r1 HR. apply IH. now constructor.
   Qed.
@@ -355,8 +344,8 @@ Section I2F.
   Theorem F2I_freeze_all : F2I_freeze dl.
   Proof.
     unfold F2I_freeze. intros dt v w HV. revert dt.
-    revert w v HV.
-    apply (@I2F_dvalue_ind dl (fun w v => forall dt, F2I_topV (FRZF dt v) (FRZI dt w))).
+    revert v w HV.
+    apply (@I2F_dvalue_ind dl (fun v w => forall dt, F2I_topV (FRZF dt v) (FRZI dt w))).
     - intros a b HB dt. rewrite 2 freeze_Base_eq. now apply F2I_freeze_base.
     - intros p s1 s2 _ IH dt. rewrite 2 freeze_Struct_eq.
       destruct dt; try apply F2I_top_raise.

@@ -155,7 +155,7 @@ Section I2F.
   Proof. intros HR. destruct c; constructor. apply HR. Qed.
 
   Lemma I2F_Addr_ptr_to_int (q : @ptr _ (@PTR PI)) (p : @ptr _ (@PTR PF)) :
-    I2F_Addr q p -> ptr_to_int q = ptr_to_int p.
+    I2F_Addr p q -> ptr_to_int q = ptr_to_int p.
   Proof. destruct q as [z pr], p as [i pr']. intros [HI _]. exact HI. Qed.
 
   Lemma F2I_targs_fst args args' :

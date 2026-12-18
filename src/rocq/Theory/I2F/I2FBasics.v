@@ -45,8 +45,8 @@ From Vellvm Require Import
 Import ListNotations.
 
 (** Lists, element by element. *)
-Lemma Forall2_total {A B} (R : A -> B -> Prop) (l : list B) :
-  Forall (fun b => exists a, R a b) l -> exists l', Forall2 R l' l.
+Lemma Forall2_total {A B} (R : A -> B -> Prop) (l : list A) :
+  Forall (fun a => exists b, R a b) l -> exists l', Forall2 R l l'.
 Proof.
   induction 1 as [| b l [a Ha] _ [l' IH]].
   - exists []. constructor.
@@ -55,9 +55,9 @@ Qed.
 
 (** ** Pure computations
 
-    [eou_rel] (Theory/EOURel.v), with the target first, as the relations
-    on trees are stated. *)
-Abbreviation F2I_EOU RR c c' := (eou_rel (fun y x => RR x y) c' c).
+    [eou_rel] (Theory/EOURel.v), under the name the statements about
+    trees use. *)
+Abbreviation F2I_EOU RR c c' := (eou_rel RR c c').
 
 Section I2F.
   Variable dl : data_layout.
@@ -67,15 +67,15 @@ Section I2F.
 
   (** ** Every finite value has an infinite counterpart *)
 
-  Lemma I2F_Iptr_total (i : @iptr (@IPTR PF)) : exists z, I2F_Iptr z i.
+  Lemma I2F_Iptr_total (i : @iptr (@IPTR PF)) : exists z, I2F_Iptr i z.
   Proof. eexists. reflexivity. Qed.
 
-  Lemma I2F_Addr_total (p : @ptr _ (@PTR PF)) : exists q, I2F_Addr q p.
+  Lemma I2F_Addr_total (p : @ptr _ (@PTR PF)) : exists q, I2F_Addr p q.
   Proof.
     destruct p as [i pr]. exists (Integers.unsigned i, pr). split; reflexivity.
   Qed.
 
-  Lemma I2F_memory_bit_total (b : @memory_bit PF) : exists a, I2F_memory_bit a b.
+  Lemma I2F_memory_bit_total (b : @memory_bit PF) : exists a, I2F_memory_bit b a.
   Proof.
     destruct b as [p idx | | b].
     - destruct (I2F_Addr_total p) as [q Hq]. eexists. constructor. exact Hq.
@@ -84,7 +84,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_dvalue_bv_total {sz} (b : @dvalue_bv PF sz) :
-    exists a, I2F_dvalue_bv a b.
+    exists a, I2F_dvalue_bv b a.
   Proof.
     destruct b as [p idx | x | bits].
     - destruct (I2F_Addr_total p) as [q Hq]. eexists. constructor. exact Hq.
@@ -95,7 +95,7 @@ Section I2F.
   Qed.
 
   Lemma I2F_dvalue_base_total (b : @dvalue_base PF) :
-    exists a, I2F_dvalue_base a b.
+    exists a, I2F_dvalue_base b a.
   Proof.
     destruct b.
     all: try (eexists; constructor; fail).
@@ -104,7 +104,7 @@ Section I2F.
     - destruct (I2F_dvalue_bv_total bv) as [a Ha]. eexists. constructor. exact Ha.
   Qed.
 
-  Theorem I2F_dvalue_total (v : @dvalue PF) : exists w, I2F_dvalue w v.
+  Theorem I2F_dvalue_total (v : @dvalue PF) : exists w, I2F_dvalue v w.
   Proof.
     induction v using dvalue_ind.
     - destruct (I2F_dvalue_base_total dv) as [a Ha]. eexists. constructor. exact Ha.

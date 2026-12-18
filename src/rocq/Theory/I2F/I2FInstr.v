@@ -57,10 +57,10 @@ Section I2F.
 
   (** ** More rules *)
 
-  (* a pure computation; [RR] relates the source first, as in [I2FValues] *)
-  Lemma F2I_cfg_liftI {X Y} (RR : Y -> X -> Prop) (c : EOU X) (c' : EOU Y) :
-    eou_rel RR c' c ->
-    F2I_cfg (dl := dl) (fun x y => RR y x) (EOU_to_ctree c) (EOU_to_ctree c').
+  (* a pure computation: [F2I_cfg_lift], kept under the name the tactics use *)
+  Lemma F2I_cfg_liftI {X Y} (RR : X -> Y -> Prop) (c : EOU X) (c' : EOU Y) :
+    eou_rel RR c c' ->
+    F2I_cfg (dl := dl) RR (EOU_to_ctree c) (EOU_to_ctree c').
   Proof. intros H. apply F2I_cfg_lift. exact H. Qed.
 
   Lemma F2I_cfg_raise {X Y} (RR : rel X Y) s s' :
@@ -108,7 +108,7 @@ Section I2F.
   (* the two relations on sums *)
   Lemma F2I_exc_I (r : @exc PF + @dvalue PF) (r' : @exc PI + @dvalue PI) :
     F2I_exc_dvalue (dl := dl) r r' ->
-    HeterogeneousRelations.sum_rel (@I2F_dvalue dl) (@I2F_dvalue dl) r' r.
+    HeterogeneousRelations.sum_rel (@I2F_dvalue dl) (@I2F_dvalue dl) r r'.
   Proof.
     destruct r, r'; cbn; intros H; try contradiction; constructor; exact H.
   Qed.
@@ -418,7 +418,7 @@ Section I2F.
   Proof. intros H. apply I2F_dvalue_is_poison. exact H. Qed.
 
   Lemma F2I_base_int_unsigned (b : @dvalue_base PF) (b' : @dvalue_base PI) :
-    I2F_dvalue_base b' b -> @dvalue_base_int_unsigned PI b' = @dvalue_base_int_unsigned PF b.
+    I2F_dvalue_base b b' -> @dvalue_base_int_unsigned PI b' = @dvalue_base_int_unsigned PF b.
   Proof. intros H. apply I2F_dvalue_base_int_unsigned. exact H. Qed.
 
   (** ** Instructions *)
@@ -449,7 +449,7 @@ Section I2F.
   Qed.
 
   Lemma F2I_from_Z_cfg z :
-    F2I_cfg (dl := dl) (fun x y => @I2F_Iptr dl y x)
+    F2I_cfg (dl := dl) (@I2F_Iptr dl)
       (EOU_to_ctree (@from_Z (@IPTR PF) z)) (EOU_to_ctree (@from_Z (@IPTR PI) z)).
   Proof. clift (@I2F_Iptr dl). apply I2F_from_Z. Qed.
 
@@ -543,7 +543,7 @@ Section I2F.
         (cbind; [apply F2I_denote_exp' | intros p p' HP];
          cbind; [apply F2I_load; exact HP | intros args args' HA];
          cbind; [apply F2I_load; exact HA | intros rv rv' HRv];
-         eapply F2I_cfg_bind with (SS := fun x y => @I2F_Iptr dl y x);
+         eapply F2I_cfg_bind with (SS := @I2F_Iptr dl);
          [exact (F2I_from_Z_cfg 1%Z) | intros ix ix' HI];
          cbind; [clift (@I2F_dvalue dl);
                  apply I2F_eval_gep; [exact HA | repeat constructor; exact HI]
@@ -577,7 +577,7 @@ Section I2F.
     - (* switch *)
       destruct v; cbn. cbind; [apply F2I_denote_exp' | intros s s' HS].
       rewrite (F2I_is_poison HS). destruct (dvalue_is_poison s); [cfin |].
-      eapply F2I_cfg_bind with (SS := fun x y : block_id => y = x).
+      eapply F2I_cfg_bind with (SS := @Logic.eq block_id).
       { clift (@Logic.eq block_id).
         eapply eou_rel_bind
           with (RA := Forall2 (prod_rel (@I2F_dvalue dl) (@Logic.eq block_id))).

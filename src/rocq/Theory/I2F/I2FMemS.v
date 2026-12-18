@@ -1,7 +1,7 @@
 (** * Infinite to finite: computations of the memory monad
 
     [memS] is a free monad over the state and the choices of the memory
-    model.  Two computations are related, source first as in
+    model.  Two computations are related, target first as in
     [I2FValues], when they agree step by step: the source may have
     undefined behaviour, and the target may run out of memory, whatever the
     other does.  Both make the
@@ -26,9 +26,9 @@ Section I2F_MemS.
   Inductive I2F_memS {X1 X2} (RS : S1 -> S2 -> Prop) (RR : X1 -> X2 -> Prop)
     : memS S1 A1 P X1 -> memS S2 A2 P X2 -> Prop :=
   | I2F_Mret  x1 x2 : RR x1 x2 -> I2F_memS RS RR (Mret x1) (Mret x2)
-  | I2F_Merr_l s m2 : I2F_memS RS RR (Merr s) m2
-  | I2F_Mub_l s m2  : I2F_memS RS RR (Mub s) m2
-  | I2F_Moom_r m1 s : I2F_memS RS RR m1 (Moom s)
+  | I2F_Merr_l s m1 : I2F_memS RS RR m1 (Merr s)
+  | I2F_Mub_l s m1  : I2F_memS RS RR m1 (Mub s)
+  | I2F_Moom_r m2 s : I2F_memS RS RR (Moom s) m2
   | I2F_Mget  k1 k2 :
       (forall σ1 σ2, RS σ1 σ2 -> I2F_memS RS RR (k1 σ1) (k2 σ2)) ->
       I2F_memS RS RR (Mget k1) (Mget k2)

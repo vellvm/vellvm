@@ -272,7 +272,7 @@ Section I2F.
 
   (* the two pointers have the same provenance, so the same key *)
   Lemma F2I_function_entry fid p p' d d' :
-    I2F_Addr (dl := dl) p p' ->
+    I2F_Addr (dl := dl) p' p ->
     F2I_fd (dl := dl) d d' ->
     F2I_top (dl := dl) FR
       (function_entry (Pa := PF) fid p' d) (function_entry (Pa := PI) fid p d').
@@ -311,15 +311,15 @@ Section I2F.
 
   (* a pure computation in front: it returns on both sides, or what
      follows does not matter *)
-  Lemma F2I_lift_shape {X Y X' Y'} (RR : Y -> X -> Prop) (c : EOU X) (c' : EOU Y)
+  Lemma F2I_lift_shape {X Y X' Y'} (RR : X -> Y -> Prop) (c : EOU X) (c' : EOU Y)
     (k : X -> @CFGtop PF X') (k' : Y -> @CFGtop PI Y') t t' :
     t = CTree.bind (EOU_to_ctree c) k ->
     t' = CTree.bind (EOU_to_ctree c') k' ->
-    eou_rel RR c' c ->
+    eou_rel RR c c' ->
     F2I_cfg (dl := dl) (fun _ _ => False) t t' \/
-    exists x y, RR y x /\ t ≅ k x /\ t' ≅ k' y.
+    exists x y, RR x y /\ t ≅ k x /\ t' ≅ k' y.
   Proof.
-    intros -> -> H. destruct H as [y x HR | s m | s m | m s].
+    intros -> -> H. destruct H as [x y HR | s m | s m | m s].
     - right. exists x, y. cbn. split; [exact HR | split; apply Equ.bind_ret_l].
     - left. eapply F2I_cfg_bind with (SS := fun _ _ => False); [| intros ? ? []].
       apply F2I_cfg_lift. constructor.

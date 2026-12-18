@@ -118,23 +118,22 @@ Section I2F.
 
   (** ** The states of the interpreter *)
 
-  Definition I2F_env : @local_env PI -> @local_env PF -> Prop :=
+  Definition I2F_env : @local_env PF -> @local_env PI -> Prop :=
     RM_Refine (@I2F_dvalue dl).
 
-  Record I2F_stack_frame (f1 : @stack_frame PI) (f2 : @stack_frame PF) : Prop :=
-    { i2f_sf_vars : I2F_env f1.(stack_vars) f2.(stack_vars);
+  Record I2F_stack_frame (f2 : @stack_frame PF) (f1 : @stack_frame PI) : Prop :=
+    { i2f_sf_vars : I2F_env f2.(stack_vars) f1.(stack_vars);
       i2f_sf_exc  : opt_rel (@F2I_dvalue dl) f2.(stack_exc) f1.(stack_exc);
       i2f_sf_loc  : f1.(stack_loc) = f2.(stack_loc) }.
 
-  Record I2F_FusedS (s1 : @FusedS PI) (s2 : @FusedS PF) : Prop :=
-    { i2f_fs_mem : @I2F_State dl (fst s1) (fst s2);
-      i2f_fs_frame : I2F_stack_frame (fst (fst (snd s1))) (fst (fst (snd s2)));
-      i2f_fs_stack : Forall2 I2F_stack_frame (snd (fst (snd s1))) (snd (fst (snd s2)));
-      i2f_fs_genv : I2F_env (snd (snd s1)) (snd (snd s2)) }.
+  Record I2F_FusedS (s2 : @FusedS PF) (s1 : @FusedS PI) : Prop :=
+    { i2f_fs_mem : @I2F_State dl (fst s2) (fst s1);
+      i2f_fs_frame : I2F_stack_frame (fst (fst (snd s2))) (fst (fst (snd s1)));
+      i2f_fs_stack : Forall2 I2F_stack_frame (snd (fst (snd s2))) (snd (fst (snd s1)));
+      i2f_fs_genv : I2F_env (snd (snd s2)) (snd (snd s1)) }.
 
-  (* the target first *)
-  Definition F2I_FusedS : @FusedS PF -> @FusedS PI -> Prop :=
-    fun σ σ' => I2F_FusedS σ' σ.
+  (* the name the statements below use *)
+  Definition F2I_FusedS : @FusedS PF -> @FusedS PI -> Prop := I2F_FusedS.
 
   Abbreviation RES RR := (@res_rel2 dl F2I_FusedS _ _ RR).
 
@@ -207,8 +206,8 @@ Section I2F.
   Lemma I2F_env_args (args1 : list (raw_id * @dvalue PF)) (args2 : list (raw_id * @dvalue PI)) :
     Forall2 (fun a b => fst a = fst b /\ @F2I_dvalue dl (snd a) (snd b)) args1 args2 ->
     I2F_env
-      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args2)
-      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args1).
+      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args1)
+      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args2).
   Proof.
     induction 1 as [| [x v] [y w] l l' [E Hv] _ IH]; cbn in *.
     - apply RM_Refine_empty.
@@ -250,7 +249,7 @@ Section I2F.
     (t : @State PF -> @MCFGbot PF ObF (@State PF * X))
     (s : @State PI -> @MCFGbot PI ObI (@State PI * Y)) σ σ' :
     F2I_FusedS σ σ' ->
-    F2I_bot (dl := dl) (st_rel (fun a b => RR b a)) (t (fst σ)) (s (fst σ')) ->
+    F2I_bot (dl := dl) (st_rel RR) (t (fst σ)) (s (fst σ')) ->
     F2I_bot (dl := dl) (RES RR) (on_mem t σ) (on_mem s σ').
   Proof.
     intros HS HT. destruct σ as [m [ls g]], σ' as [m' [ls' g']].
@@ -268,7 +267,7 @@ Section I2F.
   Proof.
     intros H HS. unfold fused_memory, handle_memory.
     apply F2I_on_mem; [exact HS |].
-    apply F2I_memM_model with (RR := fun a b => @ans_Memory dl _ _ e f b a).
+    apply F2I_memM_model with (RR := @ans_Memory dl _ _ e f).
     - apply I2F_handle_memoryM. exact H.
     - apply (i2f_fs_mem HS).
   Qed.
@@ -280,7 +279,7 @@ Section I2F.
   Proof.
     intros H HS. unfold fused_intrinsic, handle_intrinsic.
     apply F2I_on_mem; [exact HS |].
-    apply F2I_memM_model with (RR := fun a b => @ans_Intrinsic dl _ _ e f b a).
+    apply F2I_memM_model with (RR := @ans_Intrinsic dl _ _ e f).
     - apply I2F_handle_intrinsicM. exact H.
     - apply (i2f_fs_mem HS).
   Qed.

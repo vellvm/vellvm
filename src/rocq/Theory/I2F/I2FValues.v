@@ -1,10 +1,9 @@
 (** * Infinite to finite: values
 
     The pure part of the proof: what the two models compute on related
-    values, in the monad [EOU].  Source (infinite) first, as in the
+    values, in the monad [EOU].  Target (finite) first, as in the
     relations on values.  The relation on computations is [eou_rel]
-    (Theory/EOURel.v); [F2I_EOU] of [I2FBasics] is the same relation
-    with its arguments exchanged.
+    (Theory/EOURel.v); [F2I_EOU] of [I2FBasics] is another name for it.
 
     Ported from the proofs on interaction trees ([Theory/I2F/I2F_exp.v]),
     whose statements at this level did not mention trees. *)
@@ -71,7 +70,7 @@ Section I2FValues.
       ([ptr_aligned_to]) gives the same answer on both sides. *)
   Lemma I2F_Addr_ptr_aligned_to :
     forall (p : @ptr (@PROV PInf) (@PTR PInf)) (p' : @ptr (@PROV PFin) (@PTR PFin)) align,
-      I2F_Addr p p' ->
+      I2F_Addr p' p ->
       @ptr_aligned_to _ _ (@P2I PInf) p align = @ptr_aligned_to _ _ (@P2I PFin) p' align.
   Proof.
     intros [z pr] [i pr'] align [HI ->]; red in HI; subst; reflexivity.
@@ -79,24 +78,24 @@ Section I2FValues.
 
 
   Lemma I2F_dvalue_ind :
-    forall P : @dvalue PInf -> @dvalue PFin -> Prop,
-      (forall b b', I2F_dvalue_base b b' -> P (DVALUE_Base b) (DVALUE_Base b')) ->
-      (forall p (s1 s2 : list dvalue), Forall2 I2F_dvalue s1 s2 -> Forall2 P s1 s2 -> P (DVALUE_Struct p s1) (DVALUE_Struct p s2)) ->
-      (forall v (s1 s2 : list dvalue), Forall2 I2F_dvalue s1 s2 -> Forall2 P s1 s2 -> P (DVALUE_Array v s1) (DVALUE_Array v s2)) ->
-      forall [d d0 : dvalue], I2F_dvalue d d0 -> P d d0.
+    forall P : @dvalue PFin -> @dvalue PInf -> Prop,
+      (forall b b', I2F_dvalue_base b' b -> P (DVALUE_Base b') (DVALUE_Base b)) ->
+      (forall p (s1 s2 : list dvalue), Forall2 I2F_dvalue s2 s1 -> Forall2 P s2 s1 -> P (DVALUE_Struct p s2) (DVALUE_Struct p s1)) ->
+      (forall v (s1 s2 : list dvalue), Forall2 I2F_dvalue s2 s1 -> Forall2 P s2 s1 -> P (DVALUE_Array v s2) (DVALUE_Array v s1)) ->
+      forall [d0 d : dvalue], I2F_dvalue d0 d -> P d0 d.
   Proof.
-    intros P HB HS HA d.
+    intros P HB HS HA d0 d; revert d0.
     induction d using dvalue_ind.
     all: intros ? HI; inv HI; auto.
     - apply HS; auto.
       match goal with
-      | F : Forall2 I2F_dvalue ?l _, IH : Forall _ ?l |- _ =>
+      | F : Forall2 I2F_dvalue _ ?l, IH : Forall _ ?l |- _ =>
           revert IH; induction F
       end; intros FIH; auto;
         inv FIH; apply Forall2_cons; auto.
     - apply HA; auto.
       match goal with
-      | F : Forall2 I2F_dvalue ?l _, IH : Forall _ ?l |- _ =>
+      | F : Forall2 I2F_dvalue _ ?l, IH : Forall _ ?l |- _ =>
           revert IH; induction F
       end; intros FIH; auto;
         inv FIH; apply Forall2_cons; auto.
@@ -109,9 +108,9 @@ Section I2FValues.
   Variant I2F_EOUP {A1 A2} (RR : A1 -> A2 -> Prop) : EOUP A1 -> EOUP A2 -> Prop :=
     | I2F_EOUP_ret a1 a2 : RR a1 a2 -> I2F_EOUP RR (raise_ret (NoPois a1)) (raise_ret (NoPois a2))
     | I2F_EOUP_poison : I2F_EOUP RR (raise_ret (@Pois A1)) (raise_ret (@Pois A2))
-    | I2F_EOUP_error s m : I2F_EOUP RR (raise_error s) m
-    | I2F_EOUP_ub s m : I2F_EOUP RR (raise_ub s) m
-    | I2F_EOUP_oom m s : I2F_EOUP RR m (raise_oom s).
+    | I2F_EOUP_error s m : I2F_EOUP RR m (raise_error s)
+    | I2F_EOUP_ub s m : I2F_EOUP RR m (raise_ub s)
+    | I2F_EOUP_oom m s : I2F_EOUP RR (raise_oom s) m.
 
   Lemma I2F_EOUP_EOU {A1 A2} (RR : A1 -> A2 -> Prop) (c1 : EOUP A1) (c2 : EOUP A2) :
     I2F_EOUP RR c1 c2 ->
@@ -167,8 +166,8 @@ Qed.
     bit lists have the same shape bit for bit, so every test
     [freeze_mixed_bits] makes comes out the same on both sides. *)
 Lemma I2F_freeze_bits z : forall bits bits' i,
-    Forall2 I2F_memory_bit bits bits' ->
-    Forall2 I2F_memory_bit (freeze_bits z i bits) (freeze_bits z i bits').
+    Forall2 I2F_memory_bit bits' bits ->
+    Forall2 I2F_memory_bit (freeze_bits z i bits') (freeze_bits z i bits).
 Proof.
   intros bits bits' i F; revert i.
   induction F as [| b b' bs bs' Hb F IH]; intros i; cbn [freeze_bits]; [constructor |].
@@ -176,7 +175,7 @@ Proof.
 Qed.
 
 Lemma I2F_existsb_poison_bits bits bits' :
-  Forall2 I2F_memory_bit bits bits' ->
+  Forall2 I2F_memory_bit bits' bits ->
   existsb is_poison_bit bits = existsb is_poison_bit bits'.
 Proof.
   intros F; induction F as [| b b' bs bs' Hb F IH]; cbn; auto.
@@ -184,7 +183,7 @@ Proof.
 Qed.
 
 Lemma I2F_forallb_int_bits bits bits' :
-  Forall2 I2F_memory_bit bits bits' ->
+  Forall2 I2F_memory_bit bits' bits ->
   forallb is_int_bit bits = forallb is_int_bit bits'.
 Proof.
   intros F; induction F as [| b b' bs bs' Hb F IH]; cbn; auto.
@@ -192,7 +191,7 @@ Proof.
 Qed.
 
 Lemma I2F_int_bits_to_Z bits bits' :
-  Forall2 I2F_memory_bit bits bits' ->
+  Forall2 I2F_memory_bit bits' bits ->
   int_bits_to_Z bits = int_bits_to_Z bits'.
 Proof.
   intros F; induction F as [| b b' bs bs' Hb F IH]; cbn; auto.
@@ -201,7 +200,7 @@ Qed.
 
 (* related draws at an integer type supply the same replacement bits *)
 Lemma I2F_draw_Z (r1 : @dvalue PInf) (r2 : @dvalue PFin) :
-  I2F_dvalue r1 r2 ->
+  I2F_dvalue r2 r1 ->
   match r1 with DVALUE_Base (DVALUE_I _ i) => unsigned i | _ => 0%Z end
   = match r2 with DVALUE_Base (DVALUE_I _ i) => unsigned i | _ => 0%Z end.
 Proof.
@@ -211,8 +210,8 @@ Qed.
 
 Lemma I2F_freeze_mixed_bits sz z1 z2 bits bits' :
   z1 = z2 ->
-  Forall2 I2F_memory_bit bits bits' ->
-  I2F_dvalue_bv (@freeze_mixed_bits PInf sz z1 bits) (@freeze_mixed_bits PFin sz z2 bits').
+  Forall2 I2F_memory_bit bits' bits ->
+  I2F_dvalue_bv (@freeze_mixed_bits PFin sz z2 bits') (@freeze_mixed_bits PInf sz z1 bits).
 Proof.
   intros <- F; unfold freeze_mixed_bits.
   pose proof (I2F_freeze_bits z1 0 F) as F'.
@@ -228,8 +227,8 @@ Qed.
       the 14-way case analysis on [dtyp] happens. *)
 Lemma I2F_denote_int_syntax_as_int : forall τ x,
     eou_rel I2F_dvalue
-      (@denote_int_syntax_as_int PInf τ x)
-      (@denote_int_syntax_as_int PFin τ x).
+      (@denote_int_syntax_as_int PFin τ x)
+      (@denote_int_syntax_as_int PInf τ x).
 Proof with (cbn; repeat constructor).
   intros; destruct τ as [dt| |]...
   destruct dt...
@@ -246,8 +245,8 @@ Qed.
       parameter-independent: both sides run the very same computation. *)
 Lemma I2F_denote_float_syntax_as_float : forall τ x,
     eou_rel I2F_dvalue
-      (@denote_float_syntax_as_float PInf τ x)
-      (@denote_float_syntax_as_float PFin τ x).
+      (@denote_float_syntax_as_float PFin τ x)
+      (@denote_float_syntax_as_float PInf τ x).
 Proof.
   intros; destruct τ; cbn; try (repeat constructor).
   repeat (break_match_goal; cbn); repeat constructor.
@@ -261,8 +260,8 @@ Qed.
       compatibility of [eou_rel] with [bind] and [map_monad]. *)
 Lemma I2F_default_dvalue_of_dtyp : forall τ,
     eou_rel I2F_dvalue
-      (@default_dvalue_of_dtyp PInf τ)
-      (@default_dvalue_of_dtyp PFin τ).
+      (@default_dvalue_of_dtyp PFin τ)
+      (@default_dvalue_of_dtyp PInf τ).
 Proof.
   induction τ; cbn.
   - (* DTYPE_Base: scalar leaves, all diagonal up to [zero_iptr]/[null];
@@ -282,7 +281,7 @@ Qed.
 
   (** * Arithmetic bridge: [IPZ] vs [IP64Bit] under [I2F_Iptr]
 
-      [I2F_Iptr x x'] pins [x = unsigned x'], so after substitution both
+      [I2F_Iptr x' x] pins [x = unsigned x'], so after substitution both
       sides of the integer operations compute on [unsigned x'],
       [unsigned y']. The lemmas below characterize the [unsigned] value of
       the finite operations on their success paths; the failure paths are
@@ -499,10 +498,10 @@ End ArithBridge.
       and inference would otherwise pick [ToDvalue_Int] rather than the
       [ToDvalue_iptr] used (at abstract [Params]) by [eval_iop_integer_h]. *)
 Lemma I2F_eval_int_op_iptr : forall iop (x y : @iptr IPZ) (x' y' : @iptr IP64Bit),
-    I2F_Iptr x x' -> I2F_Iptr y y' ->
+    I2F_Iptr x' x -> I2F_Iptr y' y ->
     eou_rel I2F_dvalue_base
-      (@eval_int_op PInf (@iptr IPZ) (@VMemInt_iptr IPZ) (@ToDvalue_iptr PInf) iop x y)
-      (@eval_int_op PFin (@iptr IP64Bit) (@VMemInt_iptr IP64Bit) (@ToDvalue_iptr PFin) iop x' y').
+      (@eval_int_op PFin (@iptr IP64Bit) (@VMemInt_iptr IP64Bit) (@ToDvalue_iptr PFin) iop x' y')
+      (@eval_int_op PInf (@iptr IPZ) (@VMemInt_iptr IPZ) (@ToDvalue_iptr PInf) iop x y).
 Proof.
   intros * EQ1 EQ2; red in EQ1, EQ2; subst.
   destruct iop; cbn.
@@ -578,8 +577,8 @@ Qed.
       computation; only the [dvalue] wrapper differs. *)
 Lemma I2F_eval_int_op_bit_int : forall (sz : positive) iop (x y : @bit_int sz),
     eou_rel I2F_dvalue_base
-      (@eval_int_op PInf _ _ _ iop x y)
-      (@eval_int_op PFin _ _ _ iop x y).
+      (@eval_int_op PFin _ _ _ iop x y)
+      (@eval_int_op PInf _ _ _ iop x y).
 Proof.
   intros; destruct iop; cbn.
   all:repeat break_goal_fast; eauto; fail.
@@ -590,11 +589,11 @@ Qed.
       to layers 1 and 2, or share their guards (including the SDiv-on-
       poison check, whose scrutinee agrees on related values). *)
 Lemma I2F_eval_iop_integer_base : forall iop v1 v2 v1' v2',
-    I2F_dvalue_base v1 v1' ->
-    I2F_dvalue_base v2 v2' ->
+    I2F_dvalue_base v1' v1 ->
+    I2F_dvalue_base v2' v2 ->
     eou_rel I2F_dvalue_base
-      (@eval_iop_integer_base PInf iop v1 v2)
-      (@eval_iop_integer_base PFin iop v1' v2').
+      (@eval_iop_integer_base PFin iop v1' v2')
+      (@eval_iop_integer_base PInf iop v1 v2).
 Proof.
   intros * H1 H2.
   induction H1; induction H2; cbn; eauto.
@@ -618,16 +617,16 @@ Ltac i2f_vec_flags :=
 
 (** The partial coercion to base values relates related values. *)
 Lemma I2F_dvalue_to_dvalue_base : forall v v',
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     eou_rel I2F_dvalue_base
-      (@dvalue_to_dvalue_base PInf v) (@dvalue_to_dvalue_base PFin v').
+      (@dvalue_to_dvalue_base PFin v') (@dvalue_to_dvalue_base PInf v).
 Proof.
   intros * H; inversion H; subst; cbn; repeat constructor; eauto.
 Qed.
 
 Lemma Forall2_map_Base : forall l1 l2,
-    Forall2 I2F_dvalue_base l1 l2 ->
-    Forall2 I2F_dvalue (map (@DVALUE_Base PInf) l1) (map (@DVALUE_Base PFin) l2).
+    Forall2 I2F_dvalue_base l2 l1 ->
+    Forall2 I2F_dvalue (map (@DVALUE_Base PFin) l2) (map (@DVALUE_Base PInf) l1).
 Proof.
   intros l1 l2 F; induction F; cbn; constructor; auto.
 Qed.
@@ -636,14 +635,14 @@ Qed.
     identically; lifting that through [forallb] is what lets the reader's
     [canonicalize_agg] step commute with refinement. *)
 Lemma I2F_dvalue_is_poison : forall v1 v2,
-    I2F_dvalue v1 v2 ->
+    I2F_dvalue v2 v1 ->
     @dvalue_is_poison PInf v1 = @dvalue_is_poison PFin v2.
 Proof.
   intros * H; destruct H; [destruct H |..]; auto.
 Qed.
 
 Lemma I2F_forallb_is_poison : forall l1 l2,
-    Forall2 I2F_dvalue l1 l2 ->
+    Forall2 I2F_dvalue l2 l1 ->
     forallb (@dvalue_is_poison PInf) l1 = forallb (@dvalue_is_poison PFin) l2.
 Proof.
   induction 1 as [| x y xs ys Hxy H IH]; cbn; auto.
@@ -655,7 +654,7 @@ Qed.
     related fields are poison together, the one value of an empty type is
     related to itself, and both sides canonicalise the same way. *)
 Lemma I2F_fields_all_poison : forall dts l1 l2,
-    Forall2 I2F_dvalue l1 l2 ->
+    Forall2 I2F_dvalue l2 l1 ->
     @fields_all_poison PInf dts l1 = @fields_all_poison PFin dts l2.
 Proof.
   intros dts l1 l2 F; revert dts.
@@ -664,7 +663,7 @@ Proof.
 Qed.
 
 Lemma I2F_agg_is_poison : forall dt l1 l2,
-    Forall2 I2F_dvalue l1 l2 ->
+    Forall2 I2F_dvalue l2 l1 ->
     @agg_is_poison PInf dt l1 = @agg_is_poison PFin dt l2.
 Proof.
   intros dt l1 l2 F; unfold agg_is_poison.
@@ -675,8 +674,8 @@ Qed.
 
 Lemma I2F_canonicalize_agg :
   forall dt l1 l2,
-    Forall2 I2F_dvalue l1 l2 ->
-    I2F_dvalue (@canonicalize_agg PInf dt l1) (@canonicalize_agg PFin dt l2).
+    Forall2 I2F_dvalue l2 l1 ->
+    I2F_dvalue (@canonicalize_agg PFin dt l2) (@canonicalize_agg PInf dt l1).
 Proof.
   intros dt l1 l2 HF; unfold canonicalize_agg.
   rewrite (I2F_agg_is_poison dt HF).
@@ -685,7 +684,7 @@ Proof.
 Qed.
 
 Lemma I2F_empty_dvalue_of_dtyp : forall dt,
-    I2F_dvalue (@empty_dvalue_of_dtyp PInf dt) (@empty_dvalue_of_dtyp PFin dt).
+    I2F_dvalue (@empty_dvalue_of_dtyp PFin dt) (@empty_dvalue_of_dtyp PInf dt).
 Proof.
   induction dt as [db | pk dts IH | vv sz t IHt] using dtyp_ind; cbn [empty_dvalue_of_dtyp].
   - repeat constructor.
@@ -698,7 +697,7 @@ Proof.
 Qed.
 
 Lemma I2F_poison_of_dtyp : forall dt,
-    I2F_dvalue (@poison_of_dtyp PInf dt) (@poison_of_dtyp PFin dt).
+    I2F_dvalue (@poison_of_dtyp PFin dt) (@poison_of_dtyp PInf dt).
 Proof.
   intros dt; unfold poison_of_dtyp.
   destruct (dtyp_is_empty dt); [apply I2F_empty_dvalue_of_dtyp | repeat constructor].
@@ -734,9 +733,9 @@ Ltac i2f_vec_wrap base_lemma :=
    scalar poison encoding padded to the type's length) to its element
    list; related dvalues normalize to related lists, or both fail. *)
 Lemma I2F_vector_elts : forall sz v1 v2,
-    I2F_dvalue v1 v2 ->
+    I2F_dvalue v2 v1 ->
     match vector_elts sz v1, vector_elts sz v2 with
-    | Some elts1, Some elts2 => Forall2 I2F_dvalue elts1 elts2
+    | Some elts1, Some elts2 => Forall2 I2F_dvalue elts2 elts1
     | None, None => True
     | _, _ => False
     end.
@@ -773,9 +772,9 @@ Ltac i2f_vector_case base_lemma sz H1 H2 :=
 (** Layer 4: [eval_iop] adds the pointwise vector case on top of the
       scalar dispatcher. *)
 Lemma I2F_eval_iop a1 a2 b1 b2 iop dt :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (eval_iop iop dt a1 a2) (eval_iop iop dt b1 b2).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (eval_iop iop dt b1 b2) (eval_iop iop dt a1 a2).
 Proof.
   intros H1 H2.
   destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_iop.
@@ -787,15 +786,15 @@ Qed.
      synchronized shapes and identical payloads, so every leaf is
      diagonal. *)
 Lemma I2F_eval_fneg_base : forall v v',
-    I2F_dvalue_base v v' ->
-    eou_rel I2F_dvalue_base (@eval_fneg_base PInf v) (@eval_fneg_base PFin v').
+    I2F_dvalue_base v' v ->
+    eou_rel I2F_dvalue_base (@eval_fneg_base PFin v') (@eval_fneg_base PInf v).
 Proof.
   intros * H; inversion H; subst; cbn; repeat constructor.
 Qed.
 
 Lemma I2F_eval_fneg dt a b :
-  I2F_dvalue a b ->
-  eou_rel I2F_dvalue (eval_fneg dt a) (eval_fneg dt b).
+  I2F_dvalue b a ->
+  eou_rel I2F_dvalue (eval_fneg dt b) (eval_fneg dt a).
 Proof.
   intros H.
   inversion H; subst; cbn; eauto.
@@ -830,10 +829,10 @@ Qed.
       on both sides (unsigned values are nonnegative on the left, and the
       finite [msamesign] is constantly [true]). *)
 Lemma I2F_eval_int_icmp_iptr : forall samesign icmp (x y : @iptr IPZ) (x' y' : @iptr IP64Bit),
-    I2F_Iptr x x' -> I2F_Iptr y y' ->
+    I2F_Iptr x' x -> I2F_Iptr y' y ->
     eou_rel I2F_dvalue_base
-      (@eval_int_icmp PInf _ (@VMemInt_iptr IPZ) samesign icmp x y)
-      (@eval_int_icmp PFin _ (@VMemInt_iptr IP64Bit) samesign icmp x' y').
+      (@eval_int_icmp PFin _ (@VMemInt_iptr IP64Bit) samesign icmp x' y')
+      (@eval_int_icmp PInf _ (@VMemInt_iptr IPZ) samesign icmp x y).
 Proof.
   intros * EQ1 EQ2; red in EQ1, EQ2; subst.
   pose proof (Integers.unsigned_range x'); pose proof (Integers.unsigned_range y').
@@ -846,11 +845,11 @@ Qed.
 
 (** The integer comparison dispatcher. *)
 Lemma I2F_eval_icmp_int_base : forall samesign icmp v1 v2 v1' v2',
-    I2F_dvalue_base v1 v1' ->
-    I2F_dvalue_base v2 v2' ->
+    I2F_dvalue_base v1' v1 ->
+    I2F_dvalue_base v2' v2 ->
     eou_rel I2F_dvalue_base
-      (@eval_icmp_int_base PInf samesign icmp v1 v2)
-      (@eval_icmp_int_base PFin samesign icmp v1' v2').
+      (@eval_icmp_int_base PFin samesign icmp v1' v2')
+      (@eval_icmp_int_base PInf samesign icmp v1 v2).
 Proof.
   intros * H1 H2.
   induction H1; induction H2; cbn; eauto.
@@ -871,8 +870,8 @@ Qed.
 (** [ptr_to_addr]: related pointers have the same address, which both
       sides reduce to the same fixed-width integer. *)
 Lemma I2F_ptr_to_addr : forall a a',
-    I2F_Addr a a' ->
-    eou_rel I2F_dvalue_base (@ptr_to_addr PInf a) (@ptr_to_addr PFin a').
+    I2F_Addr a' a ->
+    eou_rel I2F_dvalue_base (@ptr_to_addr PFin a') (@ptr_to_addr PInf a).
 Proof.
   intros [z p] [i p'] [HI ->]; red in HI; subst.
   cbn; repeat constructor.
@@ -881,11 +880,11 @@ Qed.
 (** The scalar comparison dispatcher: pointers are compared as their
       addresses, everything else directly. *)
 Lemma I2F_eval_icmp_base : forall samesign icmp v1 v2 v1' v2',
-    I2F_dvalue_base v1 v1' ->
-    I2F_dvalue_base v2 v2' ->
+    I2F_dvalue_base v1' v1 ->
+    I2F_dvalue_base v2' v2 ->
     eou_rel I2F_dvalue_base
-      (@eval_icmp_base PInf samesign icmp v1 v2)
-      (@eval_icmp_base PFin samesign icmp v1' v2').
+      (@eval_icmp_base PFin samesign icmp v1' v2')
+      (@eval_icmp_base PInf samesign icmp v1 v2).
 Proof.
   intros * H1 H2.
   pose proof (I2F_eval_icmp_int_base samesign icmp H1 H2) as INT.
@@ -897,10 +896,10 @@ Proof.
 Qed.
 
 Lemma I2F_eval_icmp a1 a2 b1 b2 samesign cmp dt :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (eval_icmp samesign cmp dt a1 a2)
-    (eval_icmp samesign cmp dt b1 b2).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (eval_icmp samesign cmp dt b1 b2)
+    (eval_icmp samesign cmp dt a1 a2).
 Proof.
   intros H1 H2.
   destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_icmp.
@@ -909,11 +908,11 @@ Proof.
 Qed.
 
 Lemma I2F_eval_fop_base : forall c v1 v2 v1' v2',
-    I2F_dvalue_base v1 v1' ->
-    I2F_dvalue_base v2 v2' ->
+    I2F_dvalue_base v1' v1 ->
+    I2F_dvalue_base v2' v2 ->
     eou_rel I2F_dvalue_base
-      (@eval_fop_base PInf c v1 v2)
-      (@eval_fop_base PFin c v1' v2').
+      (@eval_fop_base PFin c v1' v2')
+      (@eval_fop_base PInf c v1 v2).
 Proof.
   intros * H1 H2.
   induction H1; induction H2; cbn; eauto;
@@ -921,9 +920,9 @@ Proof.
 Qed.
 
 Lemma I2F_eval_fop a1 a2 b1 b2 fop dt :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (eval_fop fop dt a1 a2) (eval_fop fop dt b1 b2).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (eval_fop fop dt b1 b2) (eval_fop fop dt a1 a2).
 Proof.
   intros H1 H2.
   destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_fop.
@@ -932,11 +931,11 @@ Proof.
 Qed.
 
 Lemma I2F_eval_fcmp_base : forall c v1 v2 v1' v2',
-    I2F_dvalue_base v1 v1' ->
-    I2F_dvalue_base v2 v2' ->
+    I2F_dvalue_base v1' v1 ->
+    I2F_dvalue_base v2' v2 ->
     eou_rel I2F_dvalue_base
-      (@eval_fcmp_base PInf c v1 v2)
-      (@eval_fcmp_base PFin c v1' v2').
+      (@eval_fcmp_base PFin c v1' v2')
+      (@eval_fcmp_base PInf c v1 v2).
 Proof.
   intros * H1 H2.
   induction H1; induction H2; cbn; eauto;
@@ -945,10 +944,10 @@ Proof.
 Qed.
 
 Lemma I2F_eval_fcmp a1 a2 b1 b2 cmp dt :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (eval_fcmp cmp dt a1 a2)
-    (eval_fcmp cmp dt b1 b2).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (eval_fcmp cmp dt b1 b2)
+    (eval_fcmp cmp dt a1 a2).
 Proof.
   intros H1 H2.
   destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_fcmp.
@@ -961,8 +960,8 @@ Qed.
 *)
 
 (** The semantic relation on lazy memory bytes: equal byte values. *)
-Definition I2F_memory_byte (b : @memory_byte PInf) (b' : @memory_byte PFin) : Prop :=
-  I2F_dvalue_bv b b'.
+Definition I2F_memory_byte (b' : @memory_byte PFin) (b : @memory_byte PInf) : Prop :=
+  I2F_dvalue_bv b' b.
 
 (* [EOUP]'s monad instance is local to [MemoryBytes.v]; re-register it
      so that [map_monad] at [EOUP] can be spoken about here. *)
@@ -971,11 +970,11 @@ Definition I2F_memory_byte (b : @memory_byte PInf) (b' : @memory_byte PFin) : Pr
 
 #[local] Arguments absorb_pois : simpl never.
 
-Lemma I2F_absorb_pois {A1 A2} (RR : A1 -> A2 -> Prop) (c1 : EOUP A1) (c2 : EOUP A2)
+Lemma I2F_absorb_pois {A1 A2} (RR : A2 -> A1 -> Prop) (c1 : EOUP A1) (c2 : EOUP A2)
   (k1 : A1 -> EOU (@dvalue_base PInf)) (k2 : A2 -> EOU (@dvalue_base PFin)) :
-  I2F_EOUP RR c1 c2 ->
-  (forall a1 a2, RR a1 a2 -> eou_rel I2F_dvalue_base (k1 a1) (k2 a2)) ->
-  eou_rel I2F_dvalue_base (@absorb_pois PInf A1 c1 k1) (@absorb_pois PFin A2 c2 k2).
+  I2F_EOUP RR c2 c1 ->
+  (forall a2 a1, RR a2 a1 -> eou_rel I2F_dvalue_base (k2 a2) (k1 a1)) ->
+  eou_rel I2F_dvalue_base (@absorb_pois PFin A2 c2 k2) (@absorb_pois PInf A1 c1 k1).
 Proof.
   intros HC K; unfold absorb_pois.
   eapply I2F_EOUP_EOU in HC.
@@ -1010,8 +1009,8 @@ Ltac i2f_in_range_case :=
   end.
 
 Lemma I2F_memory_bit_to_bit mb1 mb2 :
-    I2F_memory_bit mb1 mb2 ->
-    I2F_EOUP Logic.eq (memory_bit_to_bit mb1) (memory_bit_to_bit mb2).
+    I2F_memory_bit mb2 mb1 ->
+    I2F_EOUP Logic.eq (memory_bit_to_bit mb2) (memory_bit_to_bit mb1).
 Proof.
   intros H.
   inversion H; subst.
@@ -1024,8 +1023,8 @@ Qed.
 
 
 Lemma I2F_memory_bits_to_Z bits1 bits2 :
-    Forall2 I2F_memory_bit bits1 bits2 ->
-    I2F_EOUP Logic.eq (memory_bits_to_Z bits1) (memory_bits_to_Z bits2).
+    Forall2 I2F_memory_bit bits2 bits1 ->
+    I2F_EOUP Logic.eq (memory_bits_to_Z bits2) (memory_bits_to_Z bits1).
 Proof.
   intros H.
   unfold memory_bits_to_Z.
@@ -1038,9 +1037,9 @@ Proof.
   reflexivity.
 Qed.  
   
-Lemma I2F_memory_byte_to_Z mb1 mb2 :
-    I2F_memory_byte mb1 mb2 ->
-    I2F_EOUP Logic.eq (memory_byte_to_Z mb1) (memory_byte_to_Z mb2).
+Lemma I2F_memory_byte_to_Z mb2 mb1 :
+    I2F_memory_byte mb2 mb1 ->
+    I2F_EOUP Logic.eq (memory_byte_to_Z mb2) (memory_byte_to_Z mb1).
 Proof.
   intros H.
   inversion H; subst.
@@ -1061,8 +1060,8 @@ Qed.
 
 (** ** Bit-level plumbing *)
 Lemma I2F_memory_byte_to_memory_bits mb mb' :
-  I2F_memory_byte mb mb' ->
-  Forall2 I2F_memory_bit (memory_byte_to_memory_bits mb) (memory_byte_to_memory_bits mb').
+  I2F_memory_byte mb' mb ->
+  Forall2 I2F_memory_bit (memory_byte_to_memory_bits mb') (memory_byte_to_memory_bits mb).
 Proof.
   intros H; red in H; inversion H; subst.
   - (* BYTE__I *)
@@ -1081,9 +1080,9 @@ Qed.
    related bits otherwise), and every earlier byte contributes through two
    binds. *)
 Lemma I2F_concat_bytes_Z_mixed extra_bits : forall dbs dbs',
-    Forall2 I2F_memory_byte dbs dbs' ->
-    I2F_EOUP Logic.eq (concat_bytes_Z_mixed extra_bits dbs)
-                      (concat_bytes_Z_mixed extra_bits dbs').
+    Forall2 I2F_memory_byte dbs' dbs ->
+    I2F_EOUP Logic.eq (concat_bytes_Z_mixed extra_bits dbs')
+                      (concat_bytes_Z_mixed extra_bits dbs).
 Proof.
   induction dbs as [| x l IH]; intros dbs' H;
     inversion H as [| ? y ? l' Hxy Hl]; subst.
@@ -1107,8 +1106,8 @@ Proof.
 Qed.
 
 Lemma I2F_memory_bytes_to_int (bit_sz : positive) dbs dbs' :
-    Forall2 I2F_memory_byte dbs dbs' ->
-    I2F_EOUP Logic.eq (memory_bytes_to_int bit_sz dbs) (memory_bytes_to_int bit_sz dbs'). 
+    Forall2 I2F_memory_byte dbs' dbs ->
+    I2F_EOUP Logic.eq (memory_bytes_to_int bit_sz dbs') (memory_bytes_to_int bit_sz dbs). 
 Proof.
   intros H.
   unfold memory_bytes_to_int.
@@ -1133,7 +1132,7 @@ Qed.
 
 (*
 Lemma I2F_EOUP_valid_pointer_bits p p' base offset bits bits' 
-  (H : I2F_Addr p p')
+  (H : I2F_Addr p' p)
   (HM : 
 
 
@@ -1174,84 +1173,55 @@ Proof.
   reflexivity.
 Qed.  
   
-(* TODO: this is a pretty ugly proof. *)
-Lemma I2F_EOUP_valid_pointer_bits p p' base offset bits bits'  
-  (HP: I2F_Addr p p')
-  (HB: Forall2 I2F_memory_bit bits bits') :
-  I2F_EOUP Logic.eq (@valid_pointer_bits PInf p base offset bits) (@valid_pointer_bits PFin p' base offset bits').
+(* related pointers are equal together *)
+Lemma I2F_Addr_eq {p q p' q'} :
+  I2F_Addr p' p -> I2F_Addr q' q -> (p = q <-> p' = q').
+Proof.
+  destruct p as [z pr], q as [z' pr2], p' as [i pr'], q' as [i' pr2'].
+  intros [HI ->] [HI' ->]. unfold I2FRelations.I2F_Iptr in *. subst. split.
+  - intros EQ. inversion EQ as [[EQi EQp]]. f_equal.
+    rewrite <- (repr_unsigned i), <- (repr_unsigned i'). now rewrite EQi.
+  - intros EQ. inversion EQ. reflexivity.
+Qed.
+
+Lemma I2F_EOUP_valid_pointer_bits p p' base offset bits bits'
+  (HP: I2F_Addr p' p)
+  (HB: Forall2 I2F_memory_bit bits' bits) :
+  I2F_EOUP Logic.eq (@valid_pointer_bits PFin p' base offset bits') (@valid_pointer_bits PInf p base offset bits).
 Proof.
   revert base offset.
   induction HB.
   - constructor. reflexivity.
-  - intros. inversion H; subst. 
+  - intros. inversion H; subst.
     + unfold valid_pointer_bits.
       repeat break_match_goal_safe; subst; try constructor; auto.
-      * unfold I2F_Addr in H0.
-        destruct p0. destruct p'0.
-        intuition. subst.
-        
-        inversion H. subst.
-        destruct p'.
-        inversion HP. subst.
-        inversion H0. subst.
-        unfold I2F_Iptr in *.
-        apply unsigned_inj in H1.
-        subst.
-        contradiction.
-      * unfold I2F_Addr in H0.
-        destruct p0. destruct p'0.
-        intuition. subst.
-        inversion H. subst.
-        destruct p.
-        inversion HP. subst.
-        inversion H0. subst.
-        unfold I2F_Iptr in *.
-        subst.
-        contradiction.
+      all: exfalso; match goal with n : _ <> _ |- _ => apply n end;
+        (eapply I2F_Addr_eq; eauto).
     + repeat constructor.
     + repeat constructor.
-Qed.      
-        
-      
-Lemma I2F_EOUP_valid_pointer_byte p p' idx byte byte'  
-  (HP: I2F_Addr p p')
-  (HB: I2F_memory_byte byte byte') :
-  I2F_EOUP Logic.eq (@valid_pointer_byte PInf p idx byte) (@valid_pointer_byte PFin p' idx byte').
+Qed.
+
+Lemma I2F_EOUP_valid_pointer_byte p p' idx byte byte'
+  (HP: I2F_Addr p' p)
+  (HB: I2F_memory_byte byte' byte) :
+  I2F_EOUP Logic.eq (@valid_pointer_byte PFin p' idx byte') (@valid_pointer_byte PInf p idx byte).
 Proof.
   inversion HB.
   - repeat constructor.
   - subst.
     unfold valid_pointer_byte.
     repeat break_match_goal_safe; subst; try constructor; auto.
-    + unfold I2F_Addr in HP.
-      destruct p0.
-      destruct p'.
-      destruct p'0.
-      unfold I2F_Addr in H.
-      intuition. subst.
-      
-      unfold I2F_Iptr in *.
-      subst.
-      apply unsigned_inj in H2. subst.
-      contradiction.
-    + unfold I2F_Addr in HP.
-      destruct p0.
-      destruct p'0.
-      destruct p.
-      unfold I2F_Addr in H.
-      intuition. subst.
-      unfold I2F_Iptr in *.
-      subst.
-      contradiction.
+    all: exfalso; match goal with n : _ <> _ |- _ => apply n end;
+      (eapply I2F_Addr_eq; eauto).
   - cbn.
     eapply I2F_EOUP_valid_pointer_bits; auto.
-Qed.    
-  
-                                  
+Qed.
+
+
 Lemma I2F_EOUP_valid_pointer_bytes p p' idx bytes bytes' 
-  (HP: I2F_Addr p p')
-  (HB: Forall2 I2F_memory_byte bytes bytes') :
-  I2F_EOUP Logic.eq (@valid_pointer_bytes PInf p idx bytes) (@valid_pointer_bytes PFin p' idx bytes').
+  (HP: I2F_Addr p' p)
+  (HB: Forall2 I2F_memory_byte bytes' bytes) :
+  I2F_EOUP Logic.eq (@valid_pointer_bytes PFin p' idx bytes') (@valid_pointer_bytes PInf p idx bytes).
 Proof.
   revert idx.
   induction HB; intros.
@@ -1263,7 +1233,7 @@ Proof.
     repeat constructor.
 Qed.    
 
-Lemma I2F_from_Z : forall z, eou_rel I2F_Iptr (@from_Z IPZ z) (@from_Z IP64Bit z).
+Lemma I2F_from_Z : forall z, eou_rel I2F_Iptr (@from_Z IP64Bit z) (@from_Z IPZ z).
 Proof.
   intros z; cbn; unfold from_Z_bits.
   destruct ((z <=? @Integers.max_unsigned pbits) && (z >=? 0))%Z eqn:RANGE.
@@ -1277,7 +1247,7 @@ Proof.
 Qed.
 
 Lemma I2F_int_to_ptr : forall z pr,
-    eou_rel I2F_Addr (@int_to_ptr _ _ (@PIV IPZ) z pr) (@int_to_ptr _ _ (@PIV IP64Bit) z pr).
+    eou_rel I2F_Addr (@int_to_ptr _ _ (@PIV IP64Bit) z pr) (@int_to_ptr _ _ (@PIV IPZ) z pr).
 Proof.
   intros z pr.
   eapply eou_rel_bind; [apply I2F_from_Z |].
@@ -1286,14 +1256,14 @@ Qed.
 
 (** A byte list that is not one whole pointer reads back as its address,
     with no provenance: the address is the same on both sides, and only the
-    finite [int_to_ptr] can run out of range (an [OOM] on the right). *)
+    finite [int_to_ptr] can run out of range (an [OOM] on the left). *)
 Lemma I2F_EOUP_fmap_NoPois {A1 A2} (RR : A1 -> A2 -> Prop) (m1 : EOU A1) (m2 : EOU A2) :
   eou_rel RR m1 m2 -> I2F_EOUP RR (NoPois <$> m1) (NoPois <$> m2).
 Proof. intros []; cbn; constructor; auto. Qed.
 
 Lemma I2F_EOUP_memory_bytes_to_address_ptr dbs dbs'
-  (F : Forall2 I2F_memory_byte dbs dbs') :
-  I2F_EOUP I2F_Addr (memory_bytes_to_address_ptr dbs) (memory_bytes_to_address_ptr dbs').
+  (F : Forall2 I2F_memory_byte dbs' dbs) :
+  I2F_EOUP I2F_Addr (memory_bytes_to_address_ptr dbs') (memory_bytes_to_address_ptr dbs).
 Proof.
   unfold memory_bytes_to_address_ptr.
   eapply I2F_EOUP_bind with (RA := Forall2 Logic.eq).
@@ -1307,19 +1277,19 @@ Qed.
     rebasing bytes on related pointers gives related bytes, and the
     provenances of related bytes join to the same. *)
 Lemma I2F_Addr_ptr_to_int p p' :
-  I2F_Addr p p' -> @ptr_to_int _ _ (@P2I PInf) p = @ptr_to_int _ _ (@P2I PFin) p'.
+  I2F_Addr p' p -> @ptr_to_int _ _ (@P2I PInf) p = @ptr_to_int _ _ (@P2I PFin) p'.
 Proof.
   destruct p as [z pr], p' as [i pr']; intros [HI ->]; red in HI; subst; reflexivity.
 Qed.
 
 Lemma I2F_Addr_ptr_provenance p p' :
-  I2F_Addr p p' -> @ptr_provenance _ (@PTR PInf) p = @ptr_provenance _ (@PTR PFin) p'.
+  I2F_Addr p' p -> @ptr_provenance _ (@PTR PInf) p = @ptr_provenance _ (@PTR PFin) p'.
 Proof.
   destruct p as [z pr], p' as [i pr']; intros [HI ->]; reflexivity.
 Qed.
 
 Lemma I2F_same_address p p' q q' :
-  I2F_Addr p p' -> I2F_Addr q q' ->
+  I2F_Addr p' p -> I2F_Addr q' q ->
   @same_address PInf p q = @same_address PFin p' q'.
 Proof.
   intros HP HQ; unfold same_address.
@@ -1327,8 +1297,8 @@ Proof.
 Qed.
 
 Lemma I2F_rebase_bit p p' b b' :
-  I2F_Addr p p' -> I2F_memory_bit b b' ->
-  I2F_memory_bit (@rebase_bit PInf p b) (@rebase_bit PFin p' b').
+  I2F_Addr p' p -> I2F_memory_bit b' b ->
+  I2F_memory_bit (@rebase_bit PFin p' b') (@rebase_bit PInf p b).
 Proof.
   intros HP HB; inversion HB as [q q' j HQ | |]; subst; cbn [rebase_bit]; auto.
   rewrite (I2F_same_address _ _ _ _ HP HQ).
@@ -1336,8 +1306,8 @@ Proof.
 Qed.
 
 Lemma I2F_rebase_byte p p' b b' :
-  I2F_Addr p p' -> I2F_memory_byte b b' ->
-  I2F_memory_byte (@rebase_byte PInf p b) (@rebase_byte PFin p' b').
+  I2F_Addr p' p -> I2F_memory_byte b' b ->
+  I2F_memory_byte (@rebase_byte PFin p' b') (@rebase_byte PInf p b).
 Proof.
   intros HP HB; red in HB; inversion HB as [x | q q' n HQ | bits bits' FB]; subst;
     cbn [rebase_byte]; red.
@@ -1349,14 +1319,14 @@ Proof.
 Qed.
 
 Lemma I2F_bit_prov b b' pr :
-  I2F_memory_bit b b' -> @bit_prov PInf b pr = @bit_prov PFin b' pr.
+  I2F_memory_bit b' b -> @bit_prov PInf b pr = @bit_prov PFin b' pr.
 Proof.
   intros HB; inversion HB as [q q' j HQ | |]; subst; cbn [bit_prov]; auto.
   now rewrite (I2F_Addr_ptr_provenance _ _ HQ).
 Qed.
 
 Lemma I2F_byte_prov b b' pr :
-  I2F_memory_byte b b' -> @byte_prov PInf b pr = @byte_prov PFin b' pr.
+  I2F_memory_byte b' b -> @byte_prov PInf b pr = @byte_prov PFin b' pr.
 Proof.
   intros HB; red in HB; inversion HB as [x | q q' n HQ | bits bits' FB]; subst;
     cbn [byte_prov].
@@ -1367,7 +1337,7 @@ Proof.
 Qed.
 
 Lemma I2F_bytes_prov p p' dbs dbs' :
-  I2F_Addr p p' -> Forall2 I2F_memory_byte dbs dbs' ->
+  I2F_Addr p' p -> Forall2 I2F_memory_byte dbs' dbs ->
   @bytes_prov PInf p dbs = @bytes_prov PFin p' dbs'.
 Proof.
   intros HP F; unfold bytes_prov.
@@ -1376,18 +1346,18 @@ Proof.
 Qed.
 
 Lemma I2F_EOUP_memory_bytes_to_pointer dbs dbs'
-  (F : Forall2 I2F_memory_byte dbs dbs') :
-  I2F_EOUP I2F_Addr (memory_bytes_to_pointer dbs) (memory_bytes_to_pointer dbs').
+  (F : Forall2 I2F_memory_byte dbs' dbs) :
+  I2F_EOUP I2F_Addr (memory_bytes_to_pointer dbs') (memory_bytes_to_pointer dbs).
 Proof.
   pose proof (I2F_EOUP_memory_bytes_to_address_ptr F) as HA.
-  assert (HJ : forall q q', I2F_Addr q q' ->
+  assert (HJ : forall q q', I2F_Addr q' q ->
      I2F_EOUP I2F_Addr
-       (v <- @valid_pointer_bytes PInf q 0 (List.map (rebase_byte q) dbs) ;;
-        if v then NoPois <$> int_to_ptr (ptr_to_int q) (bytes_prov q dbs)
-        else memory_bytes_to_address_ptr dbs)
        (v <- @valid_pointer_bytes PFin q' 0 (List.map (rebase_byte q') dbs') ;;
         if v then NoPois <$> int_to_ptr (ptr_to_int q') (bytes_prov q' dbs')
-        else memory_bytes_to_address_ptr dbs')).
+        else memory_bytes_to_address_ptr dbs')
+       (v <- @valid_pointer_bytes PInf q 0 (List.map (rebase_byte q) dbs) ;;
+        if v then NoPois <$> int_to_ptr (ptr_to_int q) (bytes_prov q dbs)
+        else memory_bytes_to_address_ptr dbs)).
   { intros q q' HQ.
     eapply I2F_EOUP_bind with (RA:=Logic.eq).
     - apply I2F_EOUP_valid_pointer_bytes; auto.
@@ -1420,19 +1390,19 @@ Qed.
 
 
 Lemma I2F_get_bits_of_memory_byte_list dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   forall bit_sz acc acc',
-    Forall2 I2F_memory_bit acc acc' ->
+    Forall2 I2F_memory_bit acc' acc ->
     Forall2 I2F_memory_bit
-      (get_bits_of_memory_byte_list bit_sz dbs acc)
-      (get_bits_of_memory_byte_list bit_sz dbs' acc').
+      (get_bits_of_memory_byte_list bit_sz dbs' acc')
+      (get_bits_of_memory_byte_list bit_sz dbs acc).
 Proof.
-  intros F; induction F as [| b b' bs bs' HB F IH]; intros bit_sz acc acc' HA; cbn.
+  intros F; induction F as [| b' b bs' bs HB F IH]; intros bit_sz acc acc' HA; cbn.
   - break_match_goal.
     + auto. 
     + apply Forall2_rev_loop_acc; intros; auto.
   - assert (HBITS : Forall2 I2F_memory_bit
-                      (memory_byte_to_memory_bits b) (memory_byte_to_memory_bits b'))
+                      (memory_byte_to_memory_bits b') (memory_byte_to_memory_bits b))
       by (apply I2F_memory_byte_to_memory_bits; auto).
     break_match_goal.
     + apply Forall2_rev_append; auto; now apply Forall2_take.
@@ -1444,18 +1414,18 @@ Qed.
     [all_poison_bytes] guards the [DVALUE_Poison] short-circuit, so the
     two sides must take the same branch of the [if]. *)
 Lemma I2F_is_poison_bit b b' :
-  I2F_memory_bit b b' -> is_poison_bit b = is_poison_bit b'.
+  I2F_memory_bit b' b -> is_poison_bit b = is_poison_bit b'.
 Proof. intros H; inversion H; subst; reflexivity. Qed.
 
 Lemma I2F_all_poison_bits bits bits' :
-  Forall2 I2F_memory_bit bits bits' -> all_poison_bits bits = all_poison_bits bits'.
+  Forall2 I2F_memory_bit bits' bits -> all_poison_bits bits = all_poison_bits bits'.
 Proof.
   intros F; unfold all_poison_bits; induction F; cbn; auto.
   erewrite I2F_is_poison_bit by eauto; now rewrite IHF.
 Qed.
 
 Lemma I2F_is_all_poison_byte mb mb' :
-  I2F_memory_byte mb mb' -> is_all_poison_byte mb = is_all_poison_byte mb'.
+  I2F_memory_byte mb' mb -> is_all_poison_byte mb = is_all_poison_byte mb'.
 Proof.
   intros H; red in H; inversion H; subst; cbn [is_all_poison_byte]; auto.
   now apply I2F_all_poison_bits.
@@ -1464,11 +1434,11 @@ Qed.
 (* Related byte lists split at the same place, and the two suffixes stay
    related.  [all_poison_bytes] is now a projection of this. *)
 Lemma I2F_poison_split dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   fst (poison_split dbs) = fst (poison_split dbs')
-  /\ Forall2 I2F_memory_byte (snd (poison_split dbs)) (snd (poison_split dbs')).
+  /\ Forall2 I2F_memory_byte (snd (poison_split dbs')) (snd (poison_split dbs)).
 Proof.
-  intros F; induction F as [| b b' bs bs' HB F IH]; [split; cbn; auto |].
+  intros F; induction F as [| b' b bs' bs HB F IH]; [split; cbn; auto |].
   cbn [poison_split].
   erewrite I2F_is_all_poison_byte by eauto.
   destruct (is_all_poison_byte b') eqn:E.
@@ -1479,7 +1449,7 @@ Proof.
 Qed.
 
 Lemma I2F_all_poison_bytes dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' -> all_poison_bytes dbs = all_poison_bytes dbs'.
+  Forall2 I2F_memory_byte dbs' dbs -> all_poison_bytes dbs = all_poison_bytes dbs'.
 Proof.
   intros F; unfold all_poison_bytes.
   destruct (I2F_poison_split F) as [_ FS].
@@ -1488,7 +1458,7 @@ Qed.
 
 (** ** Branch alignment
 
-    [I2F_EOUP]'s cuts (UB or failure on the left, OOM on the right) let
+    [I2F_EOUP]'s cuts (OOM on the left, UB or failure on the right) let
     the two sides diverge, which is fine wherever the computation is used
     monadically --- but [memory_bytes_to_byte_value] pattern-matches on
     [memory_bytes_to_int] / [memory_bytes_to_pointer] and silently falls
@@ -1594,10 +1564,10 @@ Lemma I2F_EOUP_no_cut_inv {A1 A2} (RR : A1 -> A2 -> Prop) c1 c2 :
 Proof. intros [] N1 N2; eauto 10; contradiction. Qed.
 
 Lemma I2F_mixed_fallback sz dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   I2F_dvalue_bv
-    (@BYTE_Mixed PInf sz (rev_append (get_bits_of_memory_byte_list (N.pos sz) dbs []) []))
-    (@BYTE_Mixed PFin sz (rev_append (get_bits_of_memory_byte_list (N.pos sz) dbs' []) [])).
+    (@BYTE_Mixed PFin sz (rev_append (get_bits_of_memory_byte_list (N.pos sz) dbs' []) []))
+    (@BYTE_Mixed PInf sz (rev_append (get_bits_of_memory_byte_list (N.pos sz) dbs []) [])).
 Proof.
   intros F; constructor.
   apply Forall2_rev_append; [| constructor].
@@ -1607,11 +1577,11 @@ Qed.
 (** The reader's pointer-bit test, which guards its [BYTE_I] branch,
     agrees on related byte lists. *)
 Lemma I2F_is_ptr_bit b b' :
-  I2F_memory_bit b b' -> is_ptr_bit b = is_ptr_bit b'.
+  I2F_memory_bit b' b -> is_ptr_bit b = is_ptr_bit b'.
 Proof. intros H; inversion H; subst; reflexivity. Qed.
 
 Lemma I2F_existsb_ptr_bits sz dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   existsb is_ptr_bit
     (rev_append (@get_bits_of_memory_byte_list PInf (N.pos sz) dbs []) [])
   = existsb is_ptr_bit
@@ -1619,8 +1589,8 @@ Lemma I2F_existsb_ptr_bits sz dbs dbs' :
 Proof.
   intros F.
   assert (HB : Forall2 I2F_memory_bit
-                 (rev_append (@get_bits_of_memory_byte_list PInf (N.pos sz) dbs []) [])
-                 (rev_append (@get_bits_of_memory_byte_list PFin (N.pos sz) dbs' []) [])).
+                 (rev_append (@get_bits_of_memory_byte_list PFin (N.pos sz) dbs' []) [])
+                 (rev_append (@get_bits_of_memory_byte_list PInf (N.pos sz) dbs []) [])).
   { apply Forall2_rev_append; [| constructor].
     apply I2F_get_bits_of_memory_byte_list; auto. }
   induction HB; cbn; auto.
@@ -1631,22 +1601,22 @@ Qed.
     related bytes answer [pointer_byte_at] identically, so the two sides find
     the same slice (at the same byte index) or neither does. *)
 Lemma I2F_pointer_byte_at p p' idx mb mb'
-  (HP : I2F_Addr p p')
-  (HB : I2F_memory_byte mb mb') :
+  (HP : I2F_Addr p' p)
+  (HB : I2F_memory_byte mb' mb) :
   @pointer_byte_at PInf p idx mb = @pointer_byte_at PFin p' idx mb'.
 Proof.
   unfold pointer_byte_at.
   pose proof (I2F_EOUP_valid_pointer_byte p p' idx HP HB) as H.
   apply I2F_EOUP_no_cut_inv in H;
-    [| apply (@no_cut_valid_pointer_byte PInf)
-     | apply (@no_cut_valid_pointer_byte PFin) ].
+    [| apply (@no_cut_valid_pointer_byte PFin)
+     | apply (@no_cut_valid_pointer_byte PInf) ].
   destruct H as [(b1 & b2 & -> & -> & <-) | (-> & ->)];
     reflexivity.
 Qed.
 
 Lemma I2F_pointer_slice_from p p' dbs dbs'
-  (HP : I2F_Addr p p')
-  (F : Forall2 I2F_memory_byte dbs dbs') :
+  (HP : I2F_Addr p' p)
+  (F : Forall2 I2F_memory_byte dbs' dbs) :
   forall idx, @pointer_slice_from PInf p idx dbs = @pointer_slice_from PFin p' idx dbs'.
 Proof.
   induction F as [| x y xs ys Hxy F IH]; intros idx; cbn; [reflexivity |].
@@ -1654,20 +1624,20 @@ Proof.
 Qed.
 
 Lemma I2F_memory_bytes_to_pointer_slice dbs dbs'
-  (F : Forall2 I2F_memory_byte dbs dbs') :
+  (F : Forall2 I2F_memory_byte dbs' dbs) :
   match @memory_bytes_to_pointer_slice PInf dbs,
         @memory_bytes_to_pointer_slice PFin dbs' with
   | None, None => True
-  | Some (p, k), Some (p', k') => I2F_Addr p p' /\ k = k'
+  | Some (p, k), Some (p', k') => I2F_Addr p' p /\ k = k'
   | _, _ => False
   end.
 Proof.
   unfold memory_bytes_to_pointer_slice.
-  destruct F as [| x y xs ys Hxy F]; [exact I |].
+  destruct F as [| y x ys xs Hxy F]; [exact I |].
   destruct Hxy as [i | p p' n HA | bits bits' HBits]; cbv beta iota; [exact I | |].
   - (* packed [BYTE_Pointer] head *)
     assert (FC : Forall2 I2F_memory_byte
-                   (@BYTE_Pointer PInf 8 p n :: xs) (@BYTE_Pointer PFin 8 p' n :: ys)).
+                   (@BYTE_Pointer PFin 8 p' n :: ys) (@BYTE_Pointer PInf 8 p n :: xs)).
     { constructor; [constructor; assumption | assumption]. }
     pose proof (I2F_pointer_slice_from _ _ HA FC n) as EQ.
     (* [rewrite EQ] does not fire: the two sides differ only in the hidden
@@ -1682,11 +1652,11 @@ Proof.
         end
     end.
   - (* expanded [BYTE_Mixed] head: only a leading [Bit_ptr] starts a slice *)
-    destruct HBits as [| b b' bs bs' Hb HBs]; cbv beta iota; [exact I |].
+    destruct HBits as [| b' b bs' bs Hb HBs]; cbv beta iota; [exact I |].
     destruct Hb as [q q' j HA | | ]; cbv beta iota; [| exact I | exact I].
     assert (FC : Forall2 I2F_memory_byte
-                   (@BYTE_Mixed PInf 8 (@Bit_ptr PInf q j :: bs) :: xs)
-                   (@BYTE_Mixed PFin 8 (@Bit_ptr PFin q' j :: bs') :: ys)).
+                   (@BYTE_Mixed PFin 8 (@Bit_ptr PFin q' j :: bs') :: ys)
+                   (@BYTE_Mixed PInf 8 (@Bit_ptr PInf q j :: bs) :: xs)).
     { constructor; [| assumption].
       constructor.
       constructor; [constructor; assumption | assumption]. }
@@ -1705,20 +1675,20 @@ Qed.
    poison bit sends it to [BYTE_Mixed]; otherwise both read the same
    integer. *)
 Lemma I2F_memory_bytes_to_bits_value sz dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   I2F_dvalue_bv
-    (@memory_bytes_to_bits_value PInf sz dbs)
-    (@memory_bytes_to_bits_value PFin sz dbs').
+    (@memory_bytes_to_bits_value PFin sz dbs')
+    (@memory_bytes_to_bits_value PInf sz dbs).
 Proof.
   intros F.
   assert (HB : Forall2 I2F_memory_bit
-                 (rev_append (@get_bits_of_memory_byte_list PInf (N.pos sz) dbs []) [])
-                 (rev_append (@get_bits_of_memory_byte_list PFin (N.pos sz) dbs' []) [])).
+                 (rev_append (@get_bits_of_memory_byte_list PFin (N.pos sz) dbs' []) [])
+                 (rev_append (@get_bits_of_memory_byte_list PInf (N.pos sz) dbs []) [])).
   { apply Forall2_rev_append; [| constructor].
     apply I2F_get_bits_of_memory_byte_list; auto. }
   unfold memory_bytes_to_bits_value; cbv zeta.
   match goal with
-  | |- I2F_dvalue_bv (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+  | |- I2F_dvalue_bv (if ?b2 then _ else _) (if ?b1 then _ else _) =>
       replace b2 with b1
         by (rewrite (I2F_existsb_ptr_bits sz F), (I2F_existsb_poison_bits HB);
             reflexivity);
@@ -1726,17 +1696,17 @@ Proof.
   end.
   pose proof (I2F_memory_bytes_to_int sz F) as HI.
   apply I2F_EOUP_no_cut_inv in HI;
-    [| apply (@no_cut_memory_bytes_to_int PInf)
-     | apply (@no_cut_memory_bytes_to_int PFin) ].
+    [| apply (@no_cut_memory_bytes_to_int PFin)
+     | apply (@no_cut_memory_bytes_to_int PInf) ].
   destruct HI as [(x1 & x2 & -> & -> & <-) | (-> & ->)];
     [constructor | rewrite (I2F_int_bits_to_Z HB); constructor ..].
 Qed.
 
 Lemma I2F_memory_bytes_to_byte_value sz dbs dbs' :
-  Forall2 I2F_memory_byte dbs dbs' ->
+  Forall2 I2F_memory_byte dbs' dbs ->
   eou_rel I2F_dvalue_bv
-    (@memory_bytes_to_byte_value PInf sz dbs)
-    (@memory_bytes_to_byte_value PFin sz dbs').
+    (@memory_bytes_to_byte_value PFin sz dbs')
+    (@memory_bytes_to_byte_value PInf sz dbs).
 Proof.
   intros F.
   unfold memory_bytes_to_byte_value.
@@ -1757,7 +1727,7 @@ Qed.
       [DTYPE_Iptr] and [DTYPE_Pointer] then run the finite in-range
       analysis. *)
 Lemma I2F_dvalue_bv_all_poison sz (bv : @dvalue_bv PInf sz) (bv' : @dvalue_bv PFin sz) :
-  I2F_dvalue_bv bv bv' -> dvalue_bv_all_poison bv = dvalue_bv_all_poison bv'.
+  I2F_dvalue_bv bv' bv -> dvalue_bv_all_poison bv = dvalue_bv_all_poison bv'.
 Proof.
   intros H; inversion H as [| | bits bits' F]; subst; cbn [dvalue_bv_all_poison]; auto.
   clear H; induction F; cbn; auto.
@@ -1765,10 +1735,10 @@ Proof.
 Qed.
 
 Lemma I2F_memory_bytes_to_dvalue_base : forall t dbs dbs',
-    Forall2 I2F_memory_byte dbs dbs' ->
+    Forall2 I2F_memory_byte dbs' dbs ->
     eou_rel I2F_dvalue_base
-      (@memory_bytes_to_dvalue_base PInf dbs t)
-      (@memory_bytes_to_dvalue_base PFin dbs' t).
+      (@memory_bytes_to_dvalue_base PFin dbs' t)
+      (@memory_bytes_to_dvalue_base PInf dbs t).
 Proof.
   intros t dbs dbs' F; destruct t; cbn; auto.
   - (* DTYPE_I *)
@@ -1811,7 +1781,7 @@ Proof.
     destruct HB as [a1 a2 HA | s1 s2 | s m | m s]; cbn; try constructor.
     (* related byte values are all poison together *)
     rewrite (I2F_dvalue_bv_all_poison HA).
-    destruct (dvalue_bv_all_poison a2); constructor; [constructor | now constructor].
+    destruct (dvalue_bv_all_poison a1); constructor; [constructor | now constructor].
 Qed.
 
 (* The two models share their [Sizeof] instance, but its uses appear
@@ -1838,11 +1808,11 @@ Proof. reflexivity. Qed.
 
 (** Related values are equally well defined: poison and poison bits sit at
     the same places on both sides. *)
-Lemma I2F_dvalue_well_defined : forall v1 v2,
-    I2F_dvalue v1 v2 ->
+Lemma I2F_dvalue_well_defined : forall v2 v1,
+    I2F_dvalue v2 v1 ->
     @dvalue_well_defined PInf v1 = @dvalue_well_defined PFin v2.
 Proof.
-  apply (@I2F_dvalue_ind (fun v1 v2 => @dvalue_well_defined PInf v1 = @dvalue_well_defined PFin v2));
+  apply (@I2F_dvalue_ind (fun v2 v1 => @dvalue_well_defined PInf v1 = @dvalue_well_defined PFin v2));
     [intros b b' Hb | intros p s1 s2 _ IH | intros v s1 s2 _ IH]; cbn.
   - destruct Hb; cbn; auto.
     match goal with HB : I2F_dvalue_bv _ _ |- _ => destruct HB as [| | bits bits' Hbits] end;
@@ -1860,8 +1830,8 @@ Qed.
     ([memory_bits_to_Z_total]), which rules out the one-sided [ub] / [oom]
     cases of [I2F_EOUP]. *)
 Lemma I2F_packed_bits_to_dvalue tb m : forall bits bits',
-    Forall2 I2F_memory_bit bits bits' ->
-    I2F_dvalue (@packed_bits_to_dvalue PInf tb m bits) (@packed_bits_to_dvalue PFin tb m bits').
+    Forall2 I2F_memory_bit bits' bits ->
+    I2F_dvalue (@packed_bits_to_dvalue PFin tb m bits') (@packed_bits_to_dvalue PInf tb m bits).
 Proof.
   intros bits bits' F; unfold packed_bits_to_dvalue.
   destruct tb;
@@ -1874,8 +1844,8 @@ Proof.
      [I2F_store_size_dtyp] and friends). *)
   pose proof (I2F_all_poison_bits F) as HP; unfold all_poison_bits in HP.
   match goal with
-  | |- I2F_dvalue (if ?c1 then _ else if ?d1 then _ else _)
-                  (if ?c2 then _ else if ?d2 then _ else _) =>
+  | |- I2F_dvalue (if ?c2 then _ else if ?d2 then _ else _)
+                  (if ?c1 then _ else if ?d1 then _ else _) =>
       replace c1 with c2 by (symmetry; exact HP);
       replace d1 with d2 by (symmetry; exact (I2F_forallb_int_bits F));
       destruct c2; [repeat constructor |]; destruct d2
@@ -1890,9 +1860,9 @@ Proof.
 Qed.
 
 Lemma I2F_packed_bits_to_elts tb m : forall n bits bits',
-    Forall2 I2F_memory_bit bits bits' ->
-    Forall2 I2F_dvalue (@packed_bits_to_elts PInf tb m n bits)
-      (@packed_bits_to_elts PFin tb m n bits').
+    Forall2 I2F_memory_bit bits' bits ->
+    Forall2 I2F_dvalue (@packed_bits_to_elts PFin tb m n bits')
+      (@packed_bits_to_elts PInf tb m n bits).
 Proof.
   induction n as [| n IH]; intros bits bits' F; cbn [packed_bits_to_elts]; constructor.
   - apply I2F_packed_bits_to_dvalue, Forall2_take, F.
@@ -1900,9 +1870,9 @@ Proof.
 Qed.
 
 Lemma I2F_packed_vector_elts tb m sz dbs dbs' :
-    Forall2 I2F_memory_byte dbs dbs' ->
-    Forall2 I2F_dvalue (@packed_vector_elts PInf tb m sz dbs)
-      (@packed_vector_elts PFin tb m sz dbs').
+    Forall2 I2F_memory_byte dbs' dbs ->
+    Forall2 I2F_dvalue (@packed_vector_elts PFin tb m sz dbs')
+      (@packed_vector_elts PInf tb m sz dbs).
 Proof.
   intros F; unfold packed_vector_elts.
   apply I2F_packed_bits_to_elts.
@@ -1916,10 +1886,10 @@ Ltac i2f_poison :=
   first [ constructor; apply I2F_poison_of_dtyp | repeat constructor ].
 
 Lemma I2F_memory_bytes_to_dvalue : forall t dbs dbs',
-    Forall2 I2F_memory_byte dbs dbs' ->
+    Forall2 I2F_memory_byte dbs' dbs ->
     eou_rel I2F_dvalue
-      (@memory_bytes_to_dvalue PInf dbs t)
-      (@memory_bytes_to_dvalue PFin dbs' t).
+      (@memory_bytes_to_dvalue PFin dbs' t)
+      (@memory_bytes_to_dvalue PInf dbs t).
 Proof.
   intros t; induction t using dtyp_ind; intros dbs dbs' F.
   - (* DTYPE_Base *)
@@ -1952,9 +1922,9 @@ Proof.
         | |- context [?R 0%N fields dbs'] => set (goR := R)
         end.
         assert (GO : forall offset us vs,
-                   Forall2 I2F_memory_byte us vs ->
+                   Forall2 I2F_memory_byte vs us ->
                    eou_rel (Forall2 I2F_dvalue)
-                     (goL offset fields us) (goR offset fields vs)).
+                     (goR offset fields vs) (goL offset fields us)).
         { clear F.
           match goal with
           | IHu : forall u, In u fields -> _ |- _ => revert IHu
@@ -1966,7 +1936,7 @@ Proof.
             { (* the skip test is the same term on both sides once [cbn] has
                  reduced the [Sizeof] projections, so one [destruct] serves *)
               match goal with
-              | |- eou_rel _ (if ?c then _ else _) _ => destruct c
+              | |- eou_rel _ _ (if ?c then _ else _) => destruct c
               end.
               - (* field lies entirely below the first non-poison byte *)
                 i2f_poison.
@@ -2000,9 +1970,9 @@ Proof.
         | |- context [?R 0%N fields dbs'] => set (goR := R)
         end.
         assert (GO : forall offset us vs,
-                   Forall2 I2F_memory_byte us vs ->
+                   Forall2 I2F_memory_byte vs us ->
                    eou_rel (Forall2 I2F_dvalue)
-                     (goL offset fields us) (goR offset fields vs)).
+                     (goR offset fields vs) (goL offset fields us)).
         { clear F.
           match goal with
           | IHu : forall u, In u fields -> _ |- _ => revert IHu
@@ -2014,7 +1984,7 @@ Proof.
             { (* the skip test is the same term on both sides once [cbn] has
                  reduced the [Sizeof] projections, so one [destruct] serves *)
               match goal with
-              | |- eou_rel _ (if ?c then _ else _) _ => destruct c
+              | |- eou_rel _ _ (if ?c then _ else _) => destruct c
               end.
               - (* field lies entirely below the first non-poison byte *)
                 i2f_poison.
@@ -2057,14 +2027,14 @@ Proof.
         | |- context [?R (N.to_nat sz) 0%N dbs'] => set (goR := R)
         end.
         assert (GO : forall n offset us vs,
-                   Forall2 I2F_memory_byte us vs ->
-                   eou_rel (Forall2 I2F_dvalue) (goL n offset us) (goR n offset vs)).
+                   Forall2 I2F_memory_byte vs us ->
+                   eou_rel (Forall2 I2F_dvalue) (goR n offset vs) (goL n offset us)).
         { intros n; induction n as [| n IHn]; intros offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
             eapply eou_rel_bind with (RA := I2F_dvalue).
             { match goal with
-              | |- eou_rel _ (if ?c then _ else _) _ => destruct c
+              | |- eou_rel _ _ (if ?c then _ else _) => destruct c
               end.
               - (* element lies entirely below the first non-poison byte *)
                 i2f_poison.
@@ -2093,14 +2063,14 @@ Proof.
         | |- context [?R (N.to_nat sz) 0%N dbs'] => set (goR := R)
         end.
         assert (GO : forall n offset us vs,
-                   Forall2 I2F_memory_byte us vs ->
-                   eou_rel (Forall2 I2F_dvalue) (goL n offset us) (goR n offset vs)).
+                   Forall2 I2F_memory_byte vs us ->
+                   eou_rel (Forall2 I2F_dvalue) (goR n offset vs) (goL n offset us)).
         { intros n; induction n as [| n IHn]; intros offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
             eapply eou_rel_bind with (RA := I2F_dvalue).
             { match goal with
-              | |- eou_rel _ (if ?c then _ else _) _ => destruct c
+              | |- eou_rel _ _ (if ?c then _ else _) => destruct c
               end.
               - (* element lies entirely below the first non-poison byte *)
                 i2f_poison.
@@ -2118,8 +2088,8 @@ Qed.
 
 
 Lemma I2F_memory_byte_of_dvalue_bv (bit_sz : positive) bv bv' (idx : N) :
-  I2F_dvalue_bv bv bv' ->
-  I2F_memory_byte (@memory_byte_of_dvalue_bv PInf bit_sz bv idx) (@memory_byte_of_dvalue_bv PFin bit_sz bv' idx).
+  I2F_dvalue_bv bv' bv ->
+  I2F_memory_byte (@memory_byte_of_dvalue_bv PFin bit_sz bv' idx) (@memory_byte_of_dvalue_bv PInf bit_sz bv idx).
 Proof.
   intros H.
   inversion H; subst.
@@ -2143,7 +2113,7 @@ Proof.
 Qed.
 
 
-Lemma I2F_poison_memory_byte : I2F_memory_byte (@poison_memory_byte PInf) (@poison_memory_byte PFin).
+Lemma I2F_poison_memory_byte : I2F_memory_byte (@poison_memory_byte PFin) (@poison_memory_byte PInf).
 Proof.
   constructor.
   apply Forall2_repeat.
@@ -2295,13 +2265,13 @@ End SerUnfold.
     related. *)
 
 Definition I2F_ser_state
-  (x : N * list (@memory_byte PInf)) (y : N * list (@memory_byte PFin)) : Prop :=
-  fst x = fst y /\ Forall2 I2F_memory_byte (snd x) (snd y).
+  (y : N * list (@memory_byte PFin)) (x : N * list (@memory_byte PInf)) : Prop :=
+  fst x = fst y /\ Forall2 I2F_memory_byte (snd y) (snd x).
 
 Lemma I2F_accumulate_poison_bytes : forall n acc acc',
-    Forall2 I2F_memory_byte acc acc' ->
+    Forall2 I2F_memory_byte acc' acc ->
     Forall2 I2F_memory_byte
-      (@accumulate_poison_bytes PInf n acc) (@accumulate_poison_bytes PFin n acc').
+      (@accumulate_poison_bytes PFin n acc') (@accumulate_poison_bytes PInf n acc).
 Proof.
   intros n acc acc' HA; unfold accumulate_poison_bytes, accumulate_memory_bytes.
   apply Forall2_rev_loop_acc; auto.
@@ -2309,29 +2279,29 @@ Proof.
 Qed.
 
 Lemma I2F_accumulate_padding_bytes : forall offset n acc acc',
-    Forall2 I2F_memory_byte acc acc' ->
-    I2F_ser_state (@accumulate_padding_bytes PInf offset n acc)
-                  (@accumulate_padding_bytes PFin offset n acc').
+    Forall2 I2F_memory_byte acc' acc ->
+    I2F_ser_state (@accumulate_padding_bytes PFin offset n acc')
+                  (@accumulate_padding_bytes PInf offset n acc).
 Proof.
   intros offset n acc acc' HA; unfold accumulate_padding_bytes; split; cbn;
     [reflexivity | now apply I2F_accumulate_poison_bytes].
 Qed.
 
 Lemma I2F_accumulate_padding : forall offset opt_align acc acc',
-    Forall2 I2F_memory_byte acc acc' ->
-    I2F_ser_state (@accumulate_padding PInf offset opt_align acc)
-                  (@accumulate_padding PFin offset opt_align acc').
+    Forall2 I2F_memory_byte acc' acc ->
+    I2F_ser_state (@accumulate_padding PFin offset opt_align acc')
+                  (@accumulate_padding PInf offset opt_align acc).
 Proof.
   intros offset [align |] acc acc' HA; cbn; split; cbn; auto.
   now apply I2F_accumulate_poison_bytes.
 Qed.
 
 Lemma I2F_acc_memory_bytes_of_dvalue_base : forall dtb dv dv',
-    I2F_dvalue_base dv dv' ->
+    I2F_dvalue_base dv' dv ->
     forall offset acc acc',
-      Forall2 I2F_memory_byte acc acc' ->
-      I2F_ser_state (@acc_memory_bytes_of_dvalue_base PInf dtb dv offset acc)
-                    (@acc_memory_bytes_of_dvalue_base PFin dtb dv' offset acc').
+      Forall2 I2F_memory_byte acc' acc ->
+      I2F_ser_state (@acc_memory_bytes_of_dvalue_base PFin dtb dv' offset acc')
+                    (@acc_memory_bytes_of_dvalue_base PInf dtb dv offset acc).
 Proof.
   intros dtb dv dv' H offset acc acc' HA.
   unfold acc_memory_bytes_of_dvalue_base; split; cbn; [reflexivity |].
@@ -2348,22 +2318,22 @@ Proof.
 Qed.
 
 Local Abbreviation SER :=
-  (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
+  (fun (b : @dvalue PFin) (a : @dvalue PInf) =>
      forall dt offset pad_to acc acc',
-       Forall2 I2F_memory_byte acc acc' ->
+       Forall2 I2F_memory_byte acc' acc ->
        eou_rel I2F_ser_state
-         (@acc_dvalue_to_memory_bytes_h PInf dt a offset pad_to acc)
-         (@acc_dvalue_to_memory_bytes_h PFin dt b offset pad_to acc')).
+         (@acc_dvalue_to_memory_bytes_h PFin dt b offset pad_to acc')
+         (@acc_dvalue_to_memory_bytes_h PInf dt a offset pad_to acc)).
 
 Lemma I2F_accumulate_struct_bytes : forall fields fields',
-    Forall2 SER fields fields' ->
+    Forall2 SER fields' fields ->
     forall dts tail_align pad offset acc acc',
-      Forall2 I2F_memory_byte acc acc' ->
+      Forall2 I2F_memory_byte acc' acc ->
       eou_rel I2F_ser_state
-        (@accumulate_struct_bytes PInf tail_align pad fields dts offset acc)
-        (@accumulate_struct_bytes PFin tail_align pad fields' dts offset acc').
+        (@accumulate_struct_bytes PFin tail_align pad fields' dts offset acc')
+        (@accumulate_struct_bytes PInf tail_align pad fields dts offset acc).
 Proof.
-  intros fields fields' HF; induction HF as [| f f' fs fs' Hf HF IH];
+  intros fields fields' HF; induction HF as [| f' f fs' fs Hf HF IH];
     intros [| dt dts] tail_align pad offset acc acc' HA.
   - rewrite 2 acc_struct_nil.
     (* the struct's own tail padding, then the caller's *)
@@ -2386,17 +2356,24 @@ Proof.
     rewrite ?I2F_dtyp_alignment.
     match goal with
     | |- context [@accumulate_padding PInf offset ?p acc] =>
+        match goal with
+        | |- context [@accumulate_padding PFin offset ?q acc'] => change q with p
+        end;
         destruct (I2F_accumulate_padding offset p HA) as [E F];
         destruct (@accumulate_padding PInf offset p acc) as [o1 b1];
         destruct (@accumulate_padding PFin offset p acc') as [o2 b2]
     end; cbn in E, F; subst.
     eapply eou_rel_bind; [now apply Hf |].
-    intros [p1 c1] [p2 c2] [E2 F2]; cbn in E2, F2; subst.
+    intros [p2 c2] [p1 c1] [E2 F2]; cbn in E2, F2; subst.
     (* pad the field out to its alloc size -- same, the byte count comes from
        the goal *)
     rewrite ?I2F_alloc_size_dtyp, ?I2F_store_size_dtyp.
     match goal with
     | |- context [@accumulate_padding_bytes PInf ?o ?n c1] =>
+        match goal with
+        | |- context [@accumulate_padding_bytes PFin ?o' ?n' c2] =>
+            change o' with o; change n' with n
+        end;
         destruct (I2F_accumulate_padding_bytes o n F2) as [E3 F3];
         destruct (@accumulate_padding_bytes PInf o n c1) as [q1 d1];
         destruct (@accumulate_padding_bytes PFin o n c2) as [q2 d2]
@@ -2405,23 +2382,27 @@ Proof.
 Qed.
 
 Lemma I2F_accumulate_array_bytes : forall elts elts',
-    Forall2 SER elts elts' ->
+    Forall2 SER elts' elts ->
     forall vector elt_t tail_align offset acc acc',
-      Forall2 I2F_memory_byte acc acc' ->
+      Forall2 I2F_memory_byte acc' acc ->
       eou_rel I2F_ser_state
-        (@accumulate_array_bytes PInf tail_align vector elt_t elts offset acc)
-        (@accumulate_array_bytes PFin tail_align vector elt_t elts' offset acc').
+        (@accumulate_array_bytes PFin tail_align vector elt_t elts' offset acc')
+        (@accumulate_array_bytes PInf tail_align vector elt_t elts offset acc).
 Proof.
-  intros elts elts' HF; induction HF as [| e e' es es' He HF IH];
+  intros elts elts' HF; induction HF as [| e' e es' es He HF IH];
     intros vector elt_t tail_align offset acc acc' HA.
   - rewrite 2 acc_array_nil; constructor; now apply I2F_accumulate_padding.
   - rewrite 2 acc_array_cons.
     eapply eou_rel_bind; [now apply He |].
-    intros [p1 c1] [p2 c2] [E2 F2]; cbn in E2, F2; subst.
+    intros [p2 c2] [p1 c1] [E2 F2]; cbn in E2, F2; subst.
     (* byte count taken from the goal, not written -- see the struct case *)
     rewrite ?I2F_alloc_size_dtyp, ?I2F_store_size_dtyp.
     match goal with
     | |- context [@accumulate_padding_bytes PInf ?o ?n c1] =>
+        match goal with
+        | |- context [@accumulate_padding_bytes PFin ?o' ?n' c2] =>
+            change o' with o; change n' with n
+        end;
         destruct (I2F_accumulate_padding_bytes o n F2) as [E3 F3];
         destruct (@accumulate_padding_bytes PInf o n c1) as [q1 d1];
         destruct (@accumulate_padding_bytes PFin o n c2) as [q2 d2]
@@ -2432,8 +2413,8 @@ Qed.
 (** The packed-vector branch of the serializer: related elements give
     related bits, and related bits pack into related bytes. *)
 Lemma I2F_packed_elt_bits m e e' :
-  I2F_dvalue e e' ->
-  eou_rel (Forall2 I2F_memory_bit) (@packed_elt_bits PInf m e) (@packed_elt_bits PFin m e').
+  I2F_dvalue e' e ->
+  eou_rel (Forall2 I2F_memory_bit) (@packed_elt_bits PFin m e') (@packed_elt_bits PInf m e).
 Proof.
   intros H; destruct H as [b b' HB | p s1 s2 HF | v s1 s2 HF];
     [| cbn; constructor | cbn; constructor].
@@ -2453,12 +2434,12 @@ Proof.
 Qed.
 
 Lemma I2F_memory_byte_of_bits c c' :
-  Forall2 I2F_memory_bit c c' ->
-  I2F_memory_byte (@memory_byte_of_bits PInf c) (@memory_byte_of_bits PFin c').
+  Forall2 I2F_memory_bit c' c ->
+  I2F_memory_byte (@memory_byte_of_bits PFin c') (@memory_byte_of_bits PInf c).
 Proof.
   intros F; unfold memory_byte_of_bits, I2F_memory_byte.
   match goal with
-  | |- I2F_dvalue_bv (if ?c1 then _ else _) (if ?c2 then _ else _) =>
+  | |- I2F_dvalue_bv (if ?c2 then _ else _) (if ?c1 then _ else _) =>
       replace c1 with c2 by (symmetry; exact (I2F_forallb_int_bits F)); destruct c2
   end.
   - match goal with
@@ -2470,9 +2451,9 @@ Proof.
 Qed.
 
 Lemma I2F_acc_bits_to_memory_bytes : forall n bits bits' acc acc',
-  Forall2 I2F_memory_bit bits bits' -> Forall2 I2F_memory_byte acc acc' ->
-  Forall2 I2F_memory_byte (@acc_bits_to_memory_bytes PInf n bits acc)
-    (@acc_bits_to_memory_bytes PFin n bits' acc').
+  Forall2 I2F_memory_bit bits' bits -> Forall2 I2F_memory_byte acc' acc ->
+  Forall2 I2F_memory_byte (@acc_bits_to_memory_bytes PFin n bits' acc')
+    (@acc_bits_to_memory_bytes PInf n bits acc).
 Proof.
   induction n as [| n IH]; intros bits bits' acc acc' F A;
     cbn [acc_bits_to_memory_bytes]; [exact A |].
@@ -2481,9 +2462,9 @@ Proof.
 Qed.
 
 Lemma I2F_acc_packed_bits_to_memory_bytes nb bits bits' acc acc' :
-  Forall2 I2F_memory_bit bits bits' -> Forall2 I2F_memory_byte acc acc' ->
-  Forall2 I2F_memory_byte (@acc_packed_bits_to_memory_bytes PInf nb bits acc)
-    (@acc_packed_bits_to_memory_bytes PFin nb bits' acc').
+  Forall2 I2F_memory_bit bits' bits -> Forall2 I2F_memory_byte acc' acc ->
+  Forall2 I2F_memory_byte (@acc_packed_bits_to_memory_bytes PFin nb bits' acc')
+    (@acc_packed_bits_to_memory_bytes PInf nb bits acc).
 Proof.
   intros F A; unfold acc_packed_bits_to_memory_bytes.
   rewrite (Forall2_length F).
@@ -2492,10 +2473,10 @@ Proof.
 Qed.
 
 Lemma I2F_packed_vector_bytes m dt elts elts' offset ta acc acc' :
-  Forall2 I2F_dvalue elts elts' -> Forall2 I2F_memory_byte acc acc' ->
+  Forall2 I2F_dvalue elts' elts -> Forall2 I2F_memory_byte acc' acc ->
   eou_rel I2F_ser_state
-    (@packed_vector_bytes PInf m dt elts offset ta acc)
-    (@packed_vector_bytes PFin m dt elts' offset ta acc').
+    (@packed_vector_bytes PFin m dt elts' offset ta acc')
+    (@packed_vector_bytes PInf m dt elts offset ta acc).
 Proof.
   intros HE A; unfold packed_vector_bytes.
   eapply eou_rel_bind.
@@ -2507,7 +2488,7 @@ Proof.
   apply I2F_acc_packed_bits_to_memory_bytes; [apply Forall2_concat, Hb | exact A].
 Qed.
 
-Lemma I2F_acc_dvalue_to_memory_bytes_h : forall v v', I2F_dvalue v v' -> SER v v'.
+Lemma I2F_acc_dvalue_to_memory_bytes_h : forall v v', I2F_dvalue v' v -> SER v' v.
 Proof.
   intros v v' HDV; induction HDV as [b b' HB | p s1 s2 HF IH | vf s1 s2 HF IH];
     intros dt offset pad_to acc acc' HA;
@@ -2546,9 +2527,9 @@ Proof.
 Qed.
 
 Lemma I2F_memory_dvalue_to_memory_bytes : forall dt v v',
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     forall pad_to,
-      eou_rel (Forall2 I2F_memory_byte) (@dvalue_to_memory_bytes PInf dt v pad_to ) (@dvalue_to_memory_bytes PFin dt v' pad_to).
+      eou_rel (Forall2 I2F_memory_byte) (@dvalue_to_memory_bytes PFin dt v' pad_to) (@dvalue_to_memory_bytes PInf dt v pad_to ).
 Proof.
   intros dt v v' HDV pad_to; unfold dvalue_to_memory_bytes.
   eapply eou_rel_bind; [now apply I2F_acc_dvalue_to_memory_bytes_h |].
@@ -2559,17 +2540,17 @@ Qed.
 
 (** Bitcast round-trips a value through its byte representation. *)
 Lemma I2F_bitcast_bytes : forall v v' t_from t_to,
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     eou_rel I2F_dvalue
-      (dv <- (@dvalue_to_memory_bytes PInf t_from v None) ;;
-       @memory_bytes_to_dvalue PInf dv t_to)
       (dv <- (@dvalue_to_memory_bytes PFin t_from v' None) ;;
-       @memory_bytes_to_dvalue PFin dv t_to).
+       @memory_bytes_to_dvalue PFin dv t_to)
+      (dv <- (@dvalue_to_memory_bytes PInf t_from v None) ;;
+       @memory_bytes_to_dvalue PInf dv t_to).
 Proof.
   intros.
   eapply eou_rel_bind with (RA:=Forall2 I2F_memory_byte).
   apply I2F_memory_dvalue_to_memory_bytes; auto.
-  apply I2F_memory_bytes_to_dvalue.
+  intros; now apply I2F_memory_bytes_to_dvalue.
 Qed.
 
 (* Related base values have equal integer interpretations: the
@@ -2577,7 +2558,7 @@ Qed.
      [to_Z]-equal ones ([DVALUE_Iptr]); everything else is interpreted
      as [0]. *)
 Lemma I2F_dvalue_base_int_unsigned : forall v v',
-    I2F_dvalue_base v v' ->
+    I2F_dvalue_base v' v ->
     @dvalue_base_int_unsigned PInf v = @dvalue_base_int_unsigned PFin v'.
 Proof.
   intros * H; inversion H; subst; cbn; auto.
@@ -2589,10 +2570,10 @@ Qed.
       and [ptr_to_int] agree on related values) followed by the finite
       [from_Z] in-range analysis, and the failure cases are diagonal. *)
 Lemma I2F_convert_pure_base : forall conv t_from t_to v v',
-    I2F_dvalue_base v v' ->
+    I2F_dvalue_base v' v ->
     eou_rel I2F_dvalue_base
-      (@convert_pure_base PInf conv t_from v t_to)
-      (@convert_pure_base PFin conv t_from v' t_to).
+      (@convert_pure_base PFin conv t_from v' t_to)
+      (@convert_pure_base PInf conv t_from v t_to).
 Proof.
   intros * R.
   unfold convert_pure_base.
@@ -2629,8 +2610,8 @@ Qed.
 *)
 
 Lemma I2F_convert_pure cv t_from t_to a b :
-  I2F_dvalue a b ->
-  eou_rel I2F_dvalue (convert_pure cv t_from a t_to) (convert_pure cv t_from b t_to).
+  I2F_dvalue b a ->
+  eou_rel I2F_dvalue (convert_pure cv t_from b t_to) (convert_pure cv t_from a t_to).
 Proof.
   intros R.
   destruct t_from as [ ? | ? ? | [|] sz t ]; unfold convert_pure.
@@ -2656,7 +2637,7 @@ Proof.
        end; cbn -[convert_pure_base]; try (repeat constructor).
   all: match goal with
        | H : I2F_dvalue_base ?x ?y |- context [convert_pure_base _ ?f ?x ?t] =>
-           specialize (@I2F_convert_pure_base cv f t x y H) as HV;
+           specialize (@I2F_convert_pure_base cv f t y x H) as HV;
            inversion HV; subst; auto
        end.
 Qed.
@@ -2686,7 +2667,7 @@ Proof. reflexivity. Qed.
 (* Related indices have the same value: integers are equal, and [to_Z]
    agrees on related intptrs. *)
 Lemma I2F_gep_index : forall v v',
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     @gep_index PInf v = @gep_index PFin v'.
 Proof.
   intros v v' HV; inversion HV; subst; try reflexivity.
@@ -2699,7 +2680,7 @@ Proof.
 Qed.
 
 Lemma I2F_gep_index_trunc_ok : forall u v v',
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     @gep_index_trunc_ok PInf u v = @gep_index_trunc_ok PFin u v'.
 Proof.
   intros u v v' HV; inversion HV; subst; try reflexivity.
@@ -2709,7 +2690,7 @@ Proof.
 Qed.
 
 Lemma I2F_gep_trunc_violated : forall flags vs vs',
-    Forall2 I2F_dvalue vs vs' ->
+    Forall2 I2F_dvalue vs' vs ->
     @gep_trunc_violated PInf flags vs = @gep_trunc_violated PFin flags vs'.
 Proof.
   intros flags vs vs' F.
@@ -2721,7 +2702,7 @@ Proof.
 Qed.
 
 Lemma I2F_gep_steps_h : forall vs vs',
-    Forall2 I2F_dvalue vs vs' ->
+    Forall2 I2F_dvalue vs' vs ->
     forall t,
       @gep_steps_h PInf t vs = @gep_steps_h PFin t vs'.
 Proof.
@@ -2752,7 +2733,7 @@ Proof.
 Qed.
 
 Lemma I2F_gep_steps : forall t vs vs',
-    Forall2 I2F_dvalue vs vs' ->
+    Forall2 I2F_dvalue vs' vs ->
     @gep_steps PInf t vs = @gep_steps PFin t vs'.
 Proof.
   intros t vs vs' F.
@@ -2764,11 +2745,11 @@ Qed.
 (** Related pointers have the same address, so the flags are violated on
       both sides or on neither, and the resulting addresses are equal. *)
 Lemma I2F_handle_gep_ptr : forall flags t a a' vs vs',
-    I2F_Addr a a' ->
-    Forall2 I2F_dvalue vs vs' ->
+    I2F_Addr a' a ->
+    Forall2 I2F_dvalue vs' vs ->
     I2F_EOUP I2F_Addr
-      (@handle_gep_ptr PInf flags t a vs)
-      (@handle_gep_ptr PFin flags t a' vs').
+      (@handle_gep_ptr PFin flags t a' vs')
+      (@handle_gep_ptr PInf flags t a vs).
 Proof.
   intros flags t [z pr] [i pr'] vs vs' [HI ->] F; red in HI; subst.
   unfold handle_gep_ptr.
@@ -2777,7 +2758,7 @@ Proof.
     destruct (@gep_steps PFin t vs') as [| | | [|]]; constructor; auto.
   - intros steps ? <-.
     match goal with
-    | |- I2F_EOUP _ (if ?b1 then _ else _) (if ?b2 then _ else _) =>
+    | |- I2F_EOUP _ (if ?b2 then _ else _) (if ?b1 then _ else _) =>
         replace b1 with b2
           by (erewrite I2F_gep_trunc_violated by exact F; reflexivity);
         destruct b2; [constructor|]
@@ -2786,9 +2767,9 @@ Proof.
 Qed.
 
 Lemma I2F_eval_gep flags t a1 a2 b1 b2 :
-  I2F_dvalue a1 b1 ->
-  Forall2 I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (eval_gep flags t a1 a2) (eval_gep flags t b1 b2).
+  I2F_dvalue b1 a1 ->
+  Forall2 I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (eval_gep flags t b1 b2) (eval_gep flags t a1 a2).
 Proof.
   intros R F.
   inversion R; subst; cbn -[handle_gep_ptr]; try (repeat constructor).
@@ -2824,7 +2805,7 @@ Ltac i2f_split_case i tac :=
 (* Related values have equal integer interpretations as indices: the
      only convertible shape is [DVALUE_I], whose payload is shared. *)
 Lemma I2F_vector_index : forall v v',
-    I2F_dvalue v v' ->
+    I2F_dvalue v' v ->
     @vector_index PInf v = @vector_index PFin v'.
 Proof.
   intros * H; inversion H; subst; cbn; auto.
@@ -2842,9 +2823,9 @@ Ltac i2f_poison_index R :=
   end.
 
 Lemma I2F_extract_element a1 a2 b1 b2 :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  eou_rel I2F_dvalue (extract_element a1 a2) (extract_element b1 b2).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  eou_rel I2F_dvalue (extract_element b1 b2) (extract_element a1 a2).
 Proof.
   intros R1 R2.
   inversion R1; subst; cbn; try (repeat constructor).
@@ -2873,10 +2854,10 @@ Qed.
 
 (** * insert_element *)
 Lemma I2F_insert_element dt a1 a2 a3 b1 b2 b3 :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  I2F_dvalue a3 b3 ->
-  eou_rel I2F_dvalue (insert_element dt a1 a2 a3) (insert_element dt b1 b2 b3).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  I2F_dvalue b3 a3 ->
+  eou_rel I2F_dvalue (insert_element dt b1 b2 b3) (insert_element dt a1 a2 a3).
 Proof.
   intros R1 R2 R3.
   (* The vector type is now an explicit argument, so the dispatch on it
@@ -2894,8 +2875,8 @@ Proof.
     (* [i2f_split_case] splits the two lists against a [Forall2] it finds
        in the context; here the lists are implicit, so supply it. *)
     assert (F : Forall2 I2F_dvalue
-                  (repeat (@DVALUE_Base PInf DVALUE_Poison) (N.to_nat sz))
-                  (repeat (@DVALUE_Base PFin DVALUE_Poison) (N.to_nat sz)))
+                  (repeat (@DVALUE_Base PFin DVALUE_Poison) (N.to_nat sz))
+                  (repeat (@DVALUE_Base PInf DVALUE_Poison) (N.to_nat sz)))
       by (apply Forall2_repeat; repeat constructor).
     rewrite !split_acc_eq.
     i2f_split_case i
@@ -2916,10 +2897,10 @@ Qed.
 
 
 Lemma I2F_shuffle_vector dt a1 a2 a3 b1 b2 b3 :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  I2F_dvalue a3 b3 ->
-  eou_rel I2F_dvalue (shuffle_vector dt a1 a2 a3) (shuffle_vector dt b1 b2 b3).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  I2F_dvalue b3 a3 ->
+  eou_rel I2F_dvalue (shuffle_vector dt b1 b2 b3) (shuffle_vector dt a1 a2 a3).
 Proof.
   intros R1 R2 R3.
   destruct dt as [ ? | ? ? | [|] sz t ]; cbn; try (repeat constructor).
@@ -2940,12 +2921,12 @@ Proof.
       rewrite (Forall2_length HF)
   end.
   match goal with
-  | |- I2F_dvalue (canonicalize_agg _ ?l1) (canonicalize_agg _ ?l2) =>
-      assert (FL : Forall2 I2F_dvalue l1 l2);
+  | |- I2F_dvalue (canonicalize_agg _ ?l2) (canonicalize_agg _ ?l1) =>
+      assert (FL : Forall2 I2F_dvalue l2 l1);
       [| apply I2F_canonicalize_agg; exact FL]
   end.
   eapply Forall2_map_rel; eauto.
-  intros idxv idxv' Ridx.
+  intros idxv' idxv Ridx.
   rewrite (I2F_vector_index Ridx).
   destruct (vector_index idxv') as [i |]; [| repeat constructor].
   pose proof (Forall2_nth_error (Forall2_app V1 V2) (Z.to_nat i)) as N.
@@ -2956,9 +2937,9 @@ Qed.
 
 (** * extract_value *)
 Lemma I2F_extract_value dt a b idxs :
-  I2F_dvalue a b ->
-  eou_rel I2F_dvalue (extract_value dt a (map denote_int_syntax idxs))
-    (extract_value dt b (map denote_int_syntax idxs)).
+  I2F_dvalue b a ->
+  eou_rel I2F_dvalue (extract_value dt b (map denote_int_syntax idxs))
+    (extract_value dt a (map denote_int_syntax idxs)).
 Proof.
   revert dt a b.
   generalize (map denote_int_syntax idxs) as l; clear idxs.
@@ -2990,10 +2971,10 @@ Qed.
 
 Lemma I2F_insert_value idxs :
   forall dt a1 a2 b1 b2,
-    I2F_dvalue a1 b1 ->
-    I2F_dvalue a2 b2 ->
-    eou_rel I2F_dvalue (insert_value dt a1 a2 (map denote_int_syntax idxs))
-      (insert_value dt b1 b2 (map denote_int_syntax idxs)).
+    I2F_dvalue b1 a1 ->
+    I2F_dvalue b2 a2 ->
+    eou_rel I2F_dvalue (insert_value dt b1 b2 (map denote_int_syntax idxs))
+      (insert_value dt a1 a2 (map denote_int_syntax idxs)).
 Proof.
   generalize (map denote_int_syntax idxs) as l; clear idxs.
   induction l as [| i l IH]; intros dt a1 a2 b1 b2 R1 R2; cbn -[poison_of_dtyp canonicalize_agg]; auto.
@@ -3039,12 +3020,12 @@ Qed.
       condition computes the (equal) result type of the first operand. *)
 
 Lemma I2F_eval_select_base_dvalue : forall c c' v1 v2 v1' v2',
-    I2F_dvalue_base c c' ->
-    I2F_dvalue v1 v1' ->
-    I2F_dvalue v2 v2' ->
+    I2F_dvalue_base c' c ->
+    I2F_dvalue v1' v1 ->
+    I2F_dvalue v2' v2 ->
     eou_rel I2F_dvalue
-      (@eval_select_base_dvalue PInf c v1 v2)
-      (@eval_select_base_dvalue PFin c' v1' v2').
+      (@eval_select_base_dvalue PFin c' v1' v2')
+      (@eval_select_base_dvalue PInf c v1 v2).
 Proof.
   intros * RC R1 R2.
   inversion RC; subst; cbn; try (repeat constructor).
@@ -3053,10 +3034,10 @@ Proof.
 Qed.
 
 Lemma I2F_eval_select dt a1 a2 a3 b1 b2 b3 :
-  I2F_dvalue a1 b1 ->
-  I2F_dvalue a2 b2 ->
-  I2F_dvalue a3 b3 ->
-  eou_rel I2F_dvalue (eval_select a1 dt a2 a3) (eval_select b1 dt b2 b3).
+  I2F_dvalue b1 a1 ->
+  I2F_dvalue b2 a2 ->
+  I2F_dvalue b3 a3 ->
+  eou_rel I2F_dvalue (eval_select b1 dt b2 b3) (eval_select a1 dt a2 a3).
 Proof.
   intros R1 R2 R3.
   inversion R1; subst; cbn; try ((repeat constructor); eauto; fail).

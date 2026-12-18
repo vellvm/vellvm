@@ -85,10 +85,10 @@ Section I2F.
     intros x y HXY. apply F2I_top_ret. auto.
   Qed.
 
-  (* a pure computation; [RR] relates the source first, as in [I2FValues] *)
-  Lemma F2I_top_lift {X Y} (RR : Y -> X -> Prop) (c : EOU X) (c' : EOU Y) :
-    eou_rel RR c' c ->
-    F2I_top (dl := dl) (fun x y => RR y x) (EOU_to_ctree c) (EOU_to_ctree c').
+  (* a pure computation *)
+  Lemma F2I_top_lift {X Y} (RR : X -> Y -> Prop) (c : EOU X) (c' : EOU Y) :
+    eou_rel RR c c' ->
+    F2I_top (dl := dl) RR (EOU_to_ctree c) (EOU_to_ctree c').
   Proof.
     intros [y x HR | s m | s m | m s]; cbn.
     - apply F2I_top_ret. exact HR.
@@ -127,7 +127,7 @@ Section I2F.
   Ltac tlift R := refine (F2I_top_lift (RR := R) _).
 
   Lemma F2I_Forall2 (xs : list (@dvalue PF)) (ys : list (@dvalue PI)) :
-    Forall2 (@F2I_dvalue dl) xs ys -> Forall2 (@I2F_dvalue dl) ys xs.
+    Forall2 (@F2I_dvalue dl) xs ys -> Forall2 (@I2F_dvalue dl) xs ys.
   Proof. induction 1; constructor; auto. Qed.
 
   (** ** Expressions *)

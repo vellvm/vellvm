@@ -138,10 +138,9 @@ Section MemRelDef.
     intros H. apply MR_put_l, MR_put_r, MR_ret, H.
   Qed.
 
-  (** Pure computations do not touch the state.  ([eou_rel] has the source
-      first, for the moment.) *)
+  (** Pure computations do not touch the state. *)
   Lemma mem_rel_lift {X1 X2} (Φ : S1 -> X1 -> S2 -> X2 -> Prop) e1 σ1 e2 σ2 :
-    eou_rel (fun x2 x1 => Φ σ1 x1 σ2 x2) e2 e1 ->
+    eou_rel (fun x1 x2 => Φ σ1 x1 σ2 x2) e1 e2 ->
     mem_rel Φ (lift e1 : memS S1 A1 P1 X1) σ1 (lift e2 : memS S2 A2 P2 X2) σ2.
   Proof.
     intros H; destruct H; cbn;
