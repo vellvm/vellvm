@@ -197,13 +197,17 @@ the design).
 The trial file `AngelTrial.v` was written before these commits and no
 longer compiles against them.
 
-**One point to settle before C49 goes on** (found 2026-12-17).
-
-- *The lifetime markers.* There is no pass that checks a program
-  before it runs. The check of decision 34 needs a home: the
-  denotation of the call (which sees the operand, not the instruction
-  that defined it), a pass in Rocq over the module, or the OCaml front
-  end.
+**C49 is done as far as this series takes it** (2026-12-18). The
+check on lifetime markers is a dynamic rule in `Set_lifetime`: the
+pointer must have the provenance of a stack object and be at its
+start; otherwise the marker is a failure. It was a silent no-op before.
+The static check, that the argument is a variable defined by an
+`alloca`, is a clause of a well-formedness predicate on syntax that
+does not exist yet (C51, a series of its own); C36 takes it as a
+hypothesis. Decision 34 is amended in the design with the reasons. The
+test format has no assertion for a failure, so the rule was checked by
+hand on three programs (a cast pointer, a pointer inside the object, a
+heap block), each of which fails with the new message.
 
 **The relational library is done,** as series K on `series-K-memrel`.
 It was item 1 of what remained of series P.
@@ -279,9 +283,11 @@ after series V. What stays in series P, in order:
 3. *Done (the three commits above).* C50: an empty heap block is
    alone at its address, and `free` of such a block through a
    provenance variable.
-4. C49, what is left of it: the check that a lifetime marker is
-   applied to the result of an `alloca` (decision 34). Where the check
-   lives is the open point above.
+4. *Done as a dynamic rule (above).* C49, what was left of it: the
+   check on lifetime markers (decision 34).
+
+Series P is then complete but for what was moved out of it: C36 after
+series V, and the static check of lifetime markers with C51.
 
 The theorem (C36) is no longer in this series. Its world is the
 answers given to the angel so far, a map from provenance variables to

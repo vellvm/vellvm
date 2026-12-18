@@ -2537,6 +2537,22 @@ what it changes in this file.
     result of an `alloca` is ill-formed, at both levels, as the
     LangRef requires. Reasoning in O14. Changes: C49.
 
+    *Amended 2026-12-18.* Being ill-formed is a property of the
+    syntax, and there is no well-formedness predicate yet; writing
+    one is a task of its own (C51), and its result is a hypothesis of
+    theorems, not something the semantics is told. Until then the
+    semantics has a dynamic rule, the same at both levels: a marker
+    is defined on a pointer that has the provenance of a stack object
+    and is at its start, which holds of every result of an `alloca`;
+    on any other pointer it is a failure, not undefined behaviour (to
+    be of the kind "ill-formed" with C5). The rule accepts some
+    ill-formed programs: one that moves a pointer away from the start
+    and back, or a `phi` of two results of `alloca`. It does not make
+    the two levels agree on a cast pointer, which in the model may be
+    the pointer of the object and in the interpreter holds a
+    provenance variable; no dynamic rule can, so the theorem that the
+    interpreter refines the model assumes well-formedness (C36).
+
 35. **2026-12-17. Blocks of size 0 (Q25).** An empty stack object
     may share its address with another object, as the LangRef says
     of `alloca`. An empty heap block is placed as a block of size 1
@@ -2615,11 +2631,12 @@ while stage 1 is under way.
 | | Change | Depends on | State |
 |---|---|---|---|
 | C19 | **Fix the provenance model** (plan in `provenance.md`; branch `provenance`): exposure by `ptrtoint`, pure `ptrtoaddr`, `inttoptr` choosing among the exposed provenances, allocation records with liveness; and a semantics for the memory attributes (C41). A prerequisite of C20 to C22 and of any memory optimization across a call. | decisions 7 and 23 | to do |
-| C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model. The theorem relates values by refinement under the angel's answers (O14), so it comes after C6. With it, late binding becomes a translation of the memory computation that replaces the angel's node (`Mangel`) by a demonic choice of a fresh provenance variable; the theorem says that the translated computation refines the original, and the flag `an_angelic` of `choice_sem` goes, an angel's node being angelic at every level. | decisions 18 and 33; C6 | late binding done for accesses; the theorem to do, after C6 |
+| C36 | The executable level resolves angels by late binding, with a theorem that the interpreter refines the model. The theorem relates values by refinement under the angel's answers (O14), so it comes after C6. With it, late binding becomes a translation of the memory computation that replaces the angel's node (`Mangel`) by a demonic choice of a fresh provenance variable; the theorem says that the translated computation refines the original, and the flag `an_angelic` of `choice_sem` goes, an angel's node being angelic at every level. The theorem assumes that the arguments of lifetime markers are results of `alloca` (C51): on a cast pointer the model's marker takes effect and the interpreter's fails. | decisions 18 and 33; C6 | late binding done for accesses; the theorem to do, after C6 |
 | C47 | The provenance of a pointer is a set of provenances read as an intersection: it admits an object when every member does. `access_allowed` changes from the union it is today; reassembling a pointer from bytes joins the provenances of the bytes, where today it wants the bytes of one pointer. | decision 33 | decided; to do, first |
 | C48 | The angel in the model: `inttoptr` chooses an exposed object or none (`ProvE`, an angelic event), and the pointer holds that object's provenance. The interpreter reads the same choice as a fresh variable whose candidates are the exposed objects. | decisions 18 and 33; C47 | decided; to do |
-| C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | reassembly done with C47, `free` done with C50 (`cb9acaa3`); the check of lifetime markers to do, and where it lives is open |
+| C49 | The interpreter's rules for a provenance variable beyond the access: reassembly (with C47); `free` of a heap block without bytes, which frees the one candidate that starts at the address (with C50); and a check, before the program runs, that the argument of a lifetime marker is poison or the result of an `alloca`, the program being ill-formed otherwise. | decisions 33 to 35 | reassembly done with C47, `free` done with C50 (`cb9acaa3`); the check of lifetime markers is done as a dynamic rule only (decision 34 as amended); the static check is C51 |
 | C50 | An empty heap block is alone at its address. It is placed as a block of size 1 (`footprint`) and registered in the heap map; a placement reads the heap map besides the memory (`addr_free`), so no later object covers the start of a heap block. For that the branch of a choice carries the state: `MemB` has one constructor, `Choice c σ`, with the answers of `choice_ok`. The angel of `inttoptr` is apart from the demonic choices, as a node `Mangel` of `memS` over `memA`. The stack is unchanged; an empty stack object may share the address of an empty heap block. | decision 35 | done (`2e86cd62`, `ec3abb12`, `cb9acaa3`) |
+| C51 | A well-formedness predicate on the syntax of a module, which theorems take as a hypothesis; the semantics is not told its result. Its first clauses: the argument of a lifetime marker is poison or a variable defined by an `alloca` (decision 34), and the SSA conditions. With a checker that decides it, which a driver may run before the program. A series of its own, not part of the provenance model. | decision 34 | to do; C36 needs the clause for lifetime markers as a hypothesis |
 | C41 | A semantics for attributes, as part of the provenance work: `readonly` and `captures` definitely, and as many others as can be done (`noalias`, `nofree`, `writeonly`, `memory(...)`, `nocapture` in its old form, `dereferenceable` variants not yet covered). Each attribute given a semantics leaves the list to which the rule of C33 applies, and can then carry the result of an analysis from one pass to the next. | decision 23 | decided; to do, stage 1 |
 
 ### Stage 1b: the memory model for `mem2reg`
