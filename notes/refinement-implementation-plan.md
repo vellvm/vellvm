@@ -105,7 +105,7 @@ after that is the plan as first written, kept for the record.
 |---|---|---|
 | K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
 | P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
-| A | on `series-A-small`, rebased onto the merged tip: C5b, C5, C4 done; C24 written, not committed | Steve's review of C24, then merge |
+| A | done on `series-A-small`, rebased onto the merged tip (C5b, C5, C4, C24); not merged | merge into `extcall-state`; C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | waits for Q24; no Rocq sketch yet |
 | V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
@@ -143,20 +143,29 @@ a minute for `I2FInstr.v`, and no return at all once
 `IntrinsicsDefinitions.v` had one more definition. A compile of that
 file that takes more than a few seconds is this again.
 
-C24 is written and in the working tree, not committed, for Steve to
-read. It is not done as the design sketched it (a test on the name at
-the call site), because libll *defines* some `llvm.` names
-(`llvm.dbg.declare`, `llvm.expect.i1`, `llvm.fmuladd`), and a test on
-the name alone fails every program that links it. Instead a declared
-`llvm.` name that is not in the table gets a denotation among the
-library functions, `unsupported_intrinsic`, which raises a failure of
-kind unsupported. The failure is at the call, direct or through a
-pointer; a name the module defines is called as before; `Denotation.v`
-does not change. No test outcome changes in either model, so no no-op
-intrinsic had to be added to the table. Open: whether a definition of
-an `llvm.` name in a module should be allowed at all (the design calls
-it ill-formed; that is a clause for C51), and that the kind of failure
-is not shown by the driver.
+C24 is done (2026-12-18, the commit after the table's last), in a
+form settled with Steve. It is not a test on the name at the call
+site, as the design sketched, because libll *defines* some `llvm.`
+names (`llvm.dbg.declare`, `llvm.expect.i1`, `llvm.fmuladd`): that is
+how an intrinsic that can be written in LLVM IR is supported without
+being part of the semantics, and so without a share in every proof.
+The meaning of a call to `llvm.x` is looked for in three places, in
+order: in Rocq (`intrinsic_table`, tested first by `Denotation.v`); in
+LLVM IR (a module of the program defines the name); nowhere, and then
+the call fails with the kind unsupported. For the third case
+`unsupported_intrinsics` gives the denotation `unsupported_intrinsic`
+to the names that are declared, have the prefix, are not in the table
+and are not defined; `named_functions` in `TopLevel.v` is that list
+after the library functions. `Denotation.v` did not change, and no
+test outcome did, so no no-op intrinsic had to be added to the table.
+
+Left open by it: a table name that a library also defines is served by
+Rocq, silently; a call to an `llvm.` name with no declaration fails at
+the lookup of the global, unclassified; both are clauses for C51. An
+`invoke` of an unsupported intrinsic was not tested. The driver does
+not show the kind of a failure. `address_one_library_function` and the
+binder `libraries` now also serve these intrinsics and could be
+renamed.
 
 **Branches** (as of 2026-12-17). Nothing is pushed. `extcall-state` is
 the integration line. Series K, the relational library (below), was merged
@@ -412,9 +421,8 @@ would take them:
 
 1. *Done.* Merge `series-P-provenance` into `extcall-state`. T, B and
    M all sit on the result.
-2. *Finish series A.* Done but for C24, which waits for review (see
-   "Series A on 2026-12-18" above); then merge it into
-   `extcall-state`.
+2. *Merge series A into `extcall-state`.* The series is done (see
+   "Series A on 2026-12-18" above).
 3. *Start series V with a reading of the `value-refinement` branch,*
    as series P began with `provenance`: what it already has of C6,
    and whether to rebase it or re-apply it. V is on the way to C36, O
