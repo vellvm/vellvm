@@ -327,9 +327,52 @@ Section Convert.
     end.
 
   
+  (** ** Is a conversion supported between two types?
+
+      As for [iop_supported]: the test is on the conversion and the two
+      types, before the operand is looked at, so a conversion that is ill
+      typed or not supported fails on every operand, a poison one
+      included.
+
+      Between base types: an integer is truncated to a narrower one and
+      extended to a wider one; [float] and [double] are the
+      floating-point types that have values, so the conversions between
+      integers and floating point go to and from these two, and the only
+      extension and truncation of floating point are between them. *)
+  Definition conv_supported_base (conv : pure_conversion) (t1 t2 : dtyp_base) : bool :=
+    match conv, t1, t2 with
+    | Trunc _ _, DTYPE_I sz1, DTYPE_I sz2 => (sz2 <? sz1)%positive
+    | (Zext _ | Sext), DTYPE_I sz1, DTYPE_I sz2 => (sz1 <? sz2)%positive
+    | (Uitofp _ | Sitofp), DTYPE_I _, DTYPE_FP (FP_float | FP_double) => true
+    | (Fptoui | Fptosi), DTYPE_FP (FP_float | FP_double), DTYPE_I _ => true
+    | Fpext _, DTYPE_FP FP_float, DTYPE_FP FP_double => true
+    | Fptrunc _, DTYPE_FP FP_double, DTYPE_FP FP_float => true
+    | _, _, _ => false
+    end.
+
+  (* Between two base types, or two vector types with the same number of
+     lanes, by the types of the lanes. *)
+  Definition conv_supported (conv : pure_conversion) (t_from t_to : dtyp) : bool :=
+    match t_from with
+    | DTYPE_Array true _ _ =>
+        match get_vector_conversion_type t_from t_to with
+        | Some (t_from', t_to') => conv_supported_base conv t_from' t_to'
+        | None => false
+        end
+    | _ =>
+        match get_base_conversion_type t_from t_to with
+        | Some (t_from', t_to') => conv_supported_base conv t_from' t_to'
+        | None => false
+        end
+    end.
+
   (* At a vector type [t_from], [vector_elts] expands the scalar
      [DVALUE_Poison] to all-poison lanes. *)
   Definition convert_pure (conv : pure_conversion) (t_from : dtyp) (dv : dvalue) (t_to : dtyp) : EOU dvalue :=
+    if negb (conv_supported conv t_from t_to)
+    then raise_error ("convert_pure: the conversion is not supported from type "
+                        ++ (show t_from) ++ " to type " ++ (show t_to))
+    else
     match t_from with
     | DTYPE_Array true sz _ =>
         match get_vector_conversion_type t_from t_to, vector_elts sz dv with

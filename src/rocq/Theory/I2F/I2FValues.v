@@ -2608,7 +2608,8 @@ Lemma I2F_convert_pure cv t_from t_to a b :
   eou_rel I2F_dvalue (convert_pure cv t_from b t_to) (convert_pure cv t_from a t_to).
 Proof.
   intros R.
-  destruct t_from as [ ? | ? ? | [|] sz t ]; unfold convert_pure.
+  unfold convert_pure. destruct (conv_supported cv t_from t_to); [| apply ER_err]; cbn [negb].
+  destruct t_from as [ ? | ? ? | [|] sz t ].
   3: { (* vector: [vector_elts] expands both sides to related lanes *)
     pose proof (I2F_vector_elts sz R) as V.
     destruct (get_vector_conversion_type _ t_to) as [[? ?]|]; [| repeat constructor].
