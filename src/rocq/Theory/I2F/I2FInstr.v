@@ -439,10 +439,11 @@ Section I2F.
       (denote_atomic_rmw_operation (Pa := PF) op dt pv v)
       (denote_atomic_rmw_operation (Pa := PI) op dt pv' v').
   Proof.
-    intros HP HV. destruct op; cbn; try cfin;
+    intros HP HV. destruct op; cbn -[eval_iop eval_fop]; try cfin;
       try (clift (@I2F_dvalue dl);
            first [apply I2F_eval_iop | apply I2F_eval_fop]; assumption).
-    inversion HV as [b b' HB | |]; subst; [inversion HB; subst | |]; cbn; try cfin.
+    inversion HV as [b b' HB | |]; subst; [inversion HB; subst | |];
+      cbn -[eval_iop eval_fop]; try cfin.
     clift (@I2F_dvalue dl).
     eapply eou_rel_bind; [apply I2F_eval_iop; assumption |].
     intros; apply I2F_eval_iop; [repeat constructor | assumption].

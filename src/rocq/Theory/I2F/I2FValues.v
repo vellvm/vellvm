@@ -777,7 +777,8 @@ Lemma I2F_eval_iop a1 a2 b1 b2 iop dt :
   eou_rel I2F_dvalue (eval_iop iop dt b1 b2) (eval_iop iop dt a1 a2).
 Proof.
   intros H1 H2.
-  destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_iop.
+  unfold eval_iop. destruct (iop_unsupported iop dt); [apply ER_err |].
+  destruct dt as [ ? | ? ? | [|] sz t ].
   3: i2f_vector_case I2F_eval_iop_integer_base sz H1 H2.
   all: i2f_scalar_case I2F_eval_iop_integer_base H1 H2.
 Qed.
@@ -902,7 +903,8 @@ Lemma I2F_eval_icmp a1 a2 b1 b2 samesign cmp dt :
     (eval_icmp samesign cmp dt a1 a2).
 Proof.
   intros H1 H2.
-  destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_icmp.
+  unfold eval_icmp. destruct (icmp_unsupported _ dt); [apply ER_err |].
+  destruct dt as [ ? | ? ? | [|] sz t ].
   3: i2f_vector_case I2F_eval_icmp_base sz H1 H2.
   all: i2f_scalar_case I2F_eval_icmp_base H1 H2.
 Qed.
@@ -925,7 +927,8 @@ Lemma I2F_eval_fop a1 a2 b1 b2 fop dt :
   eou_rel I2F_dvalue (eval_fop fop dt b1 b2) (eval_fop fop dt a1 a2).
 Proof.
   intros H1 H2.
-  destruct dt as [ ? | ? ? | [|] sz t ]; unfold eval_fop.
+  unfold eval_fop. destruct (fop_unsupported _); [apply ER_err |].
+  destruct dt as [ ? | ? ? | [|] sz t ].
   3: i2f_vector_case I2F_eval_fop_base sz H1 H2.
   all: i2f_scalar_case I2F_eval_fop_base H1 H2.
 Qed.

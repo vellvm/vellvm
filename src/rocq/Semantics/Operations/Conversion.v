@@ -144,7 +144,9 @@ Section Convert.
             else raise_error "i-to-i ill-typed Trunc"
 
         | DTYPE_I sz_t, DVALUE_Poison, DTYPE_I sz_to =>
-            ret (dvp t2)
+            if (sz_to <? sz_t)%positive
+            then ret (dvp t2)
+            else raise_error "i-to-i ill-typed Trunc"
 
         | _, _, _ => raise_error "ill-typed Trunc"
         end
@@ -162,7 +164,9 @@ Section Convert.
             else raise_error "i-to-i ill-typed Zext"
 
         | DTYPE_I sz_t, DVALUE_Poison, DTYPE_I sz_to =>
-            ret (dvp t2)
+            if (sz_t <? sz_to)%positive
+            then ret (dvp t2)
+            else raise_error "i-to-i ill-typed Zext"
 
         | _, _, _ => raise_error "ill-typed Zext"
         end
@@ -175,7 +179,9 @@ Section Convert.
             else raise_error "i-to-i ill-typed Sext"
 
         | DTYPE_I sz_t, DVALUE_Poison, DTYPE_I sz_to =>
-            ret (dvp t2)
+            if (sz_t <? sz_to)%positive
+            then ret (dvp t2)
+            else raise_error "i-to-i ill-typed Sext"
 
         | _, _, _ => raise_error "ill-typed Sext"
         end
@@ -200,7 +206,7 @@ Section Convert.
               else ret (DVALUE_Double (Float.of_longu (repr (unsigned i1))))
             else raise_error "i-to-double ill-typed Uitofp"
 
-        | DTYPE_I sz_t, DVALUE_Poison, DTYPE_FP _ =>
+        | DTYPE_I sz_t, DVALUE_Poison, DTYPE_FP (FP_float | FP_double) =>
             ret (dvp t2)
 
         | _, _, _ => raise_error "ill-typed Uitofp"
@@ -218,7 +224,7 @@ Section Convert.
             then ret (DVALUE_Double (Float.of_long (repr (signed i1))))
             else raise_error "i-to-double ill-typed Sitofp"
 
-        | DTYPE_I sz_t, DVALUE_Poison, DTYPE_FP _ =>
+        | DTYPE_I sz_t, DVALUE_Poison, DTYPE_FP (FP_float | FP_double) =>
             ret (dvp t2)
 
         | _, _, _ => raise_error "ill-typed Sitofp"

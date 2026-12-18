@@ -62,9 +62,21 @@ Section Compare.
     end.
   Arguments eval_icmp_base _ _ _ _ : simpl nomatch.
 
+  (* [iptr] has no sign in the infinite model, so the signed predicates
+     are not supported there.  As for [iop_unsupported], the test is on
+     the type, before the operands are looked at. *)
+  Definition icmp_unsupported (icmp : icmp) (dt : dtyp) : bool :=
+    match lane_dtyp dt, icmp with
+    | DTYPE_Base DTYPE_Iptr, (Sgt | Sge | Slt | Sle) => true
+    | _, _ => false
+    end.
+
   (* [dt] is the operands' type; at a vector type [vector_elts] expands the
      scalar [DVALUE_Poison] to all-poison lanes. *)
   Definition eval_icmp (samesign:bool) (icmp : icmp) (dt : dtyp) (v1 v2 : dvalue) : EOU dvalue :=
+    if icmp_unsupported icmp dt
+    then raise_error "icmp: a signed comparison is not supported at iptr"
+    else
     match dt with
     | DTYPE_Array true sz _ =>
         match vector_elts sz v1, vector_elts sz v2 with

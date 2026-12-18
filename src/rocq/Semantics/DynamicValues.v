@@ -1024,11 +1024,38 @@ Section DValue.
     | _ => None
     end.
 
+  (* The type of one lane: the element type of a vector type, and the
+     type itself otherwise. *)
+  Definition lane_dtyp (dt : dtyp) : dtyp :=
+    match dt with
+    | DTYPE_Array true _ t => t
+    | _ => dt
+    end.
+
+  (** ** Operations that are not supported at a type
+
+      Whether an operation is supported is decided by the operation and
+      the type of its operands, before the operands are looked at.  So an
+      unsupported operation fails on every operand, a poison one included:
+      if it gave poison there, a value that refines the poison would fail
+      where the poison did not. *)
+
+  (* [iptr] has no sign in the infinite model, so the operations that
+     read a sign are not supported there. *)
+  Definition iop_unsupported (iop : ibinop) (dt : dtyp) : bool :=
+    match lane_dtyp dt, iop with
+    | DTYPE_Base DTYPE_Iptr, (SDiv _ | SRem | AShr _) => true
+    | _, _ => false
+    end.
+
   (* [dt] is the operands' type.  The vector case is split off from the
      scalar dispatcher [eval_iop_integer_base] because otherwise eval_iop
      would have to be recursive to allow for vector calculations, but rocq
      can't find a fixpoint. *)
   Definition eval_iop iop (dt : dtyp) v1 v2 : EOU dvalue :=
+    if iop_unsupported iop dt
+    then raise_error ("iop: " ++ (show iop) ++ " is not supported at iptr")
+    else
     match dt with
     | DTYPE_Array true sz _ =>
         match vector_elts sz v1, vector_elts sz v2 with
@@ -1119,8 +1146,19 @@ Section DValue.
         raise_error ("ill_typed-fop: " ++ (show fop) ++ " " ++ (show v1) ++ " " ++ (show v2))
     end.
 
+  (* [frem] is not implemented: the library of floating-point numbers
+     has no remainder. *)
+  Definition fop_unsupported (fop : fbinop) : bool :=
+    match fop with
+    | FRem => true
+    | _ => false
+    end.
+
   (* [dt] is the operands' type; see [vector_elts]. *)
   Definition eval_fop (fop:fbinop) (dt : dtyp) (v1:dvalue) (v2:dvalue) : EOU dvalue :=
+    if fop_unsupported fop
+    then raise_error "fop: frem is not implemented"
+    else
     match dt with
     | DTYPE_Array true sz _ =>
         match vector_elts sz v1, vector_elts sz v2 with
