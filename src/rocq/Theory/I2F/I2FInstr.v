@@ -97,8 +97,12 @@ Section I2F.
   Ltac cevent :=
     unfold CTree.trigger; apply F2I_event; cbn; auto;
     try (intros; apply F2I_dvalue_total); try (intros; exists tt; auto).
+  (* the lemma is chosen by the shape of the goal where it shows: trying
+     [F2I_cfg_raise] on a goal that is undefined behaviour can make the
+     unification that fails very slow *)
   Ltac cfin :=
-    first [ apply F2I_cfg_raise | apply F2I_cfg_ub
+    first [ match goal with |- context [raiseUB _] => apply F2I_cfg_ub end
+          | apply F2I_cfg_raise | apply F2I_cfg_ub
           | apply F2I_cfg_ret; first [exact I | assumption | repeat constructor; assumption] ].
 
   (* the two relations on sums *)
