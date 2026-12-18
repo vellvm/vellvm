@@ -1464,19 +1464,8 @@ Qed.
     [memory_bytes_to_int] / [memory_bytes_to_pointer] and silently falls
     through on anything that is not a [NoPois] return, so a cut on one
     side would send the two sides down different branches. Neither
-    computation can actually be UB, fail or be OOM ([no_cut] below),
+    computation can actually be UB, fail or be OOM ([no_cut], in EOU.v),
     which collapses [I2F_EOUP] to the two lockstep shapes. *)
-
-Definition no_cut {A} (c : @EOU A) : Prop :=
-  match c with
-  | raise_ub _ => False
-  | raise_error _ => False
-  | raise_oom _ => False
-  | _ => True
-  end.
-
-Lemma no_cut_ret {A} (a : A) : no_cut (raise_ret a).
-Proof. exact I. Qed.
 
 Lemma no_cut_bind_EOUP {A B} (c : EOUP A) (k : A -> EOUP B) :
   no_cut c -> (forall a, no_cut (k a)) -> no_cut (bind (m := EOUP) c k).

@@ -31,6 +31,22 @@ Arguments EOU: clear implicits.
 Definition no_ub {X} (c : EOU X) : Prop :=
   match c with raise_ub _ => False | _ => True end.
 
+(* The computation returns: it is not undefined behaviour, does not fail
+   and does not run out of memory. *)
+Definition no_cut {A} (c : EOU A) : Prop :=
+  match c with
+  | raise_ub _ => False
+  | raise_error _ => False
+  | raise_oom _ => False
+  | _ => True
+  end.
+
+Lemma no_cut_ret {A} (a : A) : no_cut (raise_ret a).
+Proof. exact I. Qed.
+
+Lemma no_cut_no_ub {A} (c : EOU A) : no_cut c -> no_ub c.
+Proof. destruct c; cbn; auto. Qed.
+
 Lemma map_monad_EOU_Forall2 :
   forall {A B} (f : A -> EOU B) l res,
     map_monad f l = ret res <->
