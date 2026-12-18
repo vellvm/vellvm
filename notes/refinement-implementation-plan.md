@@ -488,8 +488,12 @@ from `extcall-state` after the change of order below; not merged).
 | `c00cca40` | `no_cut` moves to `EOU.v` |
 | `a3a1df30` | an unsupported operation fails on every operand, poison included |
 | `2813720d` | tests for it: `tests/ll/unsupported-poison.ll` |
+| `56d66da8` | `select` checks its types and expands vectors by `vector_elts` |
+| `fe361ad5` | tests for it: `tests/ll/select-typed.ll` |
+| `55dcec8e` | the scalar operations test the type of their operands first |
+| `4e6e37bb` | tests for it: `tests/ll/ill-typed-poison.ll` |
 
-The suite passes 4064 of 4091, with the 27 failures it had.
+The suite passes 4075 of 4102, with the 27 failures it had.
 
 *What the scalar operations need, and why the semantics changed.* The
 list first proposed had a lemma "well-typed operands do not fail". It
@@ -516,6 +520,27 @@ Five places were repaired (`a3a1df30`): `frem`; `sdiv`, `srem` and
 `fptosi`, `fpext` and `fptrunc` need nothing: at an unsupported source
 type no number is well typed.
 
+*The same at the types an operation does not apply to.* After the five
+repairs the lemma was still false: `add` at a pointer type, `fadd`,
+`fneg` or `fcmp` at an integer type, and `select` on a condition that
+is not an `i1`, gave poison for a poison operand and failed on
+numbers. This is not valid IR, but the lemma is about every type, and
+so would the theorem be about every program. Again two ways: a
+hypothesis that the instruction is well typed, which in the end is a
+typing judgment on programs that Vellvm does not have; or the
+semantics tests the type of the operands first. Steve chose the
+second (`55dcec8e`): `iop_supported`, `fp_supported`, `fop_supported`
+and `icmp_supported` say at which types an operation is defined, and
+`eval_iop`, `eval_fop`, `eval_fneg`, `eval_fcmp` and `eval_icmp` test
+them before they look at an operand. `eval_select` was corrected by
+itself (`56d66da8`): it takes the type of the condition and of both
+arms, which the denotation had and did not pass. The checks cost no
+time that could be measured, on `loop-phi-arith.ll`, `wide-arith.ll`
+and a loop of selects. If a typing judgment on programs is written
+later, the tests become redundant, not wrong. With them the lemma of
+commit 5 can be exact: on well-typed operands an operation fails
+exactly when its predicate is false.
+
 *Where it will come up again.* The pattern is a failure that depends on
 a value which may be poison in the source. Of the roughly 130 places
 where `Semantics/` fails, most are dynamic type errors, which typing
@@ -534,7 +559,7 @@ place.
 
 | # | Commit | Content |
 |---|---|---|
-| 5 | Proof: failure of a scalar operation is decided by its type | for `eval_iop`, `eval_icmp`, `eval_fop`, `eval_fcmp`, `eval_fneg`, `eval_select`, `convert_pure`: if it fails on well-typed operands it fails on all of that type. Statements drafted, to show to Steve before the proofs |
+| 5 | Proof: failure of a scalar operation is decided by its type | for `eval_iop`, `eval_icmp`, `eval_fop`, `eval_fcmp`, `eval_fneg`, `eval_select`: on well-typed operands it fails exactly when its predicate is false. For `convert_pure`, which has no predicate yet: if it fails on a well-typed operand it fails on all of that type. Statements to show to Steve before the proofs |
 | 6 | Proof: floating point is monotone | `eval_fop`, `eval_fcmp`, `eval_fneg`, with the lemma on vectors |
 | 7 | Proof: integer arithmetic is monotone | `eval_iop`, with the lemmas that a division is not undefined |
 | 8 | Proof: comparison, select and conversion are monotone | `eval_icmp`, `eval_select`, `convert_pure` |
