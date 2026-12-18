@@ -105,7 +105,7 @@ after that is the plan as first written, kept for the record.
 |---|---|---|
 | K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
 | P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
-| A | done on `series-A-small`, rebased onto the merged tip (C5b, C5, C4, C24); not merged | merge into `extcall-state`; C5a, sorting the failures by kind, stays lazy |
+| A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | waits for Q24; no Rocq sketch yet |
 | V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
@@ -421,8 +421,8 @@ would take them:
 
 1. *Done.* Merge `series-P-provenance` into `extcall-state`. T, B and
    M all sit on the result.
-2. *Merge series A into `extcall-state`.* The series is done (see
-   "Series A on 2026-12-18" above).
+2. *Done.* Series A is merged into `extcall-state`, by fast-forward:
+   the two branches point at the commit that adds this line.
 3. *Start series V with a reading of the `value-refinement` branch,*
    as series P began with `provenance`: what it already has of C6,
    and whether to rebase it or re-apply it. V is on the way to C36, O
