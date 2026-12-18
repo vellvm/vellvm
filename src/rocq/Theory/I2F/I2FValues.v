@@ -132,24 +132,6 @@ Section I2FValues.
   Ltac cbnn := cbn.
 
 
-(** [eou_rel] is reflexive at [eq]: parameter-independent pure
-      computations (e.g. type guards, which mention no value) are related
-      to themselves for free, with no case analysis on their input. *)
-Lemma I2F_EOU_refl {A} (m : EOU A) : eou_rel eq m m.
-Proof.
-  destruct m; auto.
-Qed.
-
-(** Compatibility of [eou_rel] with the monadic structure of [EOU]. *)
-Lemma I2F_EOU_bind {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
-  (m1 : EOU A1) (m2 : EOU A2) (k1 : A1 -> EOU B1) (k2 : A2 -> EOU B2) :
-  eou_rel RA m1 m2 ->
-  (forall a1 a2, RA a1 a2 -> eou_rel RB (k1 a1) (k2 a2)) ->
-  eou_rel RB (bind m1 k1) (bind m2 k2).
-Proof.
-  intros [] KEQ; cbn; eauto.
-Qed.
-
 (** Compatibility of [I2F_EOUP] with the monadic structure of [EOUP]. *)
 Lemma I2F_EOUP_bind {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
   (m1 : EOUP A1) (m2 : EOUP A2) (k1 : A1 -> EOUP B1) (k2 : A2 -> EOUP B2) :
@@ -158,58 +140,6 @@ Lemma I2F_EOUP_bind {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop
   I2F_EOUP RB (bind m1 k1) (bind m2 k2).
 Proof.
   intros [] KEQ; cbn; eauto.
-Qed.
-
-
-Lemma I2F_EOU_map_monad {A B1 B2} (RB : B1 -> B2 -> Prop)
-  (f1 : A -> EOU B1) (f2 : A -> EOU B2) (l : list A) :
-  (forall a, In a l -> eou_rel RB (f1 a) (f2 a)) ->
-  eou_rel (Forall2 RB) (map_monad f1 l) (map_monad f2 l).
-Proof.
-  induction l as [| a l IH]; intros HIN; cbn.
-  - now constructor.
-  - eapply I2F_EOU_bind; [apply HIN; now left|].
-    intros b1 b2 HB.
-    eapply I2F_EOU_bind; [apply IH; intros; apply HIN; now right|].
-    intros bs1 bs2 HBS.
-    do 2 constructor; auto.
-Qed.
-
-(** Compatibility of [eou_rel] with [vec_loop] over pairwise-related
-      lists of pairs. *)
-Lemma I2F_EOU_vec_loop {A1 A2 B1 B2 C1 C2}
-  (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop) (RC : C1 -> C2 -> Prop)
-  (f1 : A1 -> B1 -> EOU C1) (f2 : A2 -> B2 -> EOU C2) :
-  forall l1 l2,
-    Forall2 (prod_rel RA RB) l1 l2 ->
-    (forall a b a' b', RA a a' -> RB b b' -> eou_rel RC (f1 a b) (f2 a' b')) ->
-    eou_rel (Forall2 RC) (vec_loop f1 l1) (vec_loop f2 l2).
-Proof.
-  intros l1 l2 F HF; induction F; cbn.
-  - do 2 constructor.
-  - destruct x as [a b], y as [a' b'], H as [Ha Hb]; cbn in *.
-    eapply I2F_EOU_bind; [apply IHF|].
-    intros acc1 acc2 HACC.
-    eapply I2F_EOU_bind; [now apply HF|].
-    intros v1 v2 HV.
-    do 2 constructor; auto.
-Qed.
-
-(** [I2F_EOU_map_monad] generalized to two [Forall2]-related lists. *)
-Lemma I2F_EOU_map_monad2 {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
-  (f1 : A1 -> EOU B1) (f2 : A2 -> EOU B2) :
-  forall l1 l2,
-    Forall2 RA l1 l2 ->
-    (forall a1 a2, RA a1 a2 -> eou_rel RB (f1 a1) (f2 a2)) ->
-    eou_rel (Forall2 RB) (map_monad f1 l1) (map_monad f2 l2).
-Proof.
-  intros l1 l2 F HF; induction F; cbn.
-  - do 2 constructor.
-  - eapply I2F_EOU_bind; [now apply HF|].
-    intros b1 b2 HB.
-    eapply I2F_EOU_bind; [apply IHF|].
-    intros bs1 bs2 HBS.
-    do 2 constructor; auto.
 Qed.
 
 
@@ -229,66 +159,6 @@ Proof.
     intros bs1 bs2 HBS.
     do 2 constructor; auto.
 Qed.    
-
-(** [eou_rel] is monotone in its result relation: massaging the
-      accumulator invariant of [I2F_EOU_map_monad_acc2] into the shape
-      expected at each recursive call needs nothing more than
-      strengthening the postcondition. *)
-Lemma I2F_EOU_mono {A1 A2} (RR RR' : A1 -> A2 -> Prop) (m1 : EOU A1) (m2 : EOU A2) :
-  (forall a1 a2, RR a1 a2 -> RR' a1 a2) ->
-  eou_rel RR m1 m2 -> eou_rel RR' m1 m2.
-Proof.
-  intros SUB []; constructor; auto.
-Qed.
-
-(** [I2F_EOU_map_monad2] for [map_monad_acc]: the tail-recursive,
-      accumulator-passing sibling of [map_monad] used by
-      [get_consecutive_ptrs]/[read_bytes] for performance
-      (see [Semantics/Implementations/Memory.v]). The accumulator
-      invariant tracks, for any pair of related accumulators, that the
-      result is the accumulator (reversed) followed by a [RB]-related
-      suffix; [rev_append (b :: acc) bs' = rev_append acc (b :: bs')]
-      holds by a single unfolding step of [rev_append], which is what
-      lets the induction thread through the accumulator update. *)
-Lemma I2F_EOU_map_monad_acc2 {A1 A2 B1 B2} (RA : A1 -> A2 -> Prop) (RB : B1 -> B2 -> Prop)
-  (f1 : A1 -> EOU B1) (f2 : A2 -> EOU B2) :
-  forall l1 l2,
-    Forall2 RA l1 l2 ->
-    (forall a1 a2, RA a1 a2 -> eou_rel RB (f1 a1) (f2 a2)) ->
-    eou_rel (Forall2 RB) (map_monad_acc f1 l1) (map_monad_acc f2 l2).
-Proof.
-  intros l1 l2 F HF.
-  unfold map_monad_acc.
-  assert (H : forall xs1 xs2, Forall2 RA xs1 xs2 -> forall acc1 acc2,
-             eou_rel
-               (fun r1 r2 =>
-                  exists bs1 bs2,
-                    r1 = rev_append acc1 bs1 /\
-                    r2 = rev_append acc2 bs2 /\
-                    Forall2 RB bs1 bs2)
-               ((fix loop acc l :=
-                   match l with
-                   | [] => ret (rev_append acc [])
-                   | a::l' => b <- f1 a;; loop (b::acc) l'
-                   end) acc1 xs1)
-               ((fix loop acc l :=
-                   match l with
-                   | [] => ret (rev_append acc [])
-                   | a::l' => b <- f2 a;; loop (b::acc) l'
-                   end) acc2 xs2)).
-  { intros xs1 xs2 FA; induction FA as [| x1 x2 xs1 xs2 Rx FA' IH]; intros acc1 acc2; cbn.
-    - constructor.
-      exists [], []; auto.
-    - eapply I2F_EOU_bind; [now apply HF |].
-      intros b1 b2 HB.
-      eapply I2F_EOU_mono; [| apply (IH (b1::acc1) (b2::acc2))].
-      intros r1 r2 (bs1 & bs2 & -> & -> & HBS).
-      exists (b1::bs1), (b2::bs2); auto.
-  }
-  eapply I2F_EOU_mono; [| apply (H l1 l2 F [] [])].
-  intros r1 r2 (bs1 & bs2 & -> & -> & HBS); auto.
-Qed.
-
 
 (** ** Per-bit freeze of a byte value
 
@@ -402,10 +272,10 @@ Proof.
       try (destruct fp; cbn); auto 8.
     all: repeat constructor.
   - (* DTYPE_Struct *)
-    eapply I2F_EOU_bind; [apply I2F_EOU_map_monad; auto|].
+    eapply eou_rel_bind; [apply eou_rel_map_monad; auto|].
     intros; do 2 constructor; auto.
   - (* DTYPE_Array *)
-    eapply I2F_EOU_bind; [eassumption|].
+    eapply eou_rel_bind; [eassumption|].
     intros; rewrite !repeat_acc_eq; do 2 constructor.
     apply Forall2_repeat; auto.
 Qed.
@@ -846,16 +716,16 @@ Ltac i2f_vec_wrap base_lemma :=
     end;
   intros F1 F2;
   break_match_goal; cbn; auto;
-  (eapply I2F_EOU_bind;
-   [eapply I2F_EOU_map_monad2;
+  (eapply eou_rel_bind;
+   [eapply eou_rel_map_monad2;
     [eauto | intros; apply I2F_dvalue_to_dvalue_base; auto]|]);
   intros ? ? ?;
-    (eapply I2F_EOU_bind;
-     [eapply I2F_EOU_map_monad2;
+    (eapply eou_rel_bind;
+     [eapply eou_rel_map_monad2;
       [eauto | intros; apply I2F_dvalue_to_dvalue_base; auto]|]);
   intros ? ? ?;
-    (eapply I2F_EOU_bind;
-     [ eapply I2F_EOU_vec_loop; [eapply Forall2_combine; eauto|];
+    (eapply eou_rel_bind;
+     [ eapply eou_rel_vec_loop; [eapply Forall2_combine; eauto|];
        intros; apply base_lemma; auto
      | intros; constructor; apply I2F_canonicalize_agg;
        apply Forall2_map_Base; auto ]).
@@ -883,7 +753,7 @@ Qed.
    only two base values compute, by the scalar dispatcher [base_lemma]. *)
 Ltac i2f_scalar_case base_lemma H1 H2 :=
   inversion H1; subst; inversion H2; subst; cbn; try (repeat constructor);
-  eapply I2F_EOU_bind; [apply base_lemma; auto | intros; repeat constructor; auto].
+  eapply eou_rel_bind; [apply base_lemma; auto | intros; repeat constructor; auto].
 
 (* The vector half: at a vector type [vector_elts] expands both operands
    (a concrete array, or the scalar poison) to related lane lists, or
@@ -930,15 +800,15 @@ Proof.
   intros H.
   inversion H; subst; cbn; eauto.
   - (* Base *)
-    eapply I2F_EOU_bind; [apply I2F_eval_fneg_base; auto| eauto].
+    eapply eou_rel_bind; [apply I2F_eval_fneg_base; auto| eauto].
   - (* Array: only the vector flavour computes *)
     match goal with v : bool |- _ => destruct v end; cbn; eauto.
-    eapply I2F_EOU_bind;
-      [eapply I2F_EOU_map_monad2;
+    eapply eou_rel_bind;
+      [eapply eou_rel_map_monad2;
        [eauto | intros; apply I2F_dvalue_to_dvalue_base; auto]|].
     intros;
-    eapply I2F_EOU_bind;
-      [eapply I2F_EOU_map_monad2;
+    eapply eou_rel_bind;
+      [eapply eou_rel_map_monad2;
        [eauto | intros; apply I2F_eval_fneg_base; auto]|].
     intros; constructor; apply I2F_canonicalize_agg;
       apply Forall2_map_Base; auto.
@@ -1021,8 +891,8 @@ Proof.
   pose proof (I2F_eval_icmp_int_base samesign icmp H1 H2) as INT.
   destruct H1; destruct H2; try exact INT.
   unfold eval_icmp_base.
-  eapply I2F_EOU_bind; [apply I2F_ptr_to_addr; auto | intros].
-  eapply I2F_EOU_bind; [apply I2F_ptr_to_addr; auto | intros].
+  eapply eou_rel_bind; [apply I2F_ptr_to_addr; auto | intros].
+  eapply eou_rel_bind; [apply I2F_ptr_to_addr; auto | intros].
   apply I2F_eval_icmp_int_base; auto.
 Qed.
 
@@ -1109,7 +979,7 @@ Lemma I2F_absorb_pois {A1 A2} (RR : A1 -> A2 -> Prop) (c1 : EOUP A1) (c2 : EOUP 
 Proof.
   intros HC K; unfold absorb_pois.
   eapply I2F_EOUP_EOU in HC.
-  eapply I2F_EOU_bind with (RA := (MaybePoisonRel RR)); auto.
+  eapply eou_rel_bind with (RA := (MaybePoisonRel RR)); auto.
   intros a1 a2 H. inversion H; subst; [apply K;auto | repeat constructor].
 Qed.
 
@@ -1410,7 +1280,7 @@ Lemma I2F_int_to_ptr : forall z pr,
     eou_rel I2F_Addr (@int_to_ptr _ _ (@PIV IPZ) z pr) (@int_to_ptr _ _ (@PIV IP64Bit) z pr).
 Proof.
   intros z pr.
-  eapply I2F_EOU_bind; [apply I2F_from_Z |].
+  eapply eou_rel_bind; [apply I2F_from_Z |].
   intros a1 a2 Ha; constructor; auto.
 Qed.
 
@@ -2054,7 +1924,7 @@ Proof.
   intros t; induction t using dtyp_ind; intros dbs dbs' F.
   - (* DTYPE_Base *)
     cbn -[poison_of_dtyp canonicalize_agg].
-    eapply I2F_EOU_bind;
+    eapply eou_rel_bind;
       [apply I2F_memory_bytes_to_dvalue_base, Forall2_take; auto|].
     intros; do 2 constructor; auto.
   - (* DTYPE_Struct.  Both sides split at the same index
@@ -2092,7 +1962,7 @@ Proof.
           induction fields as [| u fs IHf]; intros IH offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
-            eapply I2F_EOU_bind with (RA := I2F_dvalue).
+            eapply eou_rel_bind with (RA := I2F_dvalue).
             { (* the skip test is the same term on both sides once [cbn] has
                  reduced the [Sizeof] projections, so one [destruct] serves *)
               match goal with
@@ -2102,7 +1972,7 @@ Proof.
                 i2f_poison.
               - apply IH; [now left | apply Forall2_take, Forall2_drop; auto]. }
             intros f1 f2 Hf.
-            eapply I2F_EOU_bind with (RA := Forall2 I2F_dvalue);
+            eapply eou_rel_bind with (RA := Forall2 I2F_dvalue);
               [ apply IHf;
                 [ intros u0 IN; apply IH; now right
                 | apply Forall2_drop, Forall2_drop; auto ]
@@ -2140,7 +2010,7 @@ Proof.
           induction fields as [| u fs IHf]; intros IH offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
-            eapply I2F_EOU_bind with (RA := I2F_dvalue).
+            eapply eou_rel_bind with (RA := I2F_dvalue).
             { (* the skip test is the same term on both sides once [cbn] has
                  reduced the [Sizeof] projections, so one [destruct] serves *)
               match goal with
@@ -2150,7 +2020,7 @@ Proof.
                 i2f_poison.
               - apply IH; [now left | apply Forall2_take, Forall2_drop; auto]. }
             intros f1 f2 Hf.
-            eapply I2F_EOU_bind with (RA := Forall2 I2F_dvalue);
+            eapply eou_rel_bind with (RA := Forall2 I2F_dvalue);
               [ apply IHf;
                 [ intros u0 IN; apply IH; now right
                 | apply Forall2_drop, Forall2_drop; auto ]
@@ -2192,7 +2062,7 @@ Proof.
         { intros n; induction n as [| n IHn]; intros offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
-            eapply I2F_EOU_bind with (RA := I2F_dvalue).
+            eapply eou_rel_bind with (RA := I2F_dvalue).
             { match goal with
               | |- eou_rel _ (if ?c then _ else _) _ => destruct c
               end.
@@ -2200,7 +2070,7 @@ Proof.
                 i2f_poison.
               - apply IHt; now apply Forall2_take. }
             intros e1 e2 He.
-            eapply I2F_EOU_bind with (RA := Forall2 I2F_dvalue);
+            eapply eou_rel_bind with (RA := Forall2 I2F_dvalue);
               [ apply IHn; now apply Forall2_drop |].
             intros w1 w2 Hw; do 2 constructor; auto. }
         specialize (GO (N.to_nat sz) 0%N dbs dbs' F).
@@ -2228,7 +2098,7 @@ Proof.
         { intros n; induction n as [| n IHn]; intros offset us vs FV.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; i2f_poison.
           - unfold goL, goR; cbn -[poison_of_dtyp canonicalize_agg]; fold goL; fold goR.
-            eapply I2F_EOU_bind with (RA := I2F_dvalue).
+            eapply eou_rel_bind with (RA := I2F_dvalue).
             { match goal with
               | |- eou_rel _ (if ?c then _ else _) _ => destruct c
               end.
@@ -2236,7 +2106,7 @@ Proof.
                 i2f_poison.
               - apply IHt; now apply Forall2_take. }
             intros e1 e2 He.
-            eapply I2F_EOU_bind with (RA := Forall2 I2F_dvalue);
+            eapply eou_rel_bind with (RA := Forall2 I2F_dvalue);
               [ apply IHn; now apply Forall2_drop |].
             intros w1 w2 Hw; do 2 constructor; auto. }
         specialize (GO (N.to_nat sz) 0%N dbs dbs' F).
@@ -2520,7 +2390,7 @@ Proof.
         destruct (@accumulate_padding PInf offset p acc) as [o1 b1];
         destruct (@accumulate_padding PFin offset p acc') as [o2 b2]
     end; cbn in E, F; subst.
-    eapply I2F_EOU_bind; [now apply Hf |].
+    eapply eou_rel_bind; [now apply Hf |].
     intros [p1 c1] [p2 c2] [E2 F2]; cbn in E2, F2; subst.
     (* pad the field out to its alloc size -- same, the byte count comes from
        the goal *)
@@ -2546,7 +2416,7 @@ Proof.
     intros vector elt_t tail_align offset acc acc' HA.
   - rewrite 2 acc_array_nil; constructor; now apply I2F_accumulate_padding.
   - rewrite 2 acc_array_cons.
-    eapply I2F_EOU_bind; [now apply He |].
+    eapply eou_rel_bind; [now apply He |].
     intros [p1 c1] [p2 c2] [E2 F2]; cbn in E2, F2; subst.
     (* byte count taken from the goal, not written -- see the struct case *)
     rewrite ?I2F_alloc_size_dtyp, ?I2F_store_size_dtyp.
@@ -2628,8 +2498,8 @@ Lemma I2F_packed_vector_bytes m dt elts elts' offset ta acc acc' :
     (@packed_vector_bytes PFin m dt elts' offset ta acc').
 Proof.
   intros HE A; unfold packed_vector_bytes.
-  eapply I2F_EOU_bind.
-  { apply I2F_EOU_map_monad2 with (RA := I2F_dvalue); [exact HE |].
+  eapply eou_rel_bind.
+  { apply eou_rel_map_monad2 with (RA := I2F_dvalue); [exact HE |].
     intros a1 a2 Ha; apply I2F_packed_elt_bits, Ha. }
   intros b1 b2 Hb.
   rewrite ?I2F_store_size_dtyp.
@@ -2681,7 +2551,7 @@ Lemma I2F_memory_dvalue_to_memory_bytes : forall dt v v',
       eou_rel (Forall2 I2F_memory_byte) (@dvalue_to_memory_bytes PInf dt v pad_to ) (@dvalue_to_memory_bytes PFin dt v' pad_to).
 Proof.
   intros dt v v' HDV pad_to; unfold dvalue_to_memory_bytes.
-  eapply I2F_EOU_bind; [now apply I2F_acc_dvalue_to_memory_bytes_h |].
+  eapply eou_rel_bind; [now apply I2F_acc_dvalue_to_memory_bytes_h |].
   intros [o1 b1] [o2 b2] [E F]; cbn in E, F; subst.
   constructor; apply Forall2_rev_append; auto; constructor.
 Qed.
@@ -2697,7 +2567,7 @@ Lemma I2F_bitcast_bytes : forall v v' t_from t_to,
        @memory_bytes_to_dvalue PFin dv t_to).
 Proof.
   intros.
-  eapply I2F_EOU_bind with (RA:=Forall2 I2F_memory_byte).
+  eapply eou_rel_bind with (RA:=Forall2 I2F_memory_byte).
   apply I2F_memory_dvalue_to_memory_bytes; auto.
   apply I2F_memory_bytes_to_dvalue.
 Qed.
@@ -2769,12 +2639,12 @@ Proof.
     destruct (get_vector_conversion_type _ t_to) as [[? ?]|]; [| repeat constructor].
     destruct (vector_elts sz a) as [?|], (vector_elts sz b) as [?|];
       try contradiction; [| repeat constructor].
-    (eapply I2F_EOU_bind;
-        [ eapply I2F_EOU_map_monad2;
+    (eapply eou_rel_bind;
+        [ eapply eou_rel_map_monad2;
           [ eauto | intros; apply I2F_dvalue_to_dvalue_base; eauto ] |]).
     intros ? ? ?.
-    eapply I2F_EOU_bind;
-      [ eapply I2F_EOU_map_monad2 with (RB := I2F_dvalue_base); eauto |].
+    eapply eou_rel_bind;
+      [ eapply eou_rel_map_monad2 with (RB := I2F_dvalue_base); eauto |].
     intros. apply I2F_convert_pure_base; auto.
     intros. constructor. apply I2F_canonicalize_agg;
       apply Forall2_map_Base; auto. }
@@ -3136,12 +3006,12 @@ Proof.
       | HB : I2F_dvalue_base _ _ |- _ =>
           inversion HB; subst; cbn -[poison_of_dtyp canonicalize_agg]; try (repeat constructor)
       end.
-      eapply I2F_EOU_bind; [apply IH; [apply I2F_poison_of_dtyp | auto] |].
+      eapply eou_rel_bind; [apply IH; [apply I2F_poison_of_dtyp | auto] |].
       intros; constructor; apply I2F_canonicalize_agg.
       apply Forall2_app; [apply Forall2_map2; intros; apply I2F_poison_of_dtyp |].
       constructor; [auto | apply Forall2_map2; intros; apply I2F_poison_of_dtyp].
     + i2f_split_case i
-        ltac:(eapply I2F_EOU_bind; [apply IH; auto|];
+        ltac:(eapply eou_rel_bind; [apply IH; auto|];
               intros; constructor; apply I2F_canonicalize_agg;
               apply Forall2_app; [auto | constructor; auto]).
   - (* array type *)
@@ -3152,14 +3022,14 @@ Proof.
       end.
       destruct (split_indices i sz) as [[pre post] |]; cbn -[poison_of_dtyp canonicalize_agg];
         try (repeat constructor).
-      eapply I2F_EOU_bind; [apply IH; [apply I2F_poison_of_dtyp | auto] |].
+      eapply eou_rel_bind; [apply IH; [apply I2F_poison_of_dtyp | auto] |].
       intros; constructor; apply I2F_canonicalize_agg.
       apply Forall2_app; [apply Forall2_repeatN; apply I2F_poison_of_dtyp |].
       constructor; [auto | apply Forall2_repeatN; apply I2F_poison_of_dtyp].
     + match goal with v : bool |- _ => destruct v end; cbn -[poison_of_dtyp canonicalize_agg];
         try (repeat constructor).
       i2f_split_case i
-        ltac:(eapply I2F_EOU_bind; [apply IH; auto|];
+        ltac:(eapply eou_rel_bind; [apply IH; auto|];
               intros; constructor; apply I2F_canonicalize_agg;
               apply Forall2_app; [auto | constructor; auto]).
 Qed.
@@ -3201,8 +3071,8 @@ Proof.
     match goal with v : bool |- _ => destruct v end; cbn;
       [| repeat constructor; eauto].
     destruct dt as [ ? | ? ? | [|] sz t ]; cbn; try (repeat constructor).
-    eapply I2F_EOU_bind;
-      [eapply I2F_EOU_map_monad2;
+    eapply eou_rel_bind;
+      [eapply eou_rel_map_monad2;
        [eauto | intros; apply I2F_dvalue_to_dvalue_base; auto]|].
     intros cs cs' FCS.
     inversion R2; subst; cbn; try (repeat constructor).
@@ -3218,8 +3088,8 @@ Proof.
         end.
       * match goal with v : bool |- _ => destruct v end; cbn;
           [| repeat constructor].
-        eapply I2F_EOU_bind.
-        { eapply I2F_EOU_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
+        eapply eou_rel_bind.
+        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
           - eapply Forall2_combine; [eassumption|].
             eapply Forall2_combine; [apply Forall2_repeat; auto | eassumption].
           - intros c p c' p' HC HP;
@@ -3234,8 +3104,8 @@ Proof.
         | HB : I2F_dvalue_base _ _ |- _ =>
             inversion HB; subst; cbn; try (repeat constructor)
         end.
-        eapply I2F_EOU_bind.
-        { eapply I2F_EOU_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
+        eapply eou_rel_bind.
+        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
           - eapply Forall2_combine; [eassumption|].
             eapply Forall2_combine; [eassumption | apply Forall2_repeat; auto].
           - intros c p c' p' HC HP;
@@ -3244,8 +3114,8 @@ Proof.
         intros; constructor; apply I2F_canonicalize_agg; auto.
       * match goal with v : bool |- _ => destruct v end; cbn;
           [| repeat constructor].
-        eapply I2F_EOU_bind.
-        { eapply I2F_EOU_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
+        eapply eou_rel_bind.
+        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
           - eapply Forall2_combine; [eassumption|].
             eapply Forall2_combine; eassumption.
           - intros c p c' p' HC HP;

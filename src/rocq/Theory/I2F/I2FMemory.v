@@ -89,7 +89,7 @@ Lemma I2F_intptr_seq : forall start size,
 Proof.
   intros start size; unfold intptr_seq.
   rewrite 2 seq_map_monad_acc_eq.
-  apply I2F_EOU_map_monad.
+  apply eou_rel_map_monad.
   intros a _; apply I2F_from_Z.
 Qed.
 
@@ -111,9 +111,9 @@ Lemma I2F_get_consecutive_ptrs : forall p p',
         (@get_consecutive_ptrs PFin p' n).
 Proof.
   intros p p' Hp n; unfold get_consecutive_ptrs.
-  eapply I2F_EOU_bind; [apply I2F_intptr_seq |].
+  eapply eou_rel_bind; [apply I2F_intptr_seq |].
   intros ixs1 ixs2 HIXS.
-  eapply I2F_EOU_map_monad_acc2; eauto.
+  eapply eou_rel_map_monad_acc2; eauto.
   intros ix1 ix2 Hix.
   apply I2F_ptr_byte_offset; auto.
 Qed.
@@ -123,7 +123,7 @@ Lemma I2F_coerce_integer_to_int : forall b z,
 Proof.
   intros [sz|] z; unfold coerce_integer_to_int.
   - repeat constructor.
-  - eapply I2F_EOU_bind; [apply I2F_from_Z |].
+  - eapply eou_rel_bind; [apply I2F_from_Z |].
     intros i1 i2 Hi; repeat constructor; auto.
 Qed.
 
@@ -1045,7 +1045,7 @@ Proof.
             | mbind; [apply I2F_Inttoptr_prov |]; intros pr1 pr2 ->;
               apply I2F_memS_lift;
               rewrite (I2F_dvalue_base_int_unsigned Hv);
-              eapply I2F_EOU_bind; [apply I2F_int_to_ptr |];
+              eapply eou_rel_bind; [apply I2F_int_to_ptr |];
               intros a1 a2 Ha; repeat constructor; auto ].
   - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
       [ | constructor | constructor | constructor | constructor
@@ -1088,7 +1088,7 @@ Proof.
     destruct (vector_elts sz v1) as [elts1|], (vector_elts sz v2) as [elts2|];
       try contradiction; [| apply I2F_Merr_l].
     eapply I2F_memS_bind.
-    { apply I2F_memS_lift, I2F_EOU_map_monad2 with (RA := I2F_dvalue); auto.
+    { apply I2F_memS_lift, eou_rel_map_monad2 with (RA := I2F_dvalue); auto.
       intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
     intros elts1' elts2' Helts.
     eapply I2F_memS_bind.
@@ -1371,7 +1371,7 @@ Proof.
   unfold handle_intrinsicM.
   mbind.
   { apply I2F_memS_lift.
-    eapply I2F_EOU_map_monad2; [exact (F2I_targs_snd_flip Hargs) |].
+    eapply eou_rel_map_monad2; [exact (F2I_targs_snd_flip Hargs) |].
     intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
   intros args1' args2' Hargs'.
   destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr_l.

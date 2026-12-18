@@ -155,10 +155,10 @@ Section Pure.
       eou_rel XR (pure_base_to_pure f1 args1) (pure_base_to_pure f2 args2).
   Proof.
     intros Hf args1 args2 Hargs. unfold pure_base_to_pure.
-    eapply I2F_EOU_bind.
-    { eapply I2F_EOU_map_monad2; [exact Hargs | intros; apply I2F_dvalue_to_dvalue_base; auto]. }
+    eapply eou_rel_bind.
+    { eapply eou_rel_map_monad2; [exact Hargs | intros; apply I2F_dvalue_to_dvalue_base; auto]. }
     intros args1' args2' Hargs'.
-    eapply I2F_EOU_bind; [apply Hf; auto |].
+    eapply eou_rel_bind; [apply Hf; auto |].
     intros [a1 | a1] [a2 | a2] Hans; cbn in Hans; try contradiction;
       apply ER_ret; exact (@I2F_dvalue_Base dl _ _ Hans).
   Qed.

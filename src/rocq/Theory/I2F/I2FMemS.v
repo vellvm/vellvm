@@ -125,7 +125,7 @@ Section I2F_MemS.
   Qed.
 
   (** [I2F_memS_bind] generalized to two [Forall2]-related lists
-      (the [memS] analogue of [I2F_EOU_map_monad2]). *)
+      (the [memS] analogue of [eou_rel_map_monad2]). *)
   Lemma I2F_memS_map_monad2 {X1 X2 Y1 Y2} (RS : S1 -> S2 -> Prop)
     (RX : X1 -> X2 -> Prop) (RY : Y1 -> Y2 -> Prop)
     (f1 : X1 -> memS S1 A1 P Y1) (f2 : X2 -> memS S2 A2 P Y2) :
@@ -145,7 +145,7 @@ Section I2F_MemS.
 
   (** The tail-recursive, accumulator-passing sibling of [map_monad]
       (used by [get_consecutive_ptrs]/[read_bytes]); see
-      [I2F_EOU_map_monad_acc2] for the accumulator-invariant idiom this
+      [eou_rel_map_monad_acc2] for the accumulator-invariant idiom this
       mirrors. *)
   Lemma I2F_memS_map_monad_acc2 {X1 X2 Y1 Y2} (RS : S1 -> S2 -> Prop)
     (RX : X1 -> X2 -> Prop) (RY : Y1 -> Y2 -> Prop)

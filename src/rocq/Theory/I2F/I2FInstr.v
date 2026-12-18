@@ -440,7 +440,7 @@ Section I2F.
            first [apply I2F_eval_iop | apply I2F_eval_fop]; assumption).
     inversion HV as [b b' HB | |]; subst; [inversion HB; subst | |]; cbn; try cfin.
     clift (@I2F_dvalue dl).
-    eapply I2F_EOU_bind; [apply I2F_eval_iop; assumption |].
+    eapply eou_rel_bind; [apply I2F_eval_iop; assumption |].
     intros; apply I2F_eval_iop; [repeat constructor | assumption].
   Qed.
 
@@ -575,11 +575,11 @@ Section I2F.
       rewrite (F2I_is_poison HS). destruct (dvalue_is_poison s); [cfin |].
       eapply F2I_cfg_bind with (SS := fun x y : block_id => y = x).
       { clift (@Logic.eq block_id).
-        eapply I2F_EOU_bind
+        eapply eou_rel_bind
           with (RA := Forall2 (prod_rel (@I2F_dvalue dl) (@Logic.eq block_id))).
-        - apply I2F_EOU_map_monad. intros [[sz x] id] _; cbn. now repeat constructor.
+        - apply eou_rel_map_monad. intros [[sz x] id] _; cbn. now repeat constructor.
         - intros sw1 sw2 HSW.
-          erewrite I2F_select_switch; [apply I2F_EOU_refl | exact HS | exact HSW]. }
+          erewrite I2F_select_switch; [apply eou_rel_refl | exact HS | exact HSW]. }
       intros ? ? ->. cblk.
     - (* indirectbr: both sides read the same block addresses, and
          related pointers have the same address *)

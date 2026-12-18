@@ -190,7 +190,7 @@ Section I2F.
       + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
     - (* a packed struct *)
       cbn -[canonicalize_agg]; intros. tbind.
-      { tlift (@Logic.eq unit). apply I2F_EOU_refl. }
+      { tlift (@Logic.eq unit). apply eou_rel_refl. }
       intros [] [] _. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
       + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
@@ -257,7 +257,7 @@ Section I2F.
       destruct tv; cbn. eapply H; eauto.
     - (* splat *)
       destruct elt; cbn; intros. tbind.
-      { tlift (@Logic.eq (N * dtyp)). apply I2F_EOU_refl. }
+      { tlift (@Logic.eq (N * dtyp)). apply eou_rel_refl. }
       intros [sz t'] ? E; subst; cbn -[canonicalize_agg].
       tbind; [apply IHe |].
       intros ? ? HR. tret. apply I2F_canonicalize_agg, Forall2_repeat. exact HR.
