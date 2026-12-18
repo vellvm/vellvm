@@ -51,26 +51,29 @@ Section I2F_MemRel.
       RS σ1 σ2 -> an_ok sem2 c σ2 a ->
       an_ok sem1 c σ1 a /\ RS (an_upd sem1 c a σ1) (an_upd sem2 c a σ2).
 
+  (* [I2F_memS] has the source first, for the moment, and [mem_rel] the
+     target *)
   Theorem I2F_memS_mem_rel {X1 X2} (RR : X1 -> X2 -> Prop)
     (m1 : memS S1 A1 P X1) (m2 : memS S2 A2 P X2) :
     I2F_memS RS RR m1 m2 ->
-    mem_triple sem1 sem2 RS m1 m2 (fun σ1 x1 σ2 x2 => RS σ1 σ2 /\ RR x1 x2).
+    mem_triple sem2 sem1 (fun σ2 σ1 => RS σ1 σ2) m2 m1
+      (fun σ2 x2 σ1 x1 => RS σ1 σ2 /\ RR x1 x2).
   Proof.
     induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 _ IH
                    | σa σb k1 k2 HS _ IH | c k1 k2 _ IH | c k1 k2 _ IH];
-      intros σ1 σ2 Hσ.
+      intros σ2 σ1 Hσ.
     - apply MR_ret. auto.
     - apply MR_err.
     - apply MR_ub.
     - apply MR_oom.
     - apply MR_get_l, MR_get_r. now apply IH.
     - apply MR_put_l, MR_put_r. now apply IH.
-    - apply MR_dem_r. intros a Ha.
+    - apply MR_dem_l. intros a Ha.
       edestruct choices as [Ha1 Hσ']; [exact Hσ | exact Ha |].
-      eapply MR_dem_l; [exact Ha1 |]. now apply IH.
-    - apply MR_ans_r; [apply dem2 |]. intros a Ha.
+      eapply MR_dem_r; [exact Ha1 |]. now apply IH.
+    - apply MR_ans_l; [apply dem2 |]. intros a Ha.
       edestruct answers as [Ha1 Hσ']; [exact Hσ | exact Ha |].
-      eapply MR_ans_l; [apply dem1 | exact Ha1 |]. now apply IH.
+      eapply MR_ans_r; [apply dem1 | exact Ha1 |]. now apply IH.
   Qed.
 
 End I2F_MemRel.
@@ -163,7 +166,7 @@ Section I2F_Model.
   Proof.
     intros HM σ1 σ2 Hσ. unfold F2I_bot.
     eapply mem_rel_model
-      with (Φ := fun σ1 x1 σ2 x2 => @I2F_State dl σ1 σ2 /\ RR x1 x2);
+      with (Φ := fun σ2 x2 σ1 x1 => @I2F_State dl σ1 σ2 /\ RR x1 x2);
       [intros; exact I | intros; exact I | intros; exact I | intros ? [] | |].
     - intros ? ? ? ? [? ?]. split; auto.
     - eapply I2F_memS_mem_rel; [reflexivity | reflexivity | | | exact HM | exact Hσ].
