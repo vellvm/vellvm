@@ -883,6 +883,8 @@ Proof.
   rewrite (I2F_alloc_of_ptr _ _ al2 Hp).
   destruct (alloc_of_ptr p2 al2) as [[aid r] |]; [| constructor; auto].
   destruct (ar_kind r); try (constructor; auto; fail).
+  rewrite (I2F_Addr_to_int _ _ Hp).
+  destruct (_ =? _)%Z; [| constructor].
   mbind; [apply I2F_app_allocs; reflexivity |].
   intros _ _ _.
   apply I2F_app_mem. intros m1 m2 Hm.

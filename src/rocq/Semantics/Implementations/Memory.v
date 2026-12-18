@@ -988,22 +988,35 @@ Section Implementation.
      alive and its contents are uninitialized; after [llvm.lifetime.end]
      it is dead.  A store to a dead object is UB ([Write_byte]); a load
      from one is poison, which is why the contents are reset to poison in
-     both cases rather than checked at each read.  Only stack objects have
-     lifetime markers. *)
+     both cases rather than checked at each read.
+
+     LangRef: the argument of a marker is poison or a variable defined by
+     an [alloca], and the program is ill-formed otherwise.  That is a
+     property of the syntax, which is not checked here.  What is checked
+     is what holds of every result of an [alloca]: the pointer has the
+     provenance of a stack object and is at its start.  Anything else is a
+     failure, not undefined behaviour: an ill-formed program has no
+     meaning that an optimization may rely on.  Some ill-formed programs
+     pass, such as one that moves a pointer away from the start and back
+     (notes/vellvm-refinement.md, decision 34). *)
   Definition Set_lifetime (alive : bool) (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
     | Some (aid, r) =>
         match r.(ar_kind) with
         | AK_Stack =>
-            app_allocs (set_alloc aid
-                          (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive
-                             r.(ar_exposed)));;
-            let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
-            app_mem (add_all_index_acc bytes r.(ar_base))
-        | AK_Heap | AK_Global | AK_Function => ret tt
+            if (ptr_to_int p =? r.(ar_base))%Z
+            then
+              app_allocs (set_alloc aid
+                            (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) r.(ar_writable) alive
+                               r.(ar_exposed)));;
+              let bytes := memory_bytes_to_bytes aid (generate_num_poison_bytes r.(ar_size)) in
+              app_mem (add_all_index_acc bytes r.(ar_base))
+            else merr "lifetime marker: the pointer is not the result of an alloca."
+        | AK_Heap | AK_Global | AK_Function =>
+            merr "lifetime marker: the pointer is not the result of an alloca."
         end
-    | None => ret tt
+    | None => merr "lifetime marker: the pointer is not the result of an alloca."
     end.
 
   (* A call through [p]: the object at its address must be a function,
