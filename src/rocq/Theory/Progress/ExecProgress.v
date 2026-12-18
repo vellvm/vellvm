@@ -175,7 +175,7 @@ Section withParams.
     Lemma nostuck_memM_model {X} (m : memM X) σ :
       nostuck chm (fun _ => True) (memM_model m σ : MCFGbot _).
     Proof.
-      revert σ. induction m as [x | s | s | s | k IH | σ' k IH | c k IH];
+      revert σ. induction m as [x | s | s | s | k IH | σ' k IH | c k IH | a k IH];
         intros σ; cbn.
       - now apply nostuck_ret.
       - apply nostuck_trigger_cast.
@@ -183,9 +183,12 @@ Section withParams.
       - apply nostuck_trigger_cast.
       - apply IH.
       - apply IH.
-      - destruct c; cbn; try apply IH.
+      - destruct c; cbn.
         all: eapply nostuck_bind_weak; [| intros; apply IH].
         all: eapply nostuck_br; [reflexivity | now apply nostuck_ret].
+      - destruct a; cbn.
+        eapply nostuck_bind_weak; [| intros; apply IH].
+        eapply nostuck_br; [reflexivity | now apply nostuck_ret].
     Qed.
 
     (* No invariant of the state is needed. *)

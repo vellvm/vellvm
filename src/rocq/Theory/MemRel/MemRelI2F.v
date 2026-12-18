@@ -43,11 +43,14 @@ Section I2F_MemRel.
   Context (sem1 : choice_sem S1 P) (sem2 : choice_sem S2 P).
   Variable RS : S1 -> S2 -> Prop.
 
-  Hypothesis dem1 : forall c, ch_angelic sem1 c = false.
-  Hypothesis dem2 : forall c, ch_angelic sem2 c = false.
+  Hypothesis dem1 : forall c, an_angelic sem1 c = false.
+  Hypothesis dem2 : forall c, an_angelic sem2 c = false.
   Hypothesis choices : forall c σ1 σ2 a,
       RS σ1 σ2 -> ch_ok sem2 c σ2 a ->
       ch_ok sem1 c σ1 a /\ RS (ch_upd sem1 c a σ1) (ch_upd sem2 c a σ2).
+  Hypothesis answers : forall c σ1 σ2 a,
+      RS σ1 σ2 -> an_ok sem2 c σ2 a ->
+      an_ok sem1 c σ1 a /\ RS (an_upd sem1 c a σ1) (an_upd sem2 c a σ2).
 
   Theorem I2F_memS_mem_rel {X1 X2} (RR : X1 -> X2 -> Prop)
     (m1 : memS S1 A1 P X1) (m2 : memS S2 A2 P X2) :
@@ -55,7 +58,7 @@ Section I2F_MemRel.
     mem_triple sem1 sem2 RS m1 m2 (fun σ1 x1 σ2 x2 => RS σ1 σ2 /\ RR x1 x2).
   Proof.
     induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 _ IH
-                   | σa σb k1 k2 HS _ IH | c k1 k2 _ IH];
+                   | σa σb k1 k2 HS _ IH | c k1 k2 _ IH | c k1 k2 _ IH];
       intros σ1 σ2 Hσ.
     - apply MR_ret. auto.
     - apply MR_err.
@@ -63,9 +66,12 @@ Section I2F_MemRel.
     - apply MR_oom.
     - apply MR_get_l, MR_get_r. now apply IH.
     - apply MR_put_l, MR_put_r. now apply IH.
-    - apply MR_dem_r; [apply dem2 |]. intros a Ha.
+    - apply MR_dem_r. intros a Ha.
       edestruct choices as [Ha1 Hσ']; [exact Hσ | exact Ha |].
-      eapply MR_dem_l; [apply dem1 | exact Ha1 |]. now apply IH.
+      eapply MR_dem_l; [exact Ha1 |]. now apply IH.
+    - apply MR_ans_r; [apply dem2 |]. intros a Ha.
+      edestruct answers as [Ha1 Hσ']; [exact Hσ | exact Ha |].
+      eapply MR_ans_l; [apply dem1 | exact Ha1 |]. now apply IH.
   Qed.
 
 End I2F_MemRel.
@@ -86,14 +92,25 @@ Section I2F_Model.
   Proof.
     intros Hσ Ha.
     pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.
-    destruct c as [size align | pk size align | |]; cbn in *.
+    destruct c as [size align | pk size align |]; cbn in *.
     - split; [eapply I2F_key_ok; eauto | exact Hσ].
     - split; [eapply I2F_place_ok; eauto | exact Hσ].
     - split; [rewrite (i2f_st_prov Hσ); exact Ha |].
       destruct Hσ. constructor; cbn; auto.
-    - destruct Ha as (v & -> & Hv). split.
-      + exists v. split; [reflexivity |]. rewrite (i2f_st_prov Hσ); exact Hv.
-      + now apply I2F_with_prov_variable.
+  Qed.
+
+  (* late binding gives the two sides the same variable *)
+  Lemma I2F_model_answers c σ1 σ2 a :
+    @I2F_State dl σ1 σ2 ->
+    an_ok (model_sem (Pa := PFin dl)) c σ2 a ->
+    an_ok (model_sem (Pa := PInf dl)) c σ1 a /\
+    @I2F_State dl (an_upd (model_sem (Pa := PInf dl)) c a σ1)
+                  (an_upd (model_sem (Pa := PFin dl)) c a σ2).
+  Proof.
+    intros Hσ Ha. destruct c; cbn in *.
+    destruct Ha as (v & -> & Hv). split.
+    - exists v. split; [reflexivity |]. rewrite (i2f_st_prov Hσ); exact Hv.
+    - now apply I2F_with_prov_variable.
   Qed.
 
   (** [F2I_memM_model], for a cut of the source that holds failure. *)
@@ -118,8 +135,9 @@ Section I2F_Model.
       with (Φ := fun σ1 x1 σ2 x2 => @I2F_State dl σ1 σ2 /\ RR x1 x2);
       [exact Hub | exact Hfail | intros; exact I | intros ? [] | |].
     - intros ? ? ? ? [? ?]. split; auto.
-    - eapply I2F_memS_mem_rel; [reflexivity | reflexivity | | exact HM | exact Hσ].
-      intros; now apply I2F_model_choices.
+    - eapply I2F_memS_mem_rel; [reflexivity | reflexivity | | | exact HM | exact Hσ].
+      + intros; now apply I2F_model_choices.
+      + intros; now apply I2F_model_answers.
   Qed.
 
 End I2F_Model.

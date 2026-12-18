@@ -162,7 +162,7 @@ Section I2F.
         (memM_model (Pa := PI) (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) m1 σ1).
   Proof.
     induction 1 as [x1 x2 HR | s1 s2 | s m2 | m1 s | k1 k2 HK IH
-                   | σa σb k1 k2 HS HK IH | c k1 k2 HK IH];
+                   | σa σb k1 k2 HS HK IH | c k1 k2 HK IH | c k1 k2 HK IH];
       intros σ1 σ2 Hσ; cbn.
     - apply F2I_bot_ret. split; auto.
     - apply F2I_bot_raise.
@@ -171,7 +171,7 @@ Section I2F.
     - apply IH; auto.
     - apply IH; auto.
     - pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.
-      destruct c as [size align | pk size align | |].
+      destruct c as [size align | pk size align |].
       + br_both. intros [z Hz].
         eapply wsim_br_r with (x := exist _ z (I2F_key_ok Hmem Hz)).
         apply IH; auto.
@@ -183,7 +183,7 @@ Section I2F.
           by (rewrite (i2f_st_prov Hσ); exact Hp).
         eapply wsim_br_r with (x := exist _ p Hp').
         apply IH. destruct Hσ. constructor; cbn; auto.
-      + br_both. intros [p Hp].
+    - destruct c; cbn. br_both. intros [p Hp].
         assert (Hp' : provenance_lt (state_provenance σ1) p)
           by (rewrite (i2f_st_prov Hσ); exact Hp).
         eapply wsim_br_r with (x := exist _ p Hp').

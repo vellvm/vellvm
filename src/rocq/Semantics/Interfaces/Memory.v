@@ -58,12 +58,12 @@ Variant place_kind : Set := PK_stack | PK_heap.
 Variant stack_sched : Set :=
   SS_place | SS_fail | SS_heap_fail.
 
-(* Memory choices *)
+(* Memory choices.  These are demonic: the address of a new block, where
+   an object is placed, a provenance not used so far. *)
 Variant memC : Type :=
 | Cnext_key (size:N) (align:N) : memC 
 | Cplace (k:place_kind) (size:N) (align:N) : memC
 | Cfresh_prov : memC 
-| Cexposed_prov : memC
 .
 
 Definition memCType {P:Type} : memC -> Type :=
@@ -72,7 +72,18 @@ Definition memCType {P:Type} : memC -> Type :=
   | Cnext_key size align => Z
   | Cplace k size align => placement
   | Cfresh_prov => P
-  | Cexposed_prov => (option P) 
+  end.
+
+(* Angelic choices: the provenance of the pointer that [inttoptr] makes,
+   or none. *)
+Variant memA : Type :=
+| Aexposed_prov : memA
+.
+
+Definition memAType {P:Type} : memA -> Type :=
+  fun ma =>
+  match ma with
+  | Aexposed_prov => option P
   end.
 
 Inductive memS {S A P : Type} (X : Type) : Type :=
@@ -87,6 +98,7 @@ Inductive memS {S A P : Type} (X : Type) : Type :=
    strict data-constructor argument — see [memS_bind] below. *)
 | Mput (σ : S) (k : unit -> memS X) : memS X
 | Mchoose (c:@memC) (k : (@memCType P c) -> memS X) : memS X
+| Mangel (a:@memA) (k : (@memAType P a) -> memS X) : memS X
 (* | Massert (c : S -> A -> P -> Prop) : memS unit ????? *) 
 .
 
@@ -97,6 +109,7 @@ Arguments Merr {S A P} [X].
 Arguments Mget {S A P} [X].
 Arguments Mput {S A P} [X].
 Arguments Mchoose {S A P} [X].
+Arguments Mangel {S A P} [X].
 
 Definition Mnext_key {S A P} X (size:N) (align:N) (k : Z -> @memS S A P X) : @memS S A P X :=
   Mchoose (Cnext_key size align) k.
@@ -105,7 +118,7 @@ Definition Mfresh_prov {S A P} X (k : P -> @memS S A P X) : @memS S A P X :=
   Mchoose Cfresh_prov k.
 
 Definition Mexposed_prov {S A P} X (k : (option P) -> @memS S A P X) : @memS S A P X :=
-  Mchoose Cexposed_prov k.
+  Mangel Aexposed_prov k.
 
 Arguments Mnext_key {S A P} [X].
 Arguments Mfresh_prov {S A P} [X].
@@ -125,6 +138,7 @@ Fixpoint memS_bind {S A P X Y} (c : memS S A P X) (k : X -> memS S A P Y) : memS
      perf/global-init.ll. *)
   | Mput σ g => Mput σ (fun _ => memS_bind (g tt) k)
   | Mchoose c g => Mchoose c (fun a => memS_bind (g a) k)
+  | Mangel a g => Mangel a (fun x => memS_bind (g x) k)
   end.
 
 #[global] Instance memS_mon {S A P} : Monad (memS S A P) :=

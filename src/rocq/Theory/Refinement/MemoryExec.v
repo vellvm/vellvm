@@ -66,7 +66,7 @@ Section MemRun.
     | Mchoose Cfresh_prov k =>
         let p := proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))) in
         mem_run ss (k p) (with_provenance σ p)
-    | Mchoose Cexposed_prov k =>
+    | Mangel Aexposed_prov k =>
         let v := proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))) in
         mem_run ss (k (Datatypes.Some v)) (with_prov_variable σ v)
     end.
@@ -117,7 +117,7 @@ Section MemoryExec.
   Theorem refine_memM_model : forall {X} (m : memM X) σ,
       refine g (memM_model m σ : ctree E B _) ≃ out_tree (mem_run ss m σ).
   Proof.
-    intros X m. induction m as [x | s | s | s | k IH | σ' k IH | c k IH];
+    intros X m. induction m as [x | s | s | s | k IH | σ' k IH | c k IH | a k IH];
       intros σ; cbn.
     - now rewrite refine_ret.
     - apply refine_trigger_cast.
@@ -125,8 +125,8 @@ Section MemoryExec.
     - apply refine_trigger_cast.
     - apply IH.
     - apply IH.
-    - destruct c; cbn; try apply IH.
-      all: rewrite refine_branch_mem; apply IH.
+    - destruct c; cbn; rewrite refine_branch_mem; apply IH.
+    - destruct a; cbn. rewrite refine_branch_mem; apply IH.
   Qed.
 
 End MemoryExec.

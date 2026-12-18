@@ -46,32 +46,56 @@ Section ChoiceSem.
   Definition state_mem (σ : state) : memory :=
     σ.(state_memory_stack).(Memory_stack_memory).
 
-  (** In the model: any free address, any placement the memory allows, any
-      provenance not used so far. *)
+  (** The demonic choices, in the model: any free address, any placement
+      the memory allows, any provenance not used so far. *)
   Definition model_ok (c : memC) : state -> @memCType provenance c -> Prop :=
     match c with
     | Cnext_key size align => fun σ z => key_ok (state_mem σ) size align z
     | Cplace _ size align => fun σ a => place_ok (state_mem σ) size align a
     | Cfresh_prov => fun σ p => provenance_lt σ.(state_provenance) p
-    | Cexposed_prov =>
-        fun σ a => exists v, a = Datatypes.Some v /\ provenance_lt σ.(state_provenance) v
     end.
 
-  (** The state remembers the last provenance used and, for the
-      provenance variable of an [inttoptr], its candidates. *)
+  (** The state remembers the last provenance used. *)
   Definition choice_upd (c : memC) : @memCType provenance c -> state -> state :=
     match c with
     | Cfresh_prov => fun p σ => with_provenance σ p
-    | Cexposed_prov =>
-        fun a σ => match a with
-                | Datatypes.Some v => with_prov_variable σ v
-                | Datatypes.None => σ
-                end
     | _ => fun _ σ => σ
     end.
 
+  (** The angel, in the model: the provenance of an [inttoptr] pointer is
+      that of an exposed object, or none.  The state does not change. *)
+  Definition angel_ok (a : memA) : state -> @memAType provenance a -> Prop :=
+    match a with
+    | Aexposed_prov => fun σ x => exposed_ok (exposed_keys σ.(state_allocs)) x
+    end.
+
+  Definition angel_upd (a : memA) : @memAType provenance a -> state -> state :=
+    fun _ σ => σ.
+
+  Definition angel_sem : choice_sem state provenance :=
+    {| ch_ok := model_ok; ch_upd := choice_upd;
+       an_ok := angel_ok; an_upd := angel_upd; an_angelic := fun _ => true |}.
+
+  (** Late binding answers for the angel: a new provenance variable, of
+      which the state remembers the candidates. *)
+  Definition late_ok (a : memA) : state -> @memAType provenance a -> Prop :=
+    match a with
+    | Aexposed_prov =>
+        fun σ x => exists v, x = Datatypes.Some v /\ provenance_lt σ.(state_provenance) v
+    end.
+
+  Definition late_upd (a : memA) : @memAType provenance a -> state -> state :=
+    match a with
+    | Aexposed_prov =>
+        fun x σ => match x with
+                | Datatypes.Some v => with_prov_variable σ v
+                | Datatypes.None => σ
+                end
+    end.
+
   Definition model_sem : choice_sem state provenance :=
-    {| ch_ok := model_ok; ch_upd := choice_upd; ch_angelic := fun _ => false |}.
+    {| ch_ok := model_ok; ch_upd := choice_upd;
+       an_ok := late_ok; an_upd := late_upd; an_angelic := fun _ => false |}.
 
   (** In the executable semantics: the answer of the scheduler. *)
   Definition exec_ok (ss : stack_sched) (c : memC)
@@ -83,37 +107,19 @@ Section ChoiceSem.
         fun σ a => a = proj1_sig (mem_answer ss (Place k (state_mem σ) size align))
     | Cfresh_prov =>
         fun σ p => p = proj1_sig (mem_answer ss (FreshProv σ.(state_provenance)))
-    | Cexposed_prov =>
-        fun σ a => a = Datatypes.Some
+    end.
+
+  Definition exec_late_ok (ss : stack_sched) (a : memA)
+    : state -> @memAType provenance a -> Prop :=
+    match a with
+    | Aexposed_prov =>
+        fun σ x => x = Datatypes.Some
                       (proj1_sig (mem_answer ss (FreshProv σ.(state_provenance))))
     end.
 
   Definition exec_sem (ss : stack_sched) : choice_sem state provenance :=
-    {| ch_ok := exec_ok ss; ch_upd := choice_upd; ch_angelic := fun _ => false |}.
-
-  (** In the model with the angel: the provenance of an [inttoptr] pointer
-      is that of an exposed object, or none, and the choice is the
-      angel's.  The state does not change.  The other choices are those of
-      [model_sem]. *)
-  Definition angel_ok (c : memC) : state -> @memCType provenance c -> Prop :=
-    match c with
-    | Cexposed_prov => fun σ a => exposed_ok (exposed_keys σ.(state_allocs)) a
-    | Cnext_key size align => model_ok (Cnext_key size align)
-    | Cplace k size align => model_ok (Cplace k size align)
-    | Cfresh_prov => model_ok Cfresh_prov
-    end.
-
-  Definition angel_upd (c : memC) : @memCType provenance c -> state -> state :=
-    match c with
-    | Cexposed_prov => fun _ σ => σ
-    | Cnext_key size align => choice_upd (Cnext_key size align)
-    | Cplace k size align => choice_upd (Cplace k size align)
-    | Cfresh_prov => choice_upd Cfresh_prov
-    end.
-
-  Definition angel_sem : choice_sem state provenance :=
-    {| ch_ok := angel_ok; ch_upd := angel_upd;
-       ch_angelic := fun c => match c with Cexposed_prov => true | _ => false end |}.
+    {| ch_ok := exec_ok ss; ch_upd := choice_upd;
+       an_ok := exec_late_ok ss; an_upd := late_upd; an_angelic := fun _ => false |}.
 
 End ChoiceSem.
 
@@ -157,12 +163,15 @@ Section Adequacy.
       src_get : forall k σ, run1 (Mget k) σ = run1 (k σ) σ;
       src_put : forall σ' k σ, run1 (Mput σ' k) σ = run1 (k tt) σ';
       src_dem : forall c k σ a t,
-        ch_angelic sem1 c = false -> ch_ok sem1 c σ a ->
+        ch_ok sem1 c σ a ->
         sim t (run1 (k a) (ch_upd sem1 c a σ)) -> sim t (run1 (Mchoose c k) σ);
       src_ang : forall c k σ t,
-        ch_angelic sem1 c = true ->
-        (forall a, ch_ok sem1 c σ a -> sim t (run1 (k a) (ch_upd sem1 c a σ))) ->
-        sim t (run1 (Mchoose c k) σ) }.
+        an_angelic sem1 c = true ->
+        (forall a, an_ok sem1 c σ a -> sim t (run1 (k a) (an_upd sem1 c a σ))) ->
+        sim t (run1 (Mangel c k) σ);
+      src_ans : forall c k σ a t,
+        an_angelic sem1 c = false -> an_ok sem1 c σ a ->
+        sim t (run1 (k a) (an_upd sem1 c a σ)) -> sim t (run1 (Mangel c k) σ) }.
 
   (** As a target: running out of memory is cut, and the choices are the
       other way round. *)
@@ -173,12 +182,15 @@ Section Adequacy.
       tgt_get : forall k σ, run2 (Mget k) σ = run2 (k σ) σ;
       tgt_put : forall σ' k σ, run2 (Mput σ' k) σ = run2 (k tt) σ';
       tgt_dem : forall c k σ t,
-        ch_angelic sem2 c = false ->
         (forall a, ch_ok sem2 c σ a -> sim (run2 (k a) (ch_upd sem2 c a σ)) t) ->
         sim (run2 (Mchoose c k) σ) t;
       tgt_ang : forall c k σ a t,
-        ch_angelic sem2 c = true -> ch_ok sem2 c σ a ->
-        sim (run2 (k a) (ch_upd sem2 c a σ)) t -> sim (run2 (Mchoose c k) σ) t }.
+        an_angelic sem2 c = true -> an_ok sem2 c σ a ->
+        sim (run2 (k a) (an_upd sem2 c a σ)) t -> sim (run2 (Mangel c k) σ) t;
+      tgt_ans : forall c k σ t,
+        an_angelic sem2 c = false ->
+        (forall a, an_ok sem2 c σ a -> sim (run2 (k a) (an_upd sem2 c a σ)) t) ->
+        sim (run2 (Mangel c k) σ) t }.
 
   (* the cuts hold the three events; used by the ways of running below *)
   Hypothesis ub_ub : forall u, ub (subevent void (ThrowUB u)).
@@ -198,8 +210,9 @@ Section Adequacy.
     induction 1 as [x1 σ1 x2 σ2 HΦ | s σ1 m2 σ2 | s σ1 m2 σ2 | m1 σ1 s σ2
                    | k1 σ1 m2 σ2 _ IH | σ1' k1 σ1 m2 σ2 _ IH
                    | m1 σ1 k2 σ2 _ IH | m1 σ1 σ2' k2 σ2 _ IH
-                   | m1 σ1 c k2 σ2 DEM _ IH | c k1 σ1 m2 σ2 a DEM Ha _ IH
-                   | c k1 σ1 m2 σ2 ANG _ IH | m1 σ1 c k2 σ2 a ANG Ha _ IH].
+                   | m1 σ1 c k2 σ2 _ IH | c k1 σ1 m2 σ2 a Ha _ IH
+                   | c k1 σ1 m2 σ2 ANG _ IH | m1 σ1 c k2 σ2 a ANG Ha _ IH
+                   | m1 σ1 c k2 σ2 ANS _ IH | c k1 σ1 m2 σ2 a ANS Ha _ IH].
     - rewrite (src_ret SR), (tgt_ret TR). apply wsim_ret. now apply Φ_RR.
     - apply (src_ub SR).
     - apply (src_err SR).
@@ -212,6 +225,8 @@ Section Adequacy.
     - eapply (src_dem SR); eassumption.
     - apply (src_ang SR); assumption.
     - eapply (tgt_ang TR); eassumption.
+    - apply (tgt_ans TR); assumption.
+    - eapply (src_ans SR); eassumption.
   Qed.
 
   (** ** The three ways of running *)
@@ -235,13 +250,11 @@ Section Adequacy.
     constructor; try reflexivity.
     - intros. cbn. unfold raiseUB, trigger_cast'. apply wsim_ub_vis, ub_ub.
     - intros. cbn. unfold raise, trigger_cast'. apply wsim_ub_vis, ub_failure.
-    - intros c k σ a t _ Ha IH.
-      destruct c as [size align | pk size align | |]; cbn in *.
-      + src_branch a Ha. exact IH.
-      + src_branch a Ha. exact IH.
-      + src_branch a Ha. exact IH.
-      + destruct Ha as (v & -> & Hv). src_branch v Hv. exact IH.
+    - intros c k σ a t Ha IH.
+      destruct c as [size align | pk size align |]; cbn in *;
+        src_branch a Ha; exact IH.
     - intros c k σ t ANG. discriminate ANG.
+    - intros [] k σ a t _ (v & -> & Hv) IH. cbn in *. src_branch v Hv. exact IH.
   Qed.
 
   (** The model with the angel, as a source.  The relation must know that
@@ -253,16 +266,14 @@ Section Adequacy.
     intros ANGS. constructor; try reflexivity.
     - intros. cbn. unfold raiseUB, trigger_cast'. apply wsim_ub_vis, ub_ub.
     - intros. cbn. unfold raise, trigger_cast'. apply wsim_ub_vis, ub_failure.
-    - intros c k σ a t DEM Ha IH.
-      destruct c as [size align | pk size align | |]; cbn in *; try discriminate DEM.
-      + src_branch a Ha. exact IH.
-      + src_branch a Ha. exact IH.
-      + src_branch a Ha. exact IH.
-    - intros c k σ t ANG IH.
-      destruct c as [size align | pk size align | |]; cbn in *; try discriminate ANG.
+    - intros c k σ a t Ha IH.
+      destruct c as [size align | pk size align |]; cbn in *;
+        src_branch a Ha; exact IH.
+    - intros [] k σ t _ IH. cbn in *.
       eapply wsim_Seq_r with (s := Active (Vis _ _));
         [constructor; symmetry; apply bind_trigger |].
       apply wsim_ang_r; [apply ANGS |]. intros [a Ha]. exact (IH a Ha).
+    - intros c k σ a t ANS. discriminate ANS.
   Qed.
 
   (** The model that reads [inttoptr] by late binding, as a target. *)
@@ -272,14 +283,12 @@ Section Adequacy.
     constructor; try reflexivity.
     - intros. cbn. unfold raiseOOM, trigger_cast'.
       apply wsim_oom; [apply oom_oom | apply oom_not_ang].
-    - intros c k σ t _ IH.
-      destruct c as [size align | pk size align | |]; cbn in *.
-      + tgt_branch. intros [z Hz]. exact (IH z Hz).
-      + tgt_branch. intros [a Ha]. exact (IH a Ha).
-      + tgt_branch. intros [p Hp]. exact (IH p Hp).
-      + tgt_branch. intros [v Hv].
-        exact (IH (Datatypes.Some v) (ex_intro _ v (conj eq_refl Hv))).
+    - intros c k σ t IH.
+      destruct c as [size align | pk size align |]; cbn in *;
+        tgt_branch; intros [a Ha]; exact (IH a Ha).
     - intros c k σ a t ANG. discriminate ANG.
+    - intros [] k σ t _ IH. cbn in *. tgt_branch. intros [v Hv].
+      exact (IH (Datatypes.Some v) (ex_intro _ v (conj eq_refl Hv))).
   Qed.
 
   (** The scheduler, as a target. *)
@@ -290,10 +299,11 @@ Section Adequacy.
     constructor; try reflexivity.
     - intros. cbn. unfold raiseOOM, trigger_cast'.
       apply wsim_oom; [apply oom_oom | apply oom_not_ang].
-    - intros c k σ t _ IH.
-      destruct c as [size align | pk size align | |]; cbn in *;
+    - intros c k σ t IH.
+      destruct c as [size align | pk size align |]; cbn in *;
         exact (IH _ eq_refl).
     - intros c k σ a t ANG. discriminate ANG.
+    - intros [] k σ t _ IH. cbn in *. exact (IH _ eq_refl).
   Qed.
 
   (** ** Adequacy *)

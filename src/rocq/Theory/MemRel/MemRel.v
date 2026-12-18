@@ -21,15 +21,26 @@ Import MonadNotation.
 (** ** The meaning of a choice
 
     [memS] leaves its choices uninterpreted.  A [choice_sem] says, for one
-    level of the semantics, which answers a state allows, what an answer
-    does to the state, and who makes the choice. *)
+    level of the semantics, which answers a state allows and what an answer
+    does to the state.
+
+    A choice of [memC] is demonic at every level.  A choice of [memA] is
+    angelic in the model; a level that implements the model answers for
+    the angel, and its answer is then a demonic choice of that level.
+    [an_angelic] says which.  (The flag is to go: such a level is to be a
+    translation of the computation that replaces the angel,
+    notes/vellvm-refinement.md, C36.) *)
 Record choice_sem (S P : Type) : Type :=
   { ch_ok      : forall c : memC, S -> @memCType P c -> Prop;
     ch_upd     : forall c : memC, @memCType P c -> S -> S;
-    ch_angelic : memC -> bool }.
+    an_ok      : forall a : memA, S -> @memAType P a -> Prop;
+    an_upd     : forall a : memA, @memAType P a -> S -> S;
+    an_angelic : memA -> bool }.
 Arguments ch_ok {S P}.
 Arguments ch_upd {S P}.
-Arguments ch_angelic {S P}.
+Arguments an_ok {S P}.
+Arguments an_upd {S P}.
+Arguments an_angelic {S P}.
 
 Section MemRelDef.
   Context {S1 S2 A1 A2 P1 P2 : Type}.
@@ -57,26 +68,35 @@ Section MemRelDef.
       mem_rel Φ m1 σ1 (k2 tt) σ2' -> mem_rel Φ m1 σ1 (Mput σ2' k2) σ2
   (* a demonic choice: every answer of the target, one of the source *)
   | MR_dem_r m1 σ1 c k2 σ2 :
-      ch_angelic sem2 c = false ->
       (forall a, ch_ok sem2 c σ2 a ->
             mem_rel Φ m1 σ1 (k2 a) (ch_upd sem2 c a σ2)) ->
       mem_rel Φ m1 σ1 (Mchoose c k2) σ2
   | MR_dem_l c k1 σ1 m2 σ2 a :
-      ch_angelic sem1 c = false ->
       ch_ok sem1 c σ1 a ->
       mem_rel Φ (k1 a) (ch_upd sem1 c a σ1) m2 σ2 ->
       mem_rel Φ (Mchoose c k1) σ1 m2 σ2
   (* an angelic choice: every answer of the source, one of the target *)
   | MR_ang_l c k1 σ1 m2 σ2 :
-      ch_angelic sem1 c = true ->
-      (forall a, ch_ok sem1 c σ1 a ->
-            mem_rel Φ (k1 a) (ch_upd sem1 c a σ1) m2 σ2) ->
-      mem_rel Φ (Mchoose c k1) σ1 m2 σ2
+      an_angelic sem1 c = true ->
+      (forall a, an_ok sem1 c σ1 a ->
+            mem_rel Φ (k1 a) (an_upd sem1 c a σ1) m2 σ2) ->
+      mem_rel Φ (Mangel c k1) σ1 m2 σ2
   | MR_ang_r m1 σ1 c k2 σ2 a :
-      ch_angelic sem2 c = true ->
-      ch_ok sem2 c σ2 a ->
-      mem_rel Φ m1 σ1 (k2 a) (ch_upd sem2 c a σ2) ->
-      mem_rel Φ m1 σ1 (Mchoose c k2) σ2.
+      an_angelic sem2 c = true ->
+      an_ok sem2 c σ2 a ->
+      mem_rel Φ m1 σ1 (k2 a) (an_upd sem2 c a σ2) ->
+      mem_rel Φ m1 σ1 (Mangel c k2) σ2
+  (* an angelic choice at a level that answers for the angel: demonic *)
+  | MR_ans_r m1 σ1 c k2 σ2 :
+      an_angelic sem2 c = false ->
+      (forall a, an_ok sem2 c σ2 a ->
+            mem_rel Φ m1 σ1 (k2 a) (an_upd sem2 c a σ2)) ->
+      mem_rel Φ m1 σ1 (Mangel c k2) σ2
+  | MR_ans_l c k1 σ1 m2 σ2 a :
+      an_angelic sem1 c = false ->
+      an_ok sem1 c σ1 a ->
+      mem_rel Φ (k1 a) (an_upd sem1 c a σ1) m2 σ2 ->
+      mem_rel Φ (Mangel c k1) σ1 m2 σ2.
 
   (** The form in which the operations of the memory model are specified:
       from states in [Pre], the computations are related and end in [Φ]. *)

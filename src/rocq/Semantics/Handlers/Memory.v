@@ -49,10 +49,9 @@ From Vellvm Require Import
     proof).  So a scheduler needs no state of its own, and cannot give an
     answer the model does not allow.
 
-    [Cexposed_prov] has no branch of its own.  It is read by late binding,
-    which asks for a new provenance ([FreshProv]); as a choice of the
-    model it is angelic, and is to be an event (notes/vellvm-refinement.md,
-    O14). *)
+    The angelic choice of [memS], the provenance of an [inttoptr]
+    pointer ([Aexposed_prov]), is no branch: in the model it is an event
+    (notes/vellvm-refinement.md, O14). *)
 
 (* [z] may be the address of a new block of [size] bytes aligned to [align]
    in a memory whose allocated addresses are the keys of [m]: it is not
@@ -204,15 +203,16 @@ Section withParams.
 
   (** ** The trees of the memory monad
 
-      The choices of [memS] become choices of the tree: branches over
-      [MemB] for the address of a block, its placement and a new
-      provenance.  The provenance of an [inttoptr] pointer
-      ([Cexposed_prov]) has two readings, so it is a parameter: given the
-      state, a reading gives the answer and the state to go on in. *)
-  Definition prov_reading : Type :=
-    forall X, state -> (option provenance -> state -> ctree E B X) -> ctree E B X.
+      The demonic choices of [memS] become choices of the tree: branches
+      over [MemB] for the address of a block, its placement and a new
+      provenance.  The angelic choice, the provenance of an [inttoptr]
+      pointer, has two readings, so it is a parameter: given the state, a
+      reading gives the answer and the state to go on in. *)
+  Definition reading : Type :=
+    forall (a : memA) X, state ->
+      (@memAType provenance a -> state -> ctree E B X) -> ctree E B X.
 
-  Fixpoint memM_tree `{MemB -< B} (rd : prov_reading)
+  Fixpoint memM_tree `{MemB -< B} (rd : reading)
     : memM ~> stateT state (ctree E B) :=
     fun T m σ => match m with
               | Mret x => ret (σ, x)
@@ -232,24 +232,32 @@ Section withParams.
               | Mchoose Cfresh_prov k =>
                   p <- branch (FreshProv σ.(state_provenance)) ;;
                   memM_tree rd (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
-              | Mchoose Cexposed_prov k =>
-                  rd _ σ (fun a σ' => memM_tree rd (k a) σ')
+              | Mangel a k =>
+                  rd a _ σ (fun x σ' => memM_tree rd (k x) σ')
               end.
 
-  (** Late binding: a new provenance variable, whose candidates are the
-      objects exposed now ([with_prov_variable]). *)
-  Definition late_reading `{MemB -< B} : prov_reading :=
-    fun X σ k =>
-      v <- branch (FreshProv σ.(state_provenance)) ;;
-      k (Some (proj1_sig v)) (with_prov_variable σ (proj1_sig v)).
+  (** Late binding answers for the angel: a new provenance variable,
+      whose candidates are the objects exposed now
+      ([with_prov_variable]). *)
+  Definition late_reading `{MemB -< B} : reading :=
+    fun a =>
+      match a with
+      | Aexposed_prov =>
+          fun X σ k =>
+            v <- branch (FreshProv σ.(state_provenance)) ;;
+            k (Datatypes.Some (proj1_sig v)) (with_prov_variable σ (proj1_sig v))
+      end.
 
-  (** The angel: the provenance of an exposed object, or none ([ProvE]).
-      The state does not change: the pointer is an ordinary one, and no
-      provenance variable is made. *)
-  Definition angel_reading `{ProvE -< E} : prov_reading :=
-    fun X σ k =>
-      a <- trigger (ExposedProv (exposed_keys σ.(state_allocs))) ;;
-      k (proj1_sig a) σ.
+  (** The angel: an event, whose answer is the provenance of an exposed
+      object, or none.  The state does not change. *)
+  Definition angel_reading `{ProvE -< E} : reading :=
+    fun a =>
+      match a with
+      | Aexposed_prov =>
+          fun X σ k =>
+            x <- trigger (ExposedProv (exposed_keys σ.(state_allocs))) ;;
+            k (proj1_sig x) σ
+      end.
 
   (** [memM_model] reads the choice by late binding, and the theorems of
       the development are about it for now.  [memM_angel] is the model

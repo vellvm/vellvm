@@ -992,8 +992,8 @@ Section Implementation.
     | None => ret tt
     end.
 
-  (* The provenance of the pointer that [inttoptr] makes is a choice
-     ([Cexposed_prov]): a provenance, or none.  What the choice ranges
+  (* The provenance of the pointer that [inttoptr] makes is an angelic
+     choice ([Aexposed_prov]): a provenance, or none.  What the choice ranges
      over is for the handlers to say. *)
   Definition Inttoptr_prov : memM prov :=
     a <- exposed_prov tt ;;

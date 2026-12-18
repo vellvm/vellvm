@@ -38,6 +38,9 @@ Section I2F_MemS.
   | I2F_Mchoose c k1 k2 :
       (forall a : @memCType P c, I2F_memS RS RR (k1 a) (k2 a)) ->
       I2F_memS RS RR (Mchoose c k1) (Mchoose c k2)
+  | I2F_Mangel c k1 k2 :
+      (forall a : @memAType P c, I2F_memS RS RR (k1 a) (k2 a)) ->
+      I2F_memS RS RR (Mangel c k1) (Mangel c k2)
   .
 
   (** [I2F_memS] is monotone in its result relation. *)
@@ -74,6 +77,7 @@ Section I2F_MemS.
     - constructor.
     - constructor; intros σ1 σ2 Hσ; eauto.
     - constructor; auto.
+    - constructor; intros a; eauto.
     - constructor; intros a; eauto.
   Qed.
 
