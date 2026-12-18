@@ -1032,20 +1032,44 @@ Section DValue.
     | _ => dt
     end.
 
-  (** ** Operations that are not supported at a type
+  (** ** Is an operation supported at a type?
 
-      Whether an operation is supported is decided by the operation and
-      the type of its operands, before the operands are looked at.  So an
-      unsupported operation fails on every operand, a poison one included:
-      if it gave poison there, a value that refines the poison would fail
-      where the poison did not. *)
+      Each operation first tests the type of its operands: that it is a
+      type the operation applies to, and one at which Vellvm supports it.
+      The test is on the operation and the type, before the operands are
+      looked at.  So an operation that is ill typed or not supported
+      fails on every operand, a poison one included: if it gave poison
+      there, a value that refines the poison would fail where the poison
+      did not. *)
 
-  (* [iptr] has no sign in the infinite model, so the operations that
-     read a sign are not supported there. *)
-  Definition iop_unsupported (iop : ibinop) (dt : dtyp) : bool :=
-    match lane_dtyp dt, iop with
-    | DTYPE_Base DTYPE_Iptr, (SDiv _ | SRem | AShr _) => true
-    | _, _ => false
+  (* Integer arithmetic applies to the integer types and to vectors of
+     them.  [iptr] has no sign in the infinite model, so the operations
+     that read a sign are not supported there. *)
+  Definition iop_supported (iop : ibinop) (dt : dtyp) : bool :=
+    match lane_dtyp dt with
+    | DTYPE_Base (DTYPE_I _) => true
+    | DTYPE_Base DTYPE_Iptr =>
+        match iop with
+        | SDiv _ | SRem | AShr _ => false
+        | _ => true
+        end
+    | _ => false
+    end.
+
+  (* The floating-point types that have values: [float] and [double],
+     and vectors of them. *)
+  Definition fp_supported (dt : dtyp) : bool :=
+    match lane_dtyp dt with
+    | DTYPE_Base (DTYPE_FP (FP_float | FP_double)) => true
+    | _ => false
+    end.
+
+  (* [frem] is not implemented: the library of floating-point numbers
+     has no remainder. *)
+  Definition fop_supported (fop : fbinop) (dt : dtyp) : bool :=
+    match fop with
+    | FRem => false
+    | _ => fp_supported dt
     end.
 
   (* [dt] is the operands' type.  The vector case is split off from the
@@ -1053,8 +1077,8 @@ Section DValue.
      would have to be recursive to allow for vector calculations, but rocq
      can't find a fixpoint. *)
   Definition eval_iop iop (dt : dtyp) v1 v2 : EOU dvalue :=
-    if iop_unsupported iop dt
-    then raise_error ("iop: " ++ (show iop) ++ " is not supported at iptr")
+    if negb (iop_supported iop dt)
+    then raise_error ("iop: " ++ (show iop) ++ " is not supported at type " ++ (show dt))
     else
     match dt with
     | DTYPE_Array true sz _ =>
@@ -1146,18 +1170,10 @@ Section DValue.
         raise_error ("ill_typed-fop: " ++ (show fop) ++ " " ++ (show v1) ++ " " ++ (show v2))
     end.
 
-  (* [frem] is not implemented: the library of floating-point numbers
-     has no remainder. *)
-  Definition fop_unsupported (fop : fbinop) : bool :=
-    match fop with
-    | FRem => true
-    | _ => false
-    end.
-
   (* [dt] is the operands' type; see [vector_elts]. *)
   Definition eval_fop (fop:fbinop) (dt : dtyp) (v1:dvalue) (v2:dvalue) : EOU dvalue :=
-    if fop_unsupported fop
-    then raise_error "fop: frem is not implemented"
+    if negb (fop_supported fop dt)
+    then raise_error ("fop: " ++ (show fop) ++ " is not supported at type " ++ (show dt))
     else
     match dt with
     | DTYPE_Array true sz _ =>
@@ -1194,6 +1210,9 @@ Section DValue.
 
   (* [dt] is the operand's (and the result's) type. *)
   Definition eval_fneg (dt : dtyp) (v:dvalue) : EOU dvalue :=
+    if negb (fp_supported dt)
+    then raise_error ("fneg is not supported at type " ++ (show dt))
+    else
     match v with
     | DVALUE_Base db =>
         DVALUE_Base <$> (eval_fneg_base db)
@@ -1275,6 +1294,9 @@ Section DValue.
 
   (* [dt] is the operands' type; see [vector_elts]. *)
   Definition eval_fcmp (fcmp:fcmp) (dt : dtyp) (v1:dvalue) (v2:dvalue) : EOU dvalue :=
+    if negb (fp_supported dt)
+    then raise_error ("fcmp is not supported at type " ++ (show dt))
+    else
     match dt with
     | DTYPE_Array true sz _ =>
         match vector_elts sz v1, vector_elts sz v2 with

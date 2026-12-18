@@ -37,7 +37,7 @@ Section Select.
       vector of [i1] with as many lanes as the arms, which are then
       vectors.
 
-      As for [iop_unsupported], this is decided by the types, before the
+      As for [iop_supported], this is decided by the types, before the
       operands are looked at: a select that is not well typed fails on
       every operand, a poison one included. *)
   Definition select_supported (c_t v_t1 v_t2 : dtyp) : bool :=

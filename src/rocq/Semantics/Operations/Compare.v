@@ -62,20 +62,30 @@ Section Compare.
     end.
   Arguments eval_icmp_base _ _ _ _ : simpl nomatch.
 
-  (* [iptr] has no sign in the infinite model, so the signed predicates
-     are not supported there.  As for [iop_unsupported], the test is on
-     the type, before the operands are looked at. *)
-  Definition icmp_unsupported (icmp : icmp) (dt : dtyp) : bool :=
-    match lane_dtyp dt, icmp with
-    | DTYPE_Base DTYPE_Iptr, (Sgt | Sge | Slt | Sle) => true
-    | _, _ => false
+  (* [icmp] applies to the integer types, to pointers, and to vectors of
+     them.  [iptr] has no sign in the infinite model, so the signed
+     predicates are not supported there.  Pointers are compared by their
+     addresses ([ptr_to_addr]), which needs a pointer to have address
+     bits.  As for [iop_supported], the test is on the type, before the
+     operands are looked at. *)
+  Definition icmp_supported (icmp : icmp) (dt : dtyp) : bool :=
+    match lane_dtyp dt with
+    | DTYPE_Base (DTYPE_I _) => true
+    | DTYPE_Base DTYPE_Iptr =>
+        match icmp with
+        | Sgt | Sge | Slt | Sle => false
+        | _ => true
+        end
+    | DTYPE_Base DTYPE_Pointer =>
+        negb (N.eqb (bit_sizeof_dtyp (DTYPE_Base DTYPE_Pointer)) 0)
+    | _ => false
     end.
 
   (* [dt] is the operands' type; at a vector type [vector_elts] expands the
      scalar [DVALUE_Poison] to all-poison lanes. *)
   Definition eval_icmp (samesign:bool) (icmp : icmp) (dt : dtyp) (v1 v2 : dvalue) : EOU dvalue :=
-    if icmp_unsupported icmp dt
-    then raise_error "icmp: a signed comparison is not supported at iptr"
+    if negb (icmp_supported icmp dt)
+    then raise_error ("icmp: " ++ (show icmp) ++ " is not supported at type " ++ (show dt))
     else
     match dt with
     | DTYPE_Array true sz _ =>
