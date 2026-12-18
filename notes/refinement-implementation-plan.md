@@ -104,17 +104,22 @@ after that is the plan as first written, kept for the record.
 | Series | Status | What is left |
 |---|---|---|
 | K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
-| P | done on `series-P-provenance` (tip `cbecb2ed` plus this note), not merged | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
+| P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
 | A | half done on `series-A-small` (C5b, C5) | rebase onto the tip, then C4 and C24 |
-| T, B | not started | unblocked once P is merged; independent of each other |
+| T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | waits for Q24; no Rocq sketch yet |
 | V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
 | W | not started | C51 |
 | R, O, F, D, L | not started | as in the order table |
 
-**Branches** (as of 2026-12-17; since then only `series-P-provenance`
-has moved). Nothing is pushed. `extcall-state` is still the
-integration line. Series K, the relational library (below), was merged
+**Series P was merged on 2026-12-18,** by fast-forward: `extcall-state`
+and `series-P-provenance` point at the same commit, the one that adds
+this paragraph. The checks made before the merge are under "The test
+baseline" below. The next paragraph describes the branches as they were
+the day before.
+
+**Branches** (as of 2026-12-17). Nothing is pushed. `extcall-state` is
+the integration line. Series K, the relational library (below), was merged
 into it on 2026-12-17, so its tip is now `9ad02c88`; the branch
 `series-K-memrel` points at the same commit. `series-P-provenance` was
 rebased onto that tip the same day, without conflicts, and holds the
@@ -318,8 +323,26 @@ C47 only the count was compared), all
 among those 28 (`tests/ub/call.ll` line 62 now passes). On the tip of
 `series-K-memrel`, now also that of `extcall-state`, it passes 3991 of
 4019 as before: the series adds theory files only. After the rebase
-`series-P-provenance` still passes 4037 of 4064. With C47 and its three tests it passes 4040 of 4067, with 27 failures as before. The `-finite` suite has not been run on
-any of them.
+`series-P-provenance` still passes 4037 of 4064. With C47 and its three tests it passes 4040 of 4067, with 27 failures as before. 
+*Before the merge of series P* (2026-12-18) both suites were run on
+both tips and the sets of failing tests compared, not only their
+number. In the default model the baseline fails 28 and the tip of P
+fails 27, which are the same tests without `tests/ub/call.ll` line 62.
+With `-finite` the baseline passes 3978 of 4019 and the tip of P 4034
+of 4075, 41 failures each: the 27 above and 14 that fail only in the
+finite model. Of the 41, forty are common; `tests/ub/call.ll` line 62
+now passes, and one test fails that passed before:
+`tests/ll/gep-index-width.ll`, `@gep_i8(i8 -128)`, with "Out Of
+Memory" at the `getelementptr`. It is not a change of meaning. Since
+`40fa8dca` a function is an object of one byte and not of eight, so
+everything is placed lower (the first `alloca` of a small program at
+220, where it was at 556), and this test steps 384 bytes below the
+start of its array, which is now below address 0. A `getelementptr`
+that leaves the address range is an out-of-memory failure in the
+finite model; three tests of the baseline fail for that reason already
+(`bool-literals.ll` `@gep_index_true`, and the `wraps_below_null` cases
+of `icmp-ptr.ll`). Whether it should wrap instead is a question about
+the finite model, not about series P.
 
 **Open questions for Steve.**
 
@@ -339,9 +362,7 @@ any of them.
   `late_reading`, in `mem_run` and in `late_ok`; that goes with the
   translation of C36.
 
-**Not checked.** The `-finite` suite has not been run on any of these
-branches. Since C47 only the number of failing tests (27) was compared
-with the baseline, not which tests they are. The first two tests of
+**Not checked.** The first two tests of
 C50 (two empty blocks, a block after an empty one) were not confirmed
 to fail before it.
 
@@ -349,10 +370,8 @@ to fail before it.
 complete, so the next session starts something new. In the order I
 would take them:
 
-1. *Merge `series-P-provenance` into `extcall-state`.* It was reviewed
-   commit by commit as it was made. Before the merge: run the
-   `-finite` suite, and compare the set of failing tests with the
-   baseline. T, B and M all sit on the result.
+1. *Done.* Merge `series-P-provenance` into `extcall-state`. T, B and
+   M all sit on the result.
 2. *Finish series A.* Rebase `series-A-small` onto the new tip, then
    C4 (failure as a cut of the source; after it the proof in
    `I2FInterp.v` becomes a corollary of `mem_rel_model`) and C24.
