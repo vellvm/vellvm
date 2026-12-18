@@ -110,7 +110,7 @@ after that is the plan as first written, kept for the record.
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
 | V | the reading is done; no code yet | the relation as shown to Steve, target first; then C6, then C36 |
 | W | not started | C51 |
-| R | the order of arguments is done (2026-12-18, on `series-R-target-first`, not merged) | the names: C1, C2, and those listed below |
+| R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
 
 **Series P was merged on 2026-12-18,** by fast-forward: `extcall-state`
@@ -474,7 +474,9 @@ Steve's decision: one order everywhere, the target first, and no
 notation that reverses it.
 
 Done on the branch `series-R-target-first`, cut from `extcall-state`,
-in two commits and not merged:
+in two commits. It was merged into `extcall-state` on 2026-12-18 by
+fast-forward, at the commit that adds this sentence, and
+`series-V-values` was cut from there:
 
 | Commit | Content |
 |---|---|
@@ -549,9 +551,9 @@ would take them:
 2. *Done.* Series A is merged into `extcall-state`, by fast-forward:
    the two branches point at the commit that adds this line.
 3. *The reading of `value-refinement` is done* (above), and so is the
-   change it led to, the target first in every relation. Next: merge
-   `series-R-target-first` into `extcall-state` when Steve has reviewed
-   it; cut `series-V-values` from the result; restate the relation on
+   change it led to, the target first in every relation. Both are merged,
+   and the branch `series-V-values` is cut from the result. Next, on
+   that branch: restate the relation on
    values with the target first and show it to Steve; then a list of
    commits for C6. V is on the way to C36, O and F, so it holds up the
    most.
