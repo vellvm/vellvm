@@ -75,29 +75,45 @@ the second use appears, not before.
 | Series | Content | C-items | Depends on |
 |---|---|---|---|
 | A. Small changes | failure kinds; failure as a source cut; three sites to UB; unknown intrinsics fail; exposure tests | C5b, C5, C4, C24, C43 | |
-| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id | C19, C36, C45 (first half) | K, for the angel |
+| P. Provenance | exposure, `ptrtoaddr`, angelic `inttoptr`, allocation records; the interpreter's late binding; function blocks and lookup by id; provenances as sets, empty heap blocks, lifetime markers | C19, C45 (first half), C47 to C50 | K, for the angel |
 | K. Relations on the memory monad | `mem_rel`, a relation on computations of the memory monad with its adequacy for the trees; the library that P, C44 and the convention use | part of C36; serves C44, C39 | |
 | T. Attributes | a semantics for `readonly`, `captures`, then others, one per commit | C41, C33 | P |
 | M. Addressless blocks | realization on observation; pointer comparisons; function addresses | C28, C45 (second half) | P |
 | B. The boundary | exposure at calls; the observation and the snapshot; the guard on answers; call attributes in the event; no final memory | C20, C21, C29, C25, C30, C9, C8 | P |
 | R. Renames | the names that say top and bottom | C1, C2 | a moment with no other branch open |
-| V. Values | poison refinement and monotonicity | C6 | `value-refinement` branch |
+| V. Values | poison refinement and monotonicity; then the theorem that the interpreter refines the model with the angel, with late binding as a translation | C6, then C36 | `value-refinement` branch; P |
 | O. Observational refinement | the label relation; the statement; the trace-level definition and its link to `wsim` | C26, C22, C7, C10, C32, C13 | B, V |
 | F. Function-level refinement | the convention; invariance under renaming of ids; reflexivity; adequacy; modules; unary facts | C39, C44, C46, C40, C27 | B, V, M for `mem2reg` |
 | D. Theorems about the model | deadlock-freedom, consistency | C14, C15, C16, C35 | after P, M and B have settled the choices |
 | L. Library | transitivity for heterogeneous labels, comparison with Chappe | C11, C12, C38 | any time; C38 low priority |
+| W. Well-formedness | a predicate on the syntax of a module that theorems take as a hypothesis, with a checker: lifetime-marker arguments, SSA | C51 | none; C36 needs the clause for lifetime markers |
 
 A and P do not depend on each other. K depends on neither, and P needs
 it only for its last step, the angel. T, M and B all sit on P and are
 independent of one another, so they can be reviewed separately. V can
 proceed in parallel with all of them.
 
-## Status on 2026-12-17
+## Status on 2026-12-18
 
-This section records where the work stands; the section after it is the
-plan as first written, and its items 1 and 2 are now partly done.
+This section records where the work stands. The section "Where to begin
+next time" at the end of it is the place to resume from; the section
+after that is the plan as first written, kept for the record.
 
-**Branches.** Nothing is pushed. `extcall-state` is still the
+**In one table.**
+
+| Series | Status | What is left |
+|---|---|---|
+| K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
+| P | done on `series-P-provenance` (tip `cbecb2ed` plus this note), not merged | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
+| A | half done on `series-A-small` (C5b, C5) | rebase onto the tip, then C4 and C24 |
+| T, B | not started | unblocked once P is merged; independent of each other |
+| M | not started | waits for Q24; no Rocq sketch yet |
+| V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
+| W | not started | C51 |
+| R, O, F, D, L | not started | as in the order table |
+
+**Branches** (as of 2026-12-17; since then only `series-P-provenance`
+has moved). Nothing is pushed. `extcall-state` is still the
 integration line. Series K, the relational library (below), was merged
 into it on 2026-12-17, so its tip is now `9ad02c88`; the branch
 `series-K-memrel` points at the same commit. `series-P-provenance` was
@@ -316,14 +332,52 @@ any of them.
   be strict: a wrong line number was accepted.
 - Boundary versions of the exposure tests, which belong to series B.
 - Whether `choice_sem` should become the definition of the handlers.
-  `memM_model` and `mem_run` each spell out the meaning of the choices,
-  and `model_sem` and `exec_sem` restate it; the handlers could be
-  derived from the records, at the cost of touching
-  `Handlers/Memory.v`.
+  Partly answered by C50: `choice_ok` and `choice_upd` are now defined
+  beside the handler, `memM_tree` and `mem_run` use them for every
+  demonic choice, and `model_sem` is built from them. What is left is
+  the angel's node, whose late-binding meaning is still spelled out in
+  `late_reading`, in `mem_run` and in `late_ok`; that goes with the
+  translation of C36.
 
-## Where to begin next time
+**Not checked.** The `-finite` suite has not been run on any of these
+branches. Since C47 only the number of failing tests (27) was compared
+with the baseline, not which tests they are. The first two tests of
+C50 (two empty blocks, a block after an empty one) were not confirmed
+to fail before it.
 
-The integration line is the branch `extcall-state`. Nothing is pending
+**Where to begin next time** (written 2026-12-18). Series P is
+complete, so the next session starts something new. In the order I
+would take them:
+
+1. *Merge `series-P-provenance` into `extcall-state`.* It was reviewed
+   commit by commit as it was made. Before the merge: run the
+   `-finite` suite, and compare the set of failing tests with the
+   baseline. T, B and M all sit on the result.
+2. *Finish series A.* Rebase `series-A-small` onto the new tip, then
+   C4 (failure as a cut of the source; after it the proof in
+   `I2FInterp.v` becomes a corollary of `mem_rel_model`) and C24.
+3. *Start series V with a reading of the `value-refinement` branch,*
+   as series P began with `provenance`: what it already has of C6,
+   and whether to rebase it or re-apply it. V is on the way to C36, O
+   and F, so it holds up the most.
+4. *T or B,* after the merge.
+
+Series M needs Steve's answer to Q24 first.
+
+Practice learned in series P, for whoever resumes: stage files by
+name (`git add src/rocq` picks up the untracked trial file
+`Theory/MemRel/AngelTrial.v`, which must not enter a series, and which
+no longer compiles after C50); build the file being edited alone with
+a limit of a couple of minutes before its dependents; do not close a
+goal with `eauto` where a relation or an instance is left for the
+search to guess.
+
+## The plan as first written (2026-12-16)
+
+*Kept for the record; items 1 and 2 are done or under way, see the
+status section.*
+
+The integration line is the branch `extcall-state`. Nothing was pending
 there: the notes, `full_obs` and, in the ctrees library, `wsim_br` (C3)
 were committed on 2026-12-16.
 
