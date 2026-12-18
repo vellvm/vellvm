@@ -278,6 +278,19 @@ Section withParams.
     | _ => raise FK_unclassified "address_one_library_function: invalid address, should not happen."
     end.
 
+  (** The names of the functions that a program defines. *)
+  Definition defined_functions (mcfg : CFG.mcfg dtyp) : list function_id :=
+    List.map (fun df => dc_name (df_prototype df)) (m_definitions mcfg).
+
+  (** The functions that a program declares and that are given a meaning
+      by their name, not by a definition of the program: the library
+      functions, and the intrinsics that are supported nowhere (see
+      [unsupported_intrinsics]). *)
+  Definition named_functions (mcfg : CFG.mcfg dtyp)
+    : list (function_id * function_denotation) :=
+    library_functions (m_declarations mcfg)
+    ++ unsupported_intrinsics (defined_functions mcfg) (m_declarations mcfg).
+
   (**
    We are now ready to define our semantics. Guided by the events and handlers,
    we work in layers: the first layer is defined as the uninterpreted [ctree]
@@ -309,7 +322,7 @@ Section withParams.
              (mcfg : CFG.mcfg dtyp) : MCFGtop dvalue :=
     build_global_environment mcfg ;;
     'defns <- map_monad address_one_function (m_definitions mcfg) ;;
-    'libraries <- map_monad address_one_library_function (library_functions (m_declarations mcfg));;
+    'libraries <- map_monad address_one_library_function (named_functions mcfg) ;;
     'addr <- gread entry ;;
     'rv <- denote_mcfg (fn_table_of_list (defns ++ libraries)) ret_typ addr args;;
     match rv with

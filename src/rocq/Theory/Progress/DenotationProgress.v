@@ -374,6 +374,9 @@ Section Denotation.
     - intros [|]; cbn; auto.
   Qed.
 
+  Lemma good_unsupported_intrinsic s : good_den (unsupported_intrinsic s).
+  Proof. unfold good_den, unsupported_intrinsic. ns_auto. Qed.
+
   Lemma good_library_functions decls :
     Forall (fun p => good_den (snd p)) (library_functions decls).
   Proof.
@@ -382,6 +385,16 @@ Section Denotation.
     cbn in HIn. destruct HIn as [<- | [<- | []]]; cbn.
     - apply good_puts.
     - apply good_putchar.
+  Qed.
+
+  Lemma good_unsupported_intrinsics defined decls :
+    Forall (fun p => good_den (snd p)) (unsupported_intrinsics defined decls).
+  Proof.
+    unfold unsupported_intrinsics. apply Forall_flat_map, Forall_forall.
+    intros d _. destruct (unknown_intrinsic (dc_name d)); [| constructor].
+    match goal with |- context [if ?b then _ else _] => destruct b end;
+      constructor; cbn; auto.
+    apply good_unsupported_intrinsic.
   Qed.
 
   (** *** The table of functions *)
@@ -481,15 +494,21 @@ Section TopLevel.
     apply good_function_entry, good_denote_function.
   Qed.
 
-  Lemma good_address_one_library_function decls p :
-    In p (library_functions decls) ->
+  Lemma good_named_functions mcfg :
+    Forall (fun p => good_den (snd p)) (named_functions mcfg).
+  Proof.
+    apply Forall_app; split;
+      [apply good_library_functions | apply good_unsupported_intrinsics].
+  Qed.
+
+  Lemma good_address_one_library_function p :
+    good_den (snd p) ->
     nostuck ch_draw (fun p => good_den (snd p)) (address_one_library_function p).
   Proof.
     intros HIn. unfold address_one_library_function. destruct p as [fid den].
     eapply nostuck_bind_weak; [ns_auto |].
     intros fv. destruct fv as [[] | |]; try (apply nostuck_vis; intros []).
-    apply good_function_entry.
-    exact (proj1 (Forall_forall _ _) (good_library_functions decls) _ HIn).
+    apply good_function_entry. exact HIn.
   Qed.
 
   Lemma ns_denote_vellvm ret_typ entry args mcfg :
@@ -501,8 +520,9 @@ Section TopLevel.
       [apply ns_map_monad_post; intros; apply good_address_one_function |].
     intros defns Hdefns.
     eapply nostuck_bind;
-      [apply ns_map_monad_post; intros;
-       eapply good_address_one_library_function; eassumption |].
+      [apply ns_map_monad_post; intros p HIn;
+       apply good_address_one_library_function;
+       exact (proj1 (Forall_forall _ _) (good_named_functions mcfg) p HIn) |].
     intros libs Hlibs.
     eapply nostuck_bind_weak; [ns_auto |]. intros addr.
     eapply nostuck_bind_weak; [| ns_auto].

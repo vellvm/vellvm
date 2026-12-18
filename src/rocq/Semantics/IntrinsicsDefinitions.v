@@ -388,6 +388,21 @@ Definition is_intrinsic (id : function_id) : bool :=
   | _ => false
   end.
 
+(** Is the name one of an intrinsic that Vellvm does not know?  The prefix
+    [llvm.] is reserved for intrinsics (LangRef, "Intrinsic Functions"), so
+    the name says that it is one; [is_intrinsic] says more, that Vellvm has
+    a semantics for it.  [malloc] and [free] are known and are not
+    intrinsic names. *)
+Definition unknown_intrinsic (id : function_id) : option string :=
+  match id with
+  | Name s =>
+      match strip_prefix "llvm." s, lookup_intrinsic s with
+      | Some _, None => Some s
+      | _, _ => None
+      end
+  | _ => None
+  end.
+
 Definition intrinsic_exp {T} (e:exp T) : option string :=
   match e with
   | EXP_Ident (ID_Global (Name s)) =>

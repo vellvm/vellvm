@@ -143,4 +143,44 @@ Section withParams.
       (* if we have many builtins, pull out this List.map to a let-bind for explicit optimization *)
       _LIBRARIES.
 
+  (** * Intrinsics that Vellvm does not support
+
+      The meaning of a call to an intrinsic [llvm.x] is looked for in three
+      places, in this order.
+
+      1. In Rocq: [llvm.x] is in [intrinsic_table].  The call is an
+         [Intrinsic] event ([Denotation.v] tests [intrinsic_exp] first).
+      2. In LLVM IR: a module of the program, such as a library it is
+         linked with, defines [llvm.x].  The call is a call of that
+         definition, as of any function, so that an intrinsic that can be
+         written in LLVM IR does not have to be part of the semantics.
+      3. Nowhere.  The intrinsic is not an external function: what it does
+         is fixed by LLVM, and no environment may answer for it.  So it is
+         given a meaning here, and the meaning is a failure, of the kind
+         "unsupported".
+
+      The failure is at the call: a module that declares such an intrinsic
+      and never reaches a call to it runs as before.
+
+      [unsupported_intrinsics defined decls] lists the names of the third
+      case: those that are declared, are names of intrinsics that are not
+      in the table ([unknown_intrinsic]), and are not among [defined], the
+      names the program defines. *)
+  Definition unsupported_intrinsic (s : string) : function_denotation :=
+    fun (_ : cconv) (_ : dtyp) (_ : list (dtyp * dvalue)) =>
+      raise FK_unsupported
+        ("call to the intrinsic " ++ s ++ ", which Vellvm does not support.").
+
+  Definition unsupported_intrinsics
+    (defined : list function_id) (decls : list (declaration dtyp)) :
+    list (function_id * function_denotation) :=
+    flat_map (fun d =>
+                match unknown_intrinsic (dc_name d) with
+                | Some s =>
+                    if existsb (fun n => Rocqlib.proj_sumbool (Syntax.AstLib.RawIDOrd.eq_dec n (dc_name d))) defined
+                    then []
+                    else [(dc_name d, unsupported_intrinsic s)]
+                | None => []
+                end) decls.
+
 End withParams.

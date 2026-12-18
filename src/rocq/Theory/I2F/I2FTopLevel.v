@@ -479,6 +479,24 @@ Section I2F.
     (fun (x : function_id * @function_denotation PF) (y : function_id * @function_denotation PI) =>
        fst x = fst y /\ F2I_fd (dl := dl) (snd x) (snd y)).
 
+  (* a source that fails is a cut *)
+  Lemma F2I_unsupported_intrinsic s :
+    F2I_fd (dl := dl) (unsupported_intrinsic (Pa := PF) s) (unsupported_intrinsic (Pa := PI) s).
+  Proof.
+    intros cc dt args args' _. unfold unsupported_intrinsic, F2I_cfg, raise, trigger_cast'.
+    apply wsim_ub_vis. exact I.
+  Qed.
+
+  Lemma F2I_unsupported_intrinsics defined decls :
+    Forall2 LR (unsupported_intrinsics (Pa := PF) defined decls)
+      (unsupported_intrinsics (Pa := PI) defined decls).
+  Proof.
+    unfold unsupported_intrinsics. induction decls as [| d decls IH]; cbn; [constructor |].
+    destruct (unknown_intrinsic (dc_name d)); cbn; [| exact IH].
+    match goal with |- context [if ?b then _ else _] => destruct b end; cbn; [exact IH |].
+    constructor; [| exact IH]. split; [reflexivity | apply F2I_unsupported_intrinsic].
+  Qed.
+
   Lemma F2I_library_functions decls :
     Forall2 LR (library_functions (Pa := PF) decls) (library_functions (Pa := PI) decls).
   Proof.
@@ -487,6 +505,12 @@ Section I2F.
       repeat first [ apply Forall2_nil
                    | apply Forall2_cons;
                      [split; [reflexivity | first [apply F2I_puts | apply F2I_putchar]] |] ].
+  Qed.
+
+  Lemma F2I_named_functions m :
+    Forall2 LR (named_functions (Pa := PF) m) (named_functions (Pa := PI) m).
+  Proof.
+    apply Forall2_app; [apply F2I_library_functions | apply F2I_unsupported_intrinsics].
   Qed.
 
   (** ** The program *)
@@ -503,7 +527,7 @@ Section I2F.
       [apply F2I_top_map_monad; intros; apply F2I_address_one_function |].
     intros defs defs' Hdefs.
     eapply F2I_top_bind.
-    { eapply F2I_t_map_monad2 with (RA := LR); [apply F2I_library_functions |].
+    { eapply F2I_t_map_monad2 with (RA := LR); [apply F2I_named_functions |].
       intros [fid d] [fid' d'] [E Hd]; cbn in E, Hd; subst.
       apply F2I_address_one_library_function. exact Hd. }
     intros libs libs' Hlibs.
