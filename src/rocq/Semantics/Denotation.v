@@ -413,7 +413,7 @@ Section Denotation.
         dcond <- denote_exp (Some dt) cnd ;;
         v1    <- denote_exp (Some dt1) op1 ;;
         v2    <- denote_exp (Some dt2) op2 ;;
-        lift (eval_select dcond dt1 v1 v2)
+        lift (eval_select dt dcond dt1 dt2 v1 v2)
 
     | EXP_Metadata md =>
         (* METADATA TODO - it isn't clear what the denotations should be *)

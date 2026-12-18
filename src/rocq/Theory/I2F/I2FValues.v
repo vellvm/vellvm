@@ -3025,77 +3025,42 @@ Proof.
     repeat (break_goal_fast; cbn); auto.
 Qed.
 
-Lemma I2F_eval_select dt a1 a2 a3 b1 b2 b3 :
+Lemma I2F_eval_select ct dt dt' a1 a2 a3 b1 b2 b3 :
   I2F_dvalue b1 a1 ->
   I2F_dvalue b2 a2 ->
   I2F_dvalue b3 a3 ->
-  eou_rel I2F_dvalue (eval_select b1 dt b2 b3) (eval_select a1 dt a2 a3).
+  eou_rel I2F_dvalue (eval_select ct b1 dt dt' b2 b3) (eval_select ct a1 dt dt' a2 a3).
 Proof.
-  intros R1 R2 R3.
-  inversion R1; subst; cbn; try ((repeat constructor); eauto; fail).
-  - (* Base condition: poison selects poison at the result type *)
-    match goal with
-    | HB : I2F_dvalue_base _ _ |- _ => pose proof HB as HB'; inversion HB; subst
-    end;
-      cbn -[poison_of_dtyp eval_select_base_dvalue];
-      first [ constructor; apply I2F_poison_of_dtyp
-            | now apply I2F_eval_select_base_dvalue ].
-  - (* Vector of conditions *)
-    match goal with v : bool |- _ => destruct v end; cbn;
-      [| repeat constructor; eauto].
-    destruct dt as [ ? | ? ? | [|] sz t ]; cbn; try (repeat constructor).
+  intros R1 R2 R3. unfold eval_select.
+  destruct (select_supported ct dt dt'); [| apply ER_err].
+  destruct ct as [ ? | ? ? | [|] sz t ].
+  3: { (* a vector of conditions: the three operands expand to related lanes *)
+    pose proof (I2F_vector_elts sz R1) as V1.
+    pose proof (I2F_vector_elts sz R2) as V2.
+    pose proof (I2F_vector_elts sz R3) as V3.
+    destruct (vector_elts sz a1), (vector_elts sz b1); try contradiction; try apply ER_err.
+    destruct (vector_elts sz a2), (vector_elts sz b2); try contradiction; try apply ER_err.
+    destruct (vector_elts sz a3), (vector_elts sz b3); try contradiction; try apply ER_err.
     eapply eou_rel_bind;
       [eapply eou_rel_map_monad2;
        [eauto | intros; apply I2F_dvalue_to_dvalue_base; auto]|].
     intros cs cs' FCS.
-    inversion R2; subst; cbn; try (repeat constructor).
-    + (* v1 base *)
-      match goal with
-      | HB : I2F_dvalue_base _ _ |- _ =>
-          inversion HB; subst; cbn; try (repeat constructor)
-      end.
-      inversion R3; subst; cbn; try (repeat constructor).
-      * match goal with
-        | HB : I2F_dvalue_base _ _ |- _ =>
-            inversion HB; subst; cbn; repeat constructor
-        end.
-      * match goal with v : bool |- _ => destruct v end; cbn;
-          [| repeat constructor].
-        eapply eou_rel_bind.
-        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
-          - eapply Forall2_combine; [eassumption|].
-            eapply Forall2_combine; [apply Forall2_repeat; auto | eassumption].
-          - intros c p c' p' HC HP;
-              destruct p as [x y], p' as [x' y'], HP as [HX HY]; cbn.
-            apply I2F_eval_select_base_dvalue; auto. }
-        intros; constructor; apply I2F_canonicalize_agg; auto.
-    + (* v1 vector *)
-      match goal with v : bool |- _ => destruct v end; cbn;
-        [| repeat constructor].
-      inversion R3; subst; cbn; try (repeat constructor).
-      * match goal with
-        | HB : I2F_dvalue_base _ _ |- _ =>
-            inversion HB; subst; cbn; try (repeat constructor)
-        end.
-        eapply eou_rel_bind.
-        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
-          - eapply Forall2_combine; [eassumption|].
-            eapply Forall2_combine; [eassumption | apply Forall2_repeat; auto].
-          - intros c p c' p' HC HP;
-              destruct p as [x y], p' as [x' y'], HP as [HX HY]; cbn.
-            apply I2F_eval_select_base_dvalue; auto. }
-        intros; constructor; apply I2F_canonicalize_agg; auto.
-      * match goal with v : bool |- _ => destruct v end; cbn;
-          [| repeat constructor].
-        eapply eou_rel_bind.
-        { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
-          - eapply Forall2_combine; [eassumption|].
-            eapply Forall2_combine; eassumption.
-          - intros c p c' p' HC HP;
-              destruct p as [x y], p' as [x' y'], HP as [HX HY]; cbn.
-            apply I2F_eval_select_base_dvalue; auto. }
-        intros; constructor; apply I2F_canonicalize_agg; auto.
+    eapply eou_rel_bind.
+    { eapply eou_rel_vec_loop with (RB := prod_rel I2F_dvalue I2F_dvalue).
+      - eapply Forall2_combine; [eassumption|].
+        eapply Forall2_combine; eassumption.
+      - intros c p c' p' HC HP;
+          destruct p as [x y], p' as [x' y'], HP as [HX HY]; cbn.
+        apply I2F_eval_select_base_dvalue; auto. }
+    intros; constructor; apply I2F_canonicalize_agg; auto. }
+  (* a scalar condition: poison selects poison at the type of the arms *)
+  all: inversion R1; subst; try apply ER_err;
+    match goal with
+    | HB : I2F_dvalue_base _ _ |- _ => pose proof HB as HB'; inversion HB; subst
+    end;
+    first [ constructor; apply I2F_poison_of_dtyp
+          | now apply I2F_eval_select_base_dvalue ].
 Qed.
-    
+
 
 End I2FValues.
