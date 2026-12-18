@@ -8,9 +8,10 @@ reasoning as it was written, and the decision log is unchanged apart
 from one cross-reference. One inconsistency was found in the process
 and resolved by decision 25.
 
-*Added 2026-12-17:* one question is open again, Q24, on the rule for
+*Added 2026-12-17:* one question was open again, Q24, on the rule for
 realizing an addressless block (the coexistence constraint; end of
-O10). It bears on C28 only. Also added that day: decision 33 and O14,
+O10). It bears on C28 only, and was answered on 2026-12-18 (decision
+36). Also added that day: decision 33 and O14,
 on what the pointer made by `inttoptr` holds, with two open questions,
 Q25 and Q26, both answered the same day (decisions 35 and 34).
 
@@ -1515,9 +1516,10 @@ offset.
   addresses (a block and an offset on one side; the same, or a
   constant, on the other). Realization picks an address that is free,
   aligned and consistent with the record.
-  *Open (Q24, 2026-12-17):* whether it must also avoid the addresses
-  that other blocks held while this one was alive; see "the
-  coexistence constraint" at the end of this section.
+  *Decided (Q24, decision 36):* it must also avoid the addresses that
+  other blocks held while this one was alive; see "the coexistence
+  constraint" at the end of this section, which also changes the
+  record in three ways.
 - *Every "unequal" is recorded,* including between two distinct live
   blocks, where it is physically forced. This is for dangling
   pointers: a pointer into a freed block that never had an address can
@@ -1735,7 +1737,8 @@ model of the source the ghost model has fewer behaviours and justifies
 fewer passes, and the proof of `mem2reg` is the same in both ("this
 block is never realized").
 
-*Where the two differ, and the coexistence constraint (Q24, open).*
+*Where the two differ, and the coexistence constraint (Q24, decided:
+decision 36).*
 They differ only in the runs where realization takes an address that
 another block held while this one was alive:
 
@@ -1780,13 +1783,56 @@ many constraints, so an address always exists.
   (O1, "address reuse across lifetimes"). That is correct if LLVM
   fixes the address of a block at its allocation, which is what these
   notes have assumed.
-- *To check before deciding:* what Kang et al. do at realization, and
-  whether LLVM sinks an `alloca` past a deallocation anywhere
-  (`CodeExtractor` moves allocas into an outlined region, from memory).
+- *Checked (2026-12-18):* LLVM does sink an `alloca` past whatever
+  lies between it and an outlined region (`CodeExtractor.cpp`,
+  "Sinking alloca"). The LangRef, on the other hand, takes the side of
+  moving the observation: of an object that is not alive it says that
+  `getelementptr`, `ptrtoint` and `icmp` "return a valid result. This
+  explains code motion of these instructions across operations that
+  impact the object's lifetime", and of a second `lifetime.start` that
+  it "does not change the address of the object". The two are duals
+  and one model cannot justify both; see `langref-questions.md`, the
+  first entry. *Not checked:* what Kang et al. do at realization.
 
-*Recommendation, not yet a decision:* keep late realization as the
-realization for C28, add the coexistence constraint, and word the
-specification with the guess.
+*Decided (decision 36, 2026-12-18):* late realization is the
+realization for C28, with the coexistence constraint, and the
+specification is worded with the guess. What the decision fixes about
+the rule:
+
+- *Coexistence is from allocation to deallocation,* not between
+  lifetime markers: the LangRef gives a stack object one address for
+  all its lifetimes.
+- *The record holds extents, not points.* Two blocks that coexist do
+  not overlap, which is a constraint on two intervals with their
+  sizes; a disequality of two addresses is the case of the comparisons
+  with null and with integers.
+- *It stops at death.* A block that was never realized and is freed
+  keeps the constraints it had. A dangling pointer into it can still
+  be compared and cast, and its address must avoid what the block
+  coexisted with, but may overlap what was allocated after it died, as
+  on a machine that reuses addresses.
+- *It subsumes one rule of decision 30.* "Every unequal between two
+  distinct live blocks is recorded" follows from coexistence. What is
+  left to record explicitly is the answers to comparisons with null,
+  with a pointer made from an integer, and with a dangling pointer.
+- *How it is kept* is for the implementation; the candidate is a log
+  of the extents placed, with a time, and for each addressless block
+  the times of its allocation and of its death. The answers to the
+  choice of realization then depend on that log, which `choice_ok`
+  can read since C50.
+- *What the interpreter does* need not change: placing a block at its
+  allocation is a run of this model.
+
+*What is given up:* a pass that moves an allocation later, past a
+deallocation, when the address of the block is observed; so
+`CodeExtractor`'s sinking of an `alloca` needs the side condition that
+the address is not observed, or is not a refinement in that corner.
+Stack colouring is a pass of code generation and is not judged by this
+model. *What is owed:* the conjecture above, that the model has
+exactly the runs of the ghost model that are not stuck, stated in Rocq
+early in series M, since a wrong detail of the rule would show there;
+and the clause about the record in the convention of decision 28,
+whose shape is not worked out.
 
 ### O11. The reference definition
 
@@ -2154,7 +2200,7 @@ decisions of section 10.
 | Q21 | Exposure elision | questions match directionally; passes must not reduce exposure; the narrow case open | 24 |
 | Q22 | `volatile`; unknown intrinsics | left out; fail as unsupported | 9 |
 | Q23 | Erase all provenance at the boundary? | yes; reconstructed as for `inttoptr` | 14 |
-| Q24 | Must realization avoid the addresses that other blocks held while the block was alive (the coexistence constraint)? | **open**; recommended yes (O10, "The ghost as a guess at the allocation") | |
+| Q24 | Must realization avoid the addresses that other blocks held while the block was alive (the coexistence constraint)? | yes, from allocation to deallocation; the record holds extents and stops at death | 36 |
 | Q25 | May a block of size 0 start at the address where another live block starts? | on the stack yes, as the LangRef has it; on the heap no: an empty heap block is placed as a block of size 1 | 35 |
 | Q26 | What do the lifetime markers do through a pointer that no `alloca` gave? | ill-formed, at both levels, as the LangRef has it | 34 |
 
@@ -2562,6 +2608,19 @@ what it changes in this file.
     later object is placed over the start of a heap block.
     Reasoning in O14. Changes: C50; C49.
 
+36. **2026-12-18. The coexistence constraint (Q24).** An addressless
+    block is realized at an address that no other block occupied at
+    any time between its allocation and its deallocation. So the
+    model has no run in which two blocks that were alive together
+    have the same address, and moving an observation of an address
+    later, past a `free` or a call, is a refinement, as the LangRef
+    says it is. Given up: moving an allocation later past a
+    deallocation when the address is observed. The record of decision
+    30 changes with it: it holds extents, it stops growing when the
+    block dies, and the disequalities between live blocks need not be
+    recorded. Reasoning, and what is still owed, at the end of O10.
+    Changes: C28.
+
 ## 11. Proposed changes to Vellvm
 
 Changes to the Rocq development (and the ctrees library) that go with
@@ -2643,7 +2702,7 @@ while stage 1 is under way.
 
 | | Change | Depends on | State |
 |---|---|---|---|
-| C28 | A memory model that justifies `mem2reg` and the removal of dead allocations, of an unused `malloc` as of a dead `alloca`, by one mechanism, and with them the elision of exposure for a block whose address is never observed (decision 24). Direction (decision 26): blocks with no address until it is observed, after Kang et al.; pointer comparisons as in decision 30 (recorded disequalities; O10); twin allocation as the alternative. With the convention of decision 28 this is what `mem2reg` needs. Directly after C19, and designed with it. The rule for realization waits for Q24 (the coexistence constraint). | decisions 11, 26 and 29 | decided; stage 1b; Q24 open |
+| C28 | A memory model that justifies `mem2reg` and the removal of dead allocations, of an unused `malloc` as of a dead `alloca`, by one mechanism, and with them the elision of exposure for a block whose address is never observed (decision 24). Direction (decision 26): blocks with no address until it is observed, after Kang et al.; pointer comparisons as in decision 30 (recorded disequalities; O10); twin allocation as the alternative. With the convention of decision 28 this is what `mem2reg` needs. Directly after C19, and designed with it. The rule for realization has the coexistence constraint (decision 36). | decisions 11, 26, 29 and 36 | decided; stage 1b |
 | C45 | Functions as blocks of their own kind (not readable, not writable, never freed), in place of the `alloca` of a pointer-sized block in `allocate_declaration`; the function table keyed by allocation id and `lookup_defn` by provenance, a call through any other pointer being UB; function addresses unrealized until observed. | decision 31; C19 for the lookup by provenance, C28 for the unrealized addresses | decided; the block kind and the lookup with stage 1, the rest with stage 1b |
 
 ### Stage 2: the boundary

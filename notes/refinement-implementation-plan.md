@@ -107,7 +107,7 @@ after that is the plan as first written, kept for the record.
 | P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
-| M | not started | waits for Q24; no Rocq sketch yet |
+| M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
 | V | not started | begins with a reading of the `value-refinement` branch; then C6, then C36 |
 | W | not started | C51 |
 | R, O, F, D, L | not started | as in the order table |
@@ -395,7 +395,8 @@ the finite model, not about series P.
 
 **Open questions for Steve.**
 
-- Q24, the coexistence constraint on realization; C28 waits for it.
+- *Answered 2026-12-18 (decision 36):* Q24, the coexistence
+  constraint on realization. Yes, from allocation to deallocation.
 - Whether to rename the event `Alloca` to `Alloc`, now that it also
   makes globals and functions.
 - Whether `place_kind` (`PK_stack`, `PK_heap`) should give way to
@@ -429,7 +430,14 @@ would take them:
    and F, so it holds up the most.
 4. *T or B,* after the merge.
 
-Series M needs Steve's answer to Q24 first.
+Series M has Steve's answer to Q24 (decision 36), so it is unblocked.
+It should begin by stating, in Rocq, that the model with late
+realization has exactly the runs of the ghost model that are not
+stuck.
+
+Places where the LangRef, the provenance RFC or what `clang` does are
+ambiguous or disagree are collected in `langref-questions.md`; add to
+it when one is met.
 
 Practice learned in series P, for whoever resumes: stage files by
 name (`git add src/rocq` picks up the untracked trial file
