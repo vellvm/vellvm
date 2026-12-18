@@ -44,10 +44,10 @@ From Vellvm Require Import
 
 (** ** The choices of the memory model
 
-    A branch of [MemB] carries the part of the state its answers depend on,
-    and its answer type is the set of acceptable answers (a value with a
-    proof).  So a scheduler needs no state of its own, and cannot give an
-    answer the model does not allow.
+    There is one branch for every demonic choice of [memS].  It carries
+    the state, and its answer type is the set of answers that the state
+    allows (a value with a proof).  So a scheduler needs no state of its
+    own, and cannot give an answer the model does not allow.
 
     The angelic choice of [memS], the provenance of an [inttoptr]
     pointer ([Aexposed_prov]), is no branch: in the model it is an event
@@ -101,14 +101,36 @@ Section MemB.
     | NoPlace => True
     end.
 
+  Definition state_mem (σ : state) : memory :=
+    σ.(state_memory_stack).(Memory_stack_memory).
+
+  Definition with_provenance (σ : state) (p : provenance) : state :=
+    {| state_memory_stack := σ.(state_memory_stack) ;
+       state_provenance := p ;
+       state_allocs := σ.(state_allocs) ;
+       state_exposed_candidates := σ.(state_exposed_candidates) |}.
+
+  (** The answers that the state [σ] allows to the choice [c]: any free
+      address, any placement the memory allows, any provenance not used
+      so far. *)
+  Definition choice_ok (c : memC) : state -> @memCType provenance c -> Prop :=
+    match c with
+    | Cnext_key size align => fun σ z => key_ok (state_mem σ) size align z
+    | Cplace _ size align => fun σ a => place_ok (state_mem σ) size align a
+    | Cfresh_prov => fun σ p => provenance_lt σ.(state_provenance) p
+    end.
+
+  (** What the answer does to the state: it remembers the last
+      provenance used, so that the next one differs from all the earlier
+      ones. *)
+  Definition choice_upd (c : memC) : @memCType provenance c -> state -> state :=
+    match c with
+    | Cfresh_prov => fun p σ => with_provenance σ p
+    | _ => fun _ σ => σ
+    end.
+
   Variant MemB : Type -> Type :=
-    (* the address of a new block, given the allocated memory *)
-    | NextKey (m : memory) (size align : N) : MemB {z : Z | key_ok m size align z}
-    (* where a new stack or heap object goes, given the allocated memory *)
-    | Place (k : place_kind) (m : memory) (size align : N)
-      : MemB {a : placement | place_ok m size align a}
-    (* a provenance not used so far, given the last one used *)
-    | FreshProv (cur : provenance) : MemB {p : provenance | provenance_lt cur p}.
+    | Choice (c : memC) (σ : state) : MemB {a : memCType c | choice_ok c σ a}.
 
   (** ** The angel of [inttoptr]
 
@@ -195,12 +217,6 @@ Section withParams.
       apply IM_greatest_key_none in GK. eapply GK; eauto.
   Qed.
 
-  Definition with_provenance (σ : state) (p : provenance) : state :=
-    {| state_memory_stack := σ.(state_memory_stack) ;
-       state_provenance := p ;
-       state_allocs := σ.(state_allocs) ;
-       state_exposed_candidates := σ.(state_exposed_candidates) |}.
-
   (** ** The trees of the memory monad
 
       The demonic choices of [memS] become choices of the tree: branches
@@ -221,17 +237,9 @@ Section withParams.
               | Merr s => raise s
               | Mget   k => memM_tree rd (k σ) σ
               | Mput σ' k => memM_tree rd (k tt) σ'
-              | Mchoose (Cnext_key size align) k =>
-                  z <- branch (NextKey σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
-                  memM_tree rd (k (proj1_sig z)) σ
-              | Mchoose (Cplace pk size align) k =>
-                  a <- branch (Place pk σ.(state_memory_stack).(Memory_stack_memory) size align) ;;
-                  memM_tree rd (k (proj1_sig a)) σ
-              (* the state remembers the last provenance used, so that the
-                 next one differs from all the earlier ones *)
-              | Mchoose Cfresh_prov k =>
-                  p <- branch (FreshProv σ.(state_provenance)) ;;
-                  memM_tree rd (k (proj1_sig p)) (with_provenance σ (proj1_sig p))
+              | Mchoose c k =>
+                  a <- branch (Choice c σ) ;;
+                  memM_tree rd (k (proj1_sig a)) (choice_upd c (proj1_sig a) σ)
               | Mangel a k =>
                   rd a _ σ (fun x σ' => memM_tree rd (k x) σ')
               end.
@@ -244,7 +252,7 @@ Section withParams.
       match a with
       | Aexposed_prov =>
           fun X σ k =>
-            v <- branch (FreshProv σ.(state_provenance)) ;;
+            v <- branch (Choice Cfresh_prov σ) ;;
             k (Datatypes.Some (proj1_sig v)) (with_prov_variable σ (proj1_sig v))
       end.
 
@@ -285,13 +293,15 @@ Section withParams.
     | _, _ => SS_place
     end.
 
-  Definition mem_answer (ss : stack_sched) : forall T, MemB T -> T :=
-    fun T c =>
-      match c with
-      | NextKey m size align =>
-          exist _ (next_key_with_alignment m align)
-            (next_key_with_alignment_ok m size align)
-      | Place k m size align =>
+  Definition choice_answer (ss : stack_sched) (c : memC)
+    : forall σ, {a : memCType c | choice_ok c σ a} :=
+    match c with
+    | Cnext_key size align =>
+        fun σ => exist _ (next_key_with_alignment (state_mem σ) align)
+                (next_key_with_alignment_ok (state_mem σ) size align)
+    | Cplace k size align =>
+        fun σ =>
+          let m := state_mem σ in
           let z := next_key_with_alignment m align in
           (* the bump allocator's address, if the object's addresses exist
              there; otherwise the allocation fails.  (It does not look for
@@ -302,9 +312,13 @@ Section withParams.
                 (conj (next_key_with_alignment_ok m size align) (conj lo hi))
           | _, _, _ => exist (place_ok m size align) NoPlace I
           end
-      | FreshProv cur =>
-          exist _ (next_provenance cur) (provenance_lt_next_provenance cur)
-      end.
+    | Cfresh_prov =>
+        fun σ => exist _ (next_provenance σ.(state_provenance))
+                (provenance_lt_next_provenance σ.(state_provenance))
+    end.
+
+  Definition mem_answer (ss : stack_sched) : forall T, MemB T -> T :=
+    fun T e => match e with Choice c σ => choice_answer ss c σ end.
 
   Definition mem_sched (ss : stack_sched) : MemB ~> ctree E B :=
     fun T c => Ret (mem_answer ss c).

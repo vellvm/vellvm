@@ -173,20 +173,23 @@ Section I2F.
     - pose proof (i2f_ms_memory (i2f_st_ms Hσ)) as Hmem.
       destruct c as [size align | pk size align |].
       + br_both. intros [z Hz].
-        eapply wsim_br_r with (x := exist _ z (I2F_key_ok Hmem Hz)).
+        eapply wsim_br_r
+          with (x := exist (choice_ok (Cnext_key size align) σ1) z (I2F_key_ok Hmem Hz)).
         apply IH; auto.
       + br_both. intros [a Ha].
-        eapply wsim_br_r with (x := exist _ a (I2F_place_ok _ _ _ Hmem Ha)).
+        eapply wsim_br_r
+          with (x := exist (choice_ok (Cplace pk size align) σ1) a
+                       (I2F_place_ok _ _ _ Hmem Ha)).
         apply IH; auto.
       + br_both. intros [p Hp].
         assert (Hp' : provenance_lt (state_provenance σ1) p)
           by (rewrite (i2f_st_prov Hσ); exact Hp).
-        eapply wsim_br_r with (x := exist _ p Hp').
+        eapply wsim_br_r with (x := exist (choice_ok Cfresh_prov σ1) p Hp').
         apply IH. destruct Hσ. constructor; cbn; auto.
     - destruct c; cbn. br_both. intros [p Hp].
         assert (Hp' : provenance_lt (state_provenance σ1) p)
           by (rewrite (i2f_st_prov Hσ); exact Hp).
-        eapply wsim_br_r with (x := exist _ p Hp').
+        eapply wsim_br_r with (x := exist (choice_ok Cfresh_prov σ1) p Hp').
         apply IH. now apply I2F_with_prov_variable.
   Qed.
 
