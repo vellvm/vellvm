@@ -96,6 +96,7 @@
 ./rocq/Theory/I2F/I2FBasics.v
 ./rocq/Theory/I2F/I2FDenotation.v
 ./rocq/Theory/I2F/I2FValues.v
+./rocq/Theory/I2F/I2FCanonical.v
 ./rocq/Theory/I2F/I2FExp.v
 ./rocq/Theory/I2F/I2FFreeze.v
 ./rocq/Theory/I2F/I2FAttributes.v
