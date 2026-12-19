@@ -113,6 +113,7 @@
 ./rocq/Theory/BytesMonotone.v
 ./rocq/Theory/MemRel/MemRel.v
 ./rocq/Theory/MemRel/MemRelModel.v
+./rocq/Theory/MemoryMonotone.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
