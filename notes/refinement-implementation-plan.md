@@ -108,7 +108,7 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | begun 2026-12-18 on `series-V-values`: the relation, its order laws, and the repairs of the semantics that the scalar operations need | the lemma that failure is decided by the type, then monotonicity of the scalar operations; the table below |
+| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions drafted | see "Expressions: four more repairs, and a draft proof" below; then instructions, handlers, top level |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -1003,8 +1003,88 @@ condition (`eval_select_typed`, the three element operations,
 cannot be written (the parser refuses them), so `agg_supported` and the
 base-element half of `vector_dtyp_ok` are exercised by no test.
 
-Next: the denotation after `Theory/I2F/I2FExp.v`, `I2FInstr.v` and
-`I2FDenotation.v`; then the handlers and the top level, with C26.
+*Expressions: four more repairs, and a draft proof* (2026-12-19;
+`5e2e5e64` the definitions, `72942a97` the tests, `ac692e02` the
+relations). Before the proof for `denote_exp` was
+written, its statement was run against the interpreter, a poison
+operand against a number in its place, and it failed in three more
+places; a fourth was found by reading. None is valid IR. Steve approved
+the repairs as shown, all by the same rule: the semantics decides from
+the types before it looks at an operand.
+
+- A nested operation used at another type than its result's
+  (`add i32 sitofp (i32 1 to float), %x`), and an aggregate literal
+  whose element types do not make up the type of use. `used_at top o`
+  tests it, and `denote_exp` makes the test before anything else.
+- An inserted element of another type than the field or lane:
+  `op_dtyp` gives such an `insertvalue` or `insertelement` no type, and
+  an instruction that defines a value of no type fails. By it an
+  `insertvalue` at a struct index out of range is a failure, where it
+  was undefined behaviour (two assertions of
+  `tests/ll/aggregate-failure-poison.ll` changed).
+- A metadata operand passed the value it wraps on at the type
+  `metadata`. Now its value is the placeholder `DVALUE_None`, which is
+  made a value of the type `metadata`; the wrapped value is evaluated
+  and dropped, and `METADATA_Null` is the placeholder too, where it was
+  a null pointer.
+
+The tree builds; `I2FExp.v` needed the new test threaded through and
+the metadata case redone. The suite passes 4171 of 4198, the same 27
+failures; `tests/ll/used-at-type.ll` adds 14 assertions.
+
+The label relations are in `Theory/DenotationRelations.v`, which Steve
+read before it went in. The proof for expressions is a draft,
+`notes/denotation-draft/ExpMonotone.v` (untracked; compiled by hand
+with `rocq compile -R rocq Vellvm ../notes/denotation-draft/ExpMonotone.v`
+from `src/`). The statement: the result of `denote_exp top o` is related at
+a type on both sides (`vat t`), the type of use when there is one and
+the type of the result of an operation otherwise. An answer of an event
+is related by `ref_to t`: the target's refines the source's and is of
+the type if the source's is, which is total on the target's side where
+`vat t` is not.
+
+Two more repairs came out of the proof, and Steve approved them the
+same day; neither was confirmed by a pair of programs.
+
+- `insertelement` converted the element to a base value before the
+  index was evaluated, so a target with an aggregate where the source
+  has poison failed one event earlier than the source. The element is
+  evaluated as the other operands are; the type test of the operation
+  covers it. The local definitions `denote_exp_base` and
+  `eval_texp_base` in `denote_exp` had no use left and are removed.
+- An array, vector, string or splat literal whose element type has a
+  `void` in it: the source's literal can be poison and of the type
+  where the target's is not. `lit_elts_at` and the splat case of
+  `used_at` ask for `NO_VOID` of the element type.
+
+A seventh change, on Steve's question whether globals should be read
+at a type: a global identifier and a `blockaddress` are used at the
+type of pointers, or at none (`used_at`). Every global is written with
+what an allocation answers, which the relation gives as a pointer if
+the source's is and no more, so a relation on globals at every type
+could not have been supplied at the write. The relation on globals is
+`ref_to` at the type of pointers (`gref`), and `GlobalE` is unchanged.
+No test relied on a global at another type.
+
+With them `denote_exp_mono` is proved in the draft, every case, with
+nothing admitted, from three hypotheses that are still to be proved.
+`freeze_mono`, after `I2FFreeze.v`. `bitcast_mono`: a bitcast through
+the bytes is monotone and gives a value of the target type; the first
+half is the stage of the bytes with its hypothesis `RP_bytes`, the
+second is the typing of what a read returns, which
+`MemoryBytesFacts.v` does not have at `iptr`. `gep_same_or_poison`:
+where the operands of `getelementptr` differ the source's result is
+poison, which the bounds check asks for.
+
+The suite is unchanged by the three (4171 of 4198, the same 27
+failures); they have no tests of their own.
+
+Next: the three hypotheses, `gep_same_or_poison` and `freeze_mono`
+first, and then `ExpMonotone.v` moves into `Theory/`; then
+instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
+handlers and the top level, with C26. The answers the memory gives are
+asked at their type (`ref_to`), for a load, an allocation, a conversion
+and a bounds check: the handlers will have to supply it.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
