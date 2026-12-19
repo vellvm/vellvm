@@ -741,3 +741,1091 @@ Section Write.
     unfold dvalue_to_memory_bytes. rewrite E. cbn. eexists; reflexivity.
   Qed.
 End Write.
+
+Section ReadMono.
+  Context {Pa : Params}.
+  Variable RP : ptr -> ptr -> Prop.
+
+  Abbreviation bit_refine := (bit_refine RP).
+  Abbreviation byte_refine := (byte_refine RP).
+  Abbreviation base_refine := (base_refine RP).
+  Abbreviation dvalue_refine := (dvalue_refine RP).
+
+  (* related pointers have one address *)
+  Hypothesis RP_addr : forall p' p, RP p' p -> ptr_to_int p' = ptr_to_int p.
+
+  (** ** Reading numbers
+
+      A number is read from the bits, whatever represents the bytes; and
+      bits that refine bits without poison have the same values. *)
+
+  Lemma byte_refine_bits b' b :
+    byte_refine b' b ->
+    Forall2 bit_refine (memory_byte_to_memory_bits b') (memory_byte_to_memory_bits b).
+  Proof. unfold ValueRefinement.byte_refine, bv_refine. now rewrite !byte_bits. Qed.
+
+  Lemma byte_refine_wf b' b : byte_refine b' b -> memory_byte_wf b -> memory_byte_wf b'.
+  Proof.
+    intros F W. apply byte_refine_bits in F. apply Forall2_length in F.
+    rewrite (memory_byte_bits_length _ W) in F. destruct b'; cbn in *; auto.
+  Qed.
+
+  Lemma bytes_refine_wf : forall dbs' dbs,
+      Forall2 byte_refine dbs' dbs -> Forall memory_byte_wf dbs -> Forall memory_byte_wf dbs'.
+  Proof.
+    induction 1; intros W; inversion W; subst; constructor; eauto using byte_refine_wf.
+  Qed.
+
+  Lemma bits_to_bit_mono : forall bs' bs,
+      Forall2 bit_refine bs' bs ->
+      forall zs, map_monad memory_bit_to_bit bs = raise_ret (NoPois zs) ->
+            map_monad memory_bit_to_bit bs' = raise_ret (NoPois zs).
+  Proof.
+    induction 1 as [| b' b bs' bs Hb _ IH]; intros zs H; [exact H |].
+    rewrite map_monad_cons_EOUP in *.
+    destruct (map_monad_bit_ret bs) as [[zs0 |] E]; rewrite E in H;
+      [rewrite (IH _ E) |]; destruct Hb; cbn in *; try discriminate H;
+      try (rewrite (RP_addr ltac:(eassumption))); exact H.
+  Qed.
+
+  Lemma memory_bits_to_Z_mono bs' bs z :
+    Forall2 bit_refine bs' bs ->
+    memory_bits_to_Z bs = raise_ret (NoPois z) -> memory_bits_to_Z bs' = raise_ret (NoPois z).
+  Proof.
+    intros F H. unfold memory_bits_to_Z in *.
+    destruct (map_monad_bit_ret bs) as [[zs |] E]; cbn in H; rewrite E in H; cbn in H;
+      [| discriminate H].
+    cbn. rewrite (bits_to_bit_mono F E). exact H.
+  Qed.
+
+  Lemma unsigned_bit_repr (z : Z) :
+    (0 <= z < 2)%Z -> unsigned (repr z : @bit_int 1) = z.
+  Proof.
+    intros H. cbn [unsigned repr VInt_Bounded]. rewrite unsigned_repr_eq.
+    change (@modulus 1) with 2%Z. now apply Z.mod_small.
+  Qed.
+
+  (* the first [n] bits of an integer byte *)
+  Lemma BYTE_I_low_bits (y : @bit_int 8) (n : nat) :
+    (n <= 8)%nat ->
+    memory_bits_to_Z (List.map (fun i => Bit_bit (repr (extract_bit_vint y i))) (Nseq 0 n))
+    = raise_ret (NoPois (unsigned y mod 2 ^ Z.of_nat n)%Z).
+  Proof.
+    intros Hn.
+    rewrite <- (map_map (fun i => repr (extract_bit_vint y i) : @bit_int 1) (@Bit_bit Pa)).
+    rewrite memory_bits_to_Z_ints, map_map. do 2 f_equal.
+    rewrite (map_ext_in _ (fun i => ((unsigned y / 2 ^ Z.of_N i) mod 2)%Z)).
+    - rewrite concat_bits_Z_extract. cbn [Z.of_N]. now rewrite Z.pow_0_r, Z.div_1_r.
+    - intros i Hi. apply In_Nseq in Hi. rewrite extract_bit_vint_8 by lia.
+      apply unsigned_bit_repr. apply Z.mod_pos_bound. lia.
+  Qed.
+
+  Lemma bits_to_Z_of zs (bs : list memory_bit) :
+    map_monad memory_bit_to_bit bs = raise_ret (NoPois zs) ->
+    memory_bits_to_Z bs = raise_ret (NoPois (concat_bits_Z zs)).
+  Proof. intros E. unfold memory_bits_to_Z. cbn. rewrite E. reflexivity. Qed.
+
+  Lemma memory_byte_to_Z_bits (b : memory_byte) :
+    memory_byte_to_Z b = memory_bits_to_Z (memory_byte_to_memory_bits b).
+  Proof.
+    destruct b as [p i | y | bits]; cbn [memory_byte_to_Z]; [| | reflexivity].
+    - rewrite BYTE_Pointer_bits.
+      assert (E : forall l, map_monad memory_bit_to_bit (List.map (fun t => Bit_ptr p t) l)
+                       = raise_ret (NoPois (List.map (fun t => extract_bit_Z (ptr_to_int p) t) l))).
+      { induction l as [| t l IH]; [reflexivity |]. cbn [List.map].
+        rewrite map_monad_cons_EOUP, IH. reflexivity. }
+      erewrite bits_to_Z_of by apply E. do 2 f_equal.
+      rewrite (map_ext _ (fun t => ((ptr_to_int p / 2 ^ Z.of_N t) mod 2)%Z))
+        by (intros t; unfold extract_bit_Z; now rewrite Z.shiftr_div_pow2 by lia).
+      rewrite concat_bits_Z_extract, extract_byte_Z_spec. replace (Z.of_N (8 * i)) with (8 * Z.of_N i)%Z by lia. reflexivity.
+    - rewrite BYTE_I_bits, (BYTE_I_low_bits y (n := 8)) by lia.
+      pose proof (unsigned_range y) as R. change (@modulus 8) with 256%Z in R.
+      change (ret (unsigned y) : EOUP Z) with (raise_ret (NoPois (unsigned y)) : EOUP Z).
+      rewrite Z.mod_small; [reflexivity |]. cbn [unsigned VInt_Bounded]. cbn. lia.
+  Qed.
+
+  Lemma memory_byte_to_Z_mono b' b z :
+    byte_refine b' b ->
+    memory_byte_to_Z b = raise_ret (NoPois z) -> memory_byte_to_Z b' = raise_ret (NoPois z).
+  Proof.
+    intros F. rewrite !memory_byte_to_Z_bits. now apply memory_bits_to_Z_mono, byte_refine_bits.
+  Qed.
+
+  Lemma bytes_to_Z_mono : forall dbs' dbs,
+      Forall2 byte_refine dbs' dbs ->
+      forall zs, map_monad memory_byte_to_Z dbs = raise_ret (NoPois zs) ->
+            map_monad memory_byte_to_Z dbs' = raise_ret (NoPois zs).
+  Proof.
+    induction 1 as [| b' b dbs' dbs Hb _ IH]; intros zs H; [exact H |].
+    rewrite map_monad_cons_EOUP in *.
+    destruct (memory_byte_to_Z_ret b) as [[z |] Eb]; rewrite Eb in H; cbn in H; [| discriminate H].
+    destruct (map_monad_byte_to_Z_ret dbs) as [[zs0 |] E]; rewrite E in H; cbn in H;
+      [| discriminate H].
+    rewrite (memory_byte_to_Z_mono Hb Eb), (IH _ E). exact H.
+  Qed.
+
+  (* the last byte of an integer whose width is not a whole number of
+     bytes: only its low bits belong to the value *)
+  Lemma take_low_bits {A} (g : N -> A) (e : N) :
+    (e < 8)%N -> take e (List.map g (Nseq 0 8)) = List.map g (Nseq 0 (N.to_nat e)).
+  Proof.
+    intros H. destruct e as [| q]; [reflexivity |].
+    do 3 (destruct q as [q | q |]; try reflexivity); lia.
+  Qed.
+
+  Lemma concat_bytes_Z_mixed_last extra (b : memory_byte) :
+    (extra < 8)%N ->
+    concat_bytes_Z_mixed extra [b]
+    = memory_bits_to_Z (take extra (memory_byte_to_memory_bits b)).
+  Proof.
+    intros H. destruct b as [p i | y | bits]; try reflexivity.
+    cbn [concat_bytes_Z_mixed]. rewrite BYTE_I_bits, take_low_bits, BYTE_I_low_bits by lia.
+    rewrite N_nat_Z. reflexivity.
+  Qed.
+
+  Lemma concat_bytes_Z_mixed_mono extra : (extra < 8)%N ->
+    forall dbs' dbs, Forall2 byte_refine dbs' dbs ->
+    forall z, concat_bytes_Z_mixed extra dbs = raise_ret (NoPois z) ->
+         concat_bytes_Z_mixed extra dbs' = raise_ret (NoPois z).
+  Proof.
+    intros He. induction 1 as [| b' b dbs' dbs Hb F IH]; intros z H; [exact H |].
+    destruct F as [| b2' b2 dbs' dbs Hb2 F].
+    - rewrite concat_bytes_Z_mixed_last in * by exact He.
+      eapply memory_bits_to_Z_mono; [| exact H]. now apply Forall2_take, byte_refine_bits.
+    - rewrite concat_bytes_Z_mixed_cons2 in *.
+      destruct (memory_byte_to_Z_ret b) as [[zb |] Eb];
+        destruct (concat_bytes_Z_mixed_ret extra (b2 :: dbs)) as [[zr |] Er];
+        rewrite Eb, Er in H; try discriminate H.
+      rewrite (memory_byte_to_Z_mono Hb Eb), (IH _ Er). exact H.
+  Qed.
+
+  Lemma memory_bytes_to_int_mono sz dbs' dbs z :
+    Forall2 byte_refine dbs' dbs ->
+    memory_bytes_to_int sz dbs = raise_ret (NoPois z) ->
+    memory_bytes_to_int sz dbs' = raise_ret (NoPois z).
+  Proof.
+    intros F. unfold memory_bytes_to_int. destruct (negb _).
+    - apply concat_bytes_Z_mixed_mono; [apply N.mod_lt; lia | exact F].
+    - intros H. destruct (map_monad_byte_to_Z_ret dbs) as [[zs |] E]; cbn in H; rewrite E in H;
+        cbn in H; [| discriminate H].
+      cbn. rewrite (bytes_to_Z_mono F E). exact H.
+  Qed.
+
+  (** ** Reading a value of a base type *)
+
+  (* poison of the source is refined by whatever the target reads *)
+  Lemma read_base_top dbs' dbs t :
+    dtyp_base_readable t = true ->
+    memory_bytes_to_dvalue_base dbs t = raise_ret DVALUE_Poison ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' t) (memory_bytes_to_dvalue_base dbs t).
+  Proof.
+    intros R E. rewrite E. destruct (memory_bytes_to_dvalue_base_ok dbs' t R).
+    apply eou_rel_top; auto. constructor.
+  Qed.
+
+  Lemma absorb_pois_pois {A} (c : EOUP A) k :
+    c = raise_ret Pois -> absorb_pois c k = raise_ret DVALUE_Poison.
+  Proof. intros ->. reflexivity. Qed.
+
+  Lemma read_int_mono sz dbs' dbs :
+    Forall2 byte_refine dbs' dbs ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' (DTYPE_I sz))
+                        (memory_bytes_to_dvalue_base dbs (DTYPE_I sz)).
+  Proof.
+    intros F. destruct (memory_bytes_to_int_ret sz dbs) as [[z |] E].
+    - cbn [memory_bytes_to_dvalue_base]. rewrite E, (memory_bytes_to_int_mono sz F E). cbn.
+      repeat constructor.
+    - apply read_base_top; [reflexivity |]. cbn [memory_bytes_to_dvalue_base].
+      now apply absorb_pois_pois.
+  Qed.
+
+  Lemma read_bytes_Z_mono t dbs' dbs (k : list Z -> EOU dvalue_base) :
+    dtyp_base_readable t = true ->
+    Forall2 byte_refine dbs' dbs ->
+    (forall ds, memory_bytes_to_dvalue_base ds t = absorb_pois (map_monad memory_byte_to_Z ds) k) ->
+    (forall zs a, k zs = raise_ret a -> base_refine a a) ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' t) (memory_bytes_to_dvalue_base dbs t).
+  Proof.
+    intros R F U K. destruct (map_monad_byte_to_Z_ret dbs) as [[zs |] E].
+    - rewrite !U, E, (bytes_to_Z_mono F E). cbn. apply eou_rel_diag. apply K.
+    - apply read_base_top; [exact R |]. rewrite U. now apply absorb_pois_pois.
+  Qed.
+
+  (** ** Reading a pointer
+
+      Whether the bytes are those of one pointer is a question about the
+      bits and the addresses of the pointers in them. *)
+
+  Lemma valid_pointer_byte_bits p idx (b : memory_byte) :
+    valid_pointer_byte p idx (rebase_byte p b)
+    = valid_pointer_bits p (idx * 8) 0 (List.map (rebase_bit p) (memory_byte_to_memory_bits b)).
+  Proof.
+    destruct b as [q i | y | bits]; [| rewrite BYTE_I_bits; reflexivity | reflexivity].
+    rewrite BYTE_Pointer_bits, map_map. cbn [rebase_byte rebase_bit].
+    destruct (same_address p q) eqn:SA; cbn [valid_pointer_byte].
+    - destruct (eq_dec_ptr p p) as [_ | N]; [| contradiction].
+      destruct (N.eqb_spec idx i) as [-> | NE].
+      + symmetry. apply valid_pointer_bits_of_run; [| cbn; lia].
+        replace (i * 8 + 0)%N with (8 * i)%N by lia. generalize (8 * i)%N. generalize 8%nat.
+        induction n as [| n IH]; intros s; cbn [Nseq List.map all_pointer_bits_from];
+          [reflexivity |].
+        destruct (eq_dec_ptr p p); [| contradiction]. rewrite N.eqb_refl. cbn [andb].
+        replace (1 + s)%N with (N.succ s) by lia. apply IH.
+      + change (Nseq (8 * i) 8) with ((8 * i)%N :: Nseq (N.succ (8 * i)) 7).
+        cbn [List.map valid_pointer_bits]. destruct (eq_dec_ptr p p); [| contradiction].
+        destruct (N.eqb_spec (8 * i) (idx * 8 + 0)); [lia | reflexivity].
+    - destruct (eq_dec_ptr p q) as [-> | N];
+        [unfold same_address in SA; rewrite Z.eqb_refl in SA; discriminate SA |].
+      change (Nseq (8 * i) 8) with ((8 * i)%N :: Nseq (N.succ (8 * i)) 7).
+      cbn [List.map valid_pointer_bits]. destruct (eq_dec_ptr p q); [contradiction | reflexivity].
+  Qed.
+
+  Lemma valid_pointer_bits_mono p' p :
+    ptr_to_int p' = ptr_to_int p ->
+    forall bits' bits, Forall2 bit_refine bits' bits ->
+    forall base off v,
+      valid_pointer_bits p base off (List.map (rebase_bit p) bits) = raise_ret (NoPois v) ->
+      valid_pointer_bits p' base off (List.map (rebase_bit p') bits') = raise_ret (NoPois v).
+  Proof.
+    intros A. induction 1 as [| b' b bits' bits Hb _ IH]; intros base off v H; [exact H |].
+    destruct Hb as [b' | q' q j Hq | x]; cbn [List.map rebase_bit valid_pointer_bits] in *.
+    - discriminate H.
+    - assert (SA : same_address p' q' = same_address p q)
+        by (unfold same_address; now rewrite A, (RP_addr Hq)).
+      rewrite SA. destruct (same_address p q) eqn:Q; cbn [valid_pointer_bits] in *.
+      + destruct (eq_dec_ptr p p); [| contradiction]. destruct (eq_dec_ptr p' p'); [| contradiction].
+        destruct (N.eqb j (base + off)); [now apply IH | exact H].
+      + destruct (eq_dec_ptr p q) as [-> | _];
+          [unfold same_address in Q; rewrite Z.eqb_refl in Q; discriminate Q |].
+        destruct (eq_dec_ptr p' q') as [-> | _]; [| exact H].
+        unfold same_address in SA. rewrite Z.eqb_refl in SA. discriminate SA.
+    - exact H.
+  Qed.
+
+  Lemma valid_pointer_bytes_mono p' p :
+    ptr_to_int p' = ptr_to_int p ->
+    forall dbs' dbs, Forall2 byte_refine dbs' dbs ->
+    forall idx v,
+      valid_pointer_bytes p idx (List.map (rebase_byte p) dbs) = raise_ret (NoPois v) ->
+      valid_pointer_bytes p' idx (List.map (rebase_byte p') dbs') = raise_ret (NoPois v).
+  Proof.
+    intros A. induction 1 as [| b' b dbs' dbs Hb _ IH]; intros idx v H; [exact H |].
+    cbn [List.map] in *.
+    change (valid_pointer_bytes p idx (rebase_byte p b :: List.map (rebase_byte p) dbs))
+      with (w <- valid_pointer_byte p idx (rebase_byte p b) ;;
+            if w then valid_pointer_bytes p (1 + idx) (List.map (rebase_byte p) dbs) else ret false) in H.
+    change (valid_pointer_bytes p' idx (rebase_byte p' b' :: List.map (rebase_byte p') dbs'))
+      with (w <- valid_pointer_byte p' idx (rebase_byte p' b') ;;
+            if w then valid_pointer_bytes p' (1 + idx) (List.map (rebase_byte p') dbs') else ret false).
+    destruct (valid_pointer_byte_ret p idx (rebase_byte p b)) as [[w |] E]; rewrite E in H;
+      [| discriminate H].
+    pose proof E as E'. rewrite valid_pointer_byte_bits in E'.
+    eapply (valid_pointer_bits_mono) in E'; [| exact A | exact (byte_refine_bits Hb)].
+    rewrite <- valid_pointer_byte_bits in E'. rewrite E'.
+    destruct w; [apply IH; exact H | exact H].
+  Qed.
+
+  (* the pointer whose bytes these may be: that of the first bit *)
+  Definition first_ptr (dbs : list memory_byte) : option ptr :=
+    match dbs with
+    | b :: _ => match memory_byte_to_memory_bits b with
+              | Bit_ptr p _ :: _ => Some p
+              | _ => None
+              end
+    | [] => None
+    end.
+
+  Lemma memory_bytes_to_pointer_first dbs :
+    memory_bytes_to_pointer dbs
+    = match first_ptr dbs with
+      | Some p =>
+          v <- valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) ;;
+          if v then NoPois <$> int_to_ptr (ptr_to_int p) (bytes_prov p dbs)
+          else memory_bytes_to_address_ptr dbs
+      | None => memory_bytes_to_address_ptr dbs
+      end.
+  Proof.
+    destruct dbs as [| [p i | y | [| [] bits]] rest]; try reflexivity.
+  Qed.
+
+  (* the pointer at an address without provenance is related to itself *)
+  Hypothesis RP_nil : forall z, eou_rel RP (int_to_ptr z nil_prov) (int_to_ptr z nil_prov).
+  (* the pointers put together from related bytes are related *)
+  Hypothesis RP_bytes : forall p' p dbs' dbs,
+      RP p' p -> Forall2 byte_refine dbs' dbs ->
+      eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
+                 (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
+
+  Definition ptr_k (p : ptr) : EOU dvalue_base := ret (DVALUE_Pointer p).
+
+  Lemma ptr_read_rel (c' c : EOU ptr) :
+    eou_rel RP c' c ->
+    eou_rel base_refine (absorb_pois (NoPois <$> c') ptr_k) (absorb_pois (NoPois <$> c) ptr_k).
+  Proof. intros []; cbn; constructor. now constructor. Qed.
+
+  Lemma read_ptr_top dbs' dbs :
+    memory_bytes_to_pointer dbs = raise_ret Pois ->
+    eou_rel base_refine (absorb_pois (memory_bytes_to_pointer dbs') ptr_k)
+                        (absorb_pois (memory_bytes_to_pointer dbs) ptr_k).
+  Proof.
+    intros E. apply (read_base_top dbs' dbs DTYPE_Pointer); [reflexivity |].
+    cbn [memory_bytes_to_dvalue_base]. now apply absorb_pois_pois.
+  Qed.
+
+  Lemma read_address_mono dbs' dbs :
+    Forall2 byte_refine dbs' dbs ->
+    map_monad memory_byte_to_Z dbs <> raise_ret Pois ->
+    eou_rel base_refine (absorb_pois (memory_bytes_to_address_ptr dbs') ptr_k)
+                        (absorb_pois (memory_bytes_to_address_ptr dbs) ptr_k).
+  Proof.
+    intros F N. unfold memory_bytes_to_address_ptr.
+    destruct (map_monad_byte_to_Z_ret dbs) as [[zs |] E]; [| contradiction].
+    cbn. rewrite E, (bytes_to_Z_mono F E). cbn. apply ptr_read_rel, RP_nil.
+  Qed.
+
+  Lemma address_pois dbs :
+    map_monad memory_byte_to_Z dbs = raise_ret Pois ->
+    memory_bytes_to_address_ptr dbs = raise_ret Pois.
+  Proof. intros E. unfold memory_bytes_to_address_ptr. cbn. rewrite E. reflexivity. Qed.
+
+  Lemma first_ptr_some dbs' dbs p :
+    Forall2 byte_refine dbs' dbs -> first_ptr dbs = Some p ->
+    exists p', first_ptr dbs' = Some p' /\ RP p' p.
+  Proof.
+    intros F H. destruct F as [| b' b dbs' dbs Hb _]; [discriminate H |].
+    unfold first_ptr in *. apply byte_refine_bits in Hb.
+    destruct (memory_byte_to_memory_bits b) as [| [q j | | x] l]; try discriminate H.
+    inversion H; subst. inversion Hb as [| ? ? ? ? Hbit _ EQ]; subst.
+    inversion Hbit; subst. eexists. split; [reflexivity | assumption].
+  Qed.
+
+  Lemma first_ptr_none dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs -> first_ptr dbs = None ->
+    first_ptr dbs' = None \/ map_monad memory_byte_to_Z dbs = raise_ret Pois.
+  Proof.
+    intros W F H. destruct F as [| b' b dbs' dbs Hb _]; [now left |].
+    inversion W as [| ? ? Wb _]; subst.
+    pose proof (memory_byte_bits_length _ Wb) as L.
+    pose proof (memory_byte_to_Z_bits b) as EZ.
+    unfold first_ptr in *. apply byte_refine_bits in Hb.
+    destruct (memory_byte_to_memory_bits b) as [| [q j | | x] l]; try discriminate.
+    - right. rewrite map_monad_cons_EOUP, EZ. reflexivity.
+    - left. inversion Hb as [| ? ? ? ? Hbit _ EQ]; subst. inversion Hbit; subst. reflexivity.
+  Qed.
+
+  Lemma bind_nopois {A B} (a : A) (k : A -> EOUP B) :
+    (x <- (raise_ret (NoPois a) : EOUP A) ;; k x) = k a.
+  Proof. reflexivity. Qed.
+
+  Lemma bind_pois {A B} (k : A -> EOUP B) :
+    (x <- (raise_ret Pois : EOUP A) ;; k x) = raise_ret Pois.
+  Proof. reflexivity. Qed.
+
+  Lemma read_address_or_top dbs' dbs :
+    Forall2 byte_refine dbs' dbs ->
+    memory_bytes_to_pointer dbs = memory_bytes_to_address_ptr dbs ->
+    memory_bytes_to_pointer dbs' = memory_bytes_to_address_ptr dbs' ->
+    eou_rel base_refine (absorb_pois (memory_bytes_to_pointer dbs') ptr_k)
+                        (absorb_pois (memory_bytes_to_pointer dbs) ptr_k).
+  Proof.
+    intros F E E'. destruct (map_monad_byte_to_Z_ret dbs) as [[zs |] EZ].
+    - rewrite E, E'. apply read_address_mono; [exact F |]. rewrite EZ. discriminate.
+    - apply read_ptr_top. rewrite E. now apply address_pois.
+  Qed.
+
+  Lemma read_ptr_mono dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' DTYPE_Pointer)
+                        (memory_bytes_to_dvalue_base dbs DTYPE_Pointer).
+  Proof.
+    intros W F.
+    change (eou_rel base_refine (absorb_pois (memory_bytes_to_pointer dbs') ptr_k)
+                                (absorb_pois (memory_bytes_to_pointer dbs) ptr_k)).
+    pose proof (memory_bytes_to_pointer_first dbs) as S.
+    pose proof (memory_bytes_to_pointer_first dbs') as S'.
+    destruct (first_ptr dbs) as [p |] eqn:FP.
+    - destruct (first_ptr_some F FP) as (p' & FP' & Hp). rewrite FP' in S'.
+      destruct (valid_pointer_bytes_ret p (List.map (rebase_byte p) dbs) 0) as [[v |] Ev];
+        rewrite Ev in S.
+      + pose proof (valid_pointer_bytes_mono p' p (RP_addr Hp) F _ Ev) as Ev'. rewrite Ev' in S'.
+        rewrite bind_nopois in S, S'. destruct v.
+        * rewrite S, S'. now apply ptr_read_rel, RP_bytes.
+        * now apply read_address_or_top.
+      + rewrite bind_pois in S. now apply read_ptr_top.
+    - destruct (first_ptr_none W F FP) as [FP' | EZ].
+      + rewrite FP' in S'. now apply read_address_or_top.
+      + apply read_ptr_top. rewrite S. now apply address_pois.
+  Qed.
+
+  (** ** Reading a byte value
+
+      The bits of the value read are the bits of the bytes.  For an
+      integer that takes arithmetic: the integer read from the bytes has
+      the integer bits of the bytes as its digits. *)
+
+  Lemma mod_split (a K M R : Z) :
+    (0 <= a < K)%Z -> (0 < M)%Z -> ((a + K * R) mod (K * M) = a + K * (R mod M))%Z.
+  Proof.
+    intros Ha HM. symmetry. apply (Z.mod_unique_pos _ _ (R / M)).
+    - pose proof (Z.mod_pos_bound R M HM). nia.
+    - pose proof (Z.div_mod R M ltac:(lia)). nia.
+  Qed.
+
+  Lemma concat_bits_Z_app (a b : list Z) :
+    concat_bits_Z (a ++ b) = (concat_bits_Z a + 2 ^ Z.of_nat (length a) * concat_bits_Z b)%Z.
+  Proof.
+    induction a as [| x a IH]; cbn [app concat_bits_Z List.length].
+    - change (Z.of_nat 0) with 0%Z. rewrite Z.pow_0_r. lia.
+    - rewrite IH, !Z.shiftl_mul_pow2, Nat2Z.inj_succ, Z.pow_succ_r by lia.
+      change (2 ^ 1)%Z with 2%Z. ring.
+  Qed.
+
+  Lemma bit_Z_ints : forall (bis : list (@bit_int 1)) (l : list memory_bit) zs,
+      map_monad memory_bit_to_bit (List.map (@Bit_bit Pa) bis ++ l) = raise_ret (NoPois zs) ->
+      exists zl, zs = List.map unsigned bis ++ zl.
+  Proof.
+    induction bis as [| c bis IH]; intros l zs H; [now exists zs |].
+    cbn [List.map app] in H. rewrite map_monad_cons_EOUP in H.
+    destruct (map_monad_bit_ret (List.map (@Bit_bit Pa) bis ++ l)) as [[zs0 |] E]; rewrite E in H;
+      cbn in H; [| discriminate H].
+    destruct (IH _ _ E) as [zl ->]. inversion H. now exists zl.
+  Qed.
+
+  Lemma bits_Z_prefix (bis : list (@bit_int 1)) (l : list memory_bit) z :
+    memory_bits_to_Z (List.map (@Bit_bit Pa) bis ++ l) = raise_ret (NoPois z) ->
+    (z mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    intros H. unfold memory_bits_to_Z in H.
+    destruct (map_monad_bit_ret (List.map (@Bit_bit Pa) bis ++ l)) as [[zs |] E]; cbn in H;
+      rewrite E in H; cbn in H; [| discriminate H].
+    destruct (bit_Z_ints _ _ E) as [zl ->]. inversion H; subst z.
+    rewrite concat_bits_Z_app, length_map.
+    rewrite Z.mul_comm, Z.mod_add by (apply Z.pow_nonzero; lia).
+    apply Z.mod_small, concat_bits_Z_range.
+  Qed.
+
+  Lemma byte_Z_ints (b : memory_byte) (bis : list (@bit_int 1)) z :
+    memory_byte_to_memory_bits b = List.map (@Bit_bit Pa) bis ->
+    memory_byte_to_Z b = raise_ret (NoPois z) -> z = concat_bits_Z (List.map unsigned bis).
+  Proof.
+    intros E H. rewrite memory_byte_to_Z_bits, E, memory_bits_to_Z_ints in H. now inversion H.
+  Qed.
+
+  Lemma byte_Z_prefix (b : memory_byte) n (bis : list (@bit_int 1)) z :
+    take n (memory_byte_to_memory_bits b) = List.map (@Bit_bit Pa) bis ->
+    memory_byte_to_Z b = raise_ret (NoPois z) ->
+    (z mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    intros E H.
+    rewrite memory_byte_to_Z_bits, <- (take_drop_app n (l := memory_byte_to_memory_bits b)), E in H.
+    now apply bits_Z_prefix in H.
+  Qed.
+
+  (* one byte of the integer, the rest of it being [R] *)
+  Lemma int_bits_step (b : memory_byte) bs n (bis : list (@bit_int 1)) z R :
+    memory_byte_wf b ->
+    memory_byte_to_Z b = raise_ret (NoPois z) ->
+    get_bits_fwd n (b :: bs) = List.map (@Bit_bit Pa) bis ->
+    ((8 <= n)%N -> forall bis2, get_bits_fwd (n - 8) bs = List.map (@Bit_bit Pa) bis2 ->
+             (R mod 2 ^ Z.of_nat (length bis2) = concat_bits_Z (List.map unsigned bis2))%Z) ->
+    ((z + Z.shiftl R 8) mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    intros W Hz G IH. cbn [get_bits_fwd] in G. rewrite Z.shiftl_mul_pow2 by lia.
+    destruct (N.ltb_spec n 8) as [L | L].
+    - (* the value ends in this byte *)
+      assert (Hl : (length bis <= 8)%nat).
+      { rewrite <- (length_map (@Bit_bit Pa)), <- G.
+        pose proof (take_length_le (memory_byte_to_memory_bits b) n). lia. }
+      rewrite <- (byte_Z_prefix _ _ _ G Hz).
+      set (k := Z.of_nat (length bis)) in *.
+      replace (z + R * 2 ^ 8)%Z with (z + (R * 2 ^ (8 - k)) * 2 ^ k)%Z.
+      2:{ rewrite <- Z.mul_assoc, <- Z.pow_add_r by lia. do 3 f_equal. lia. }
+      apply Z.mod_add. apply Z.pow_nonzero; lia.
+    - (* a whole byte of it *)
+      symmetry in G. apply map_eq_app in G as (b1 & b2 & -> & E1 & E2).
+      pose proof (byte_Z_ints _ _ (Logic.eq_sym E1) Hz) as ->.
+      assert (L1 : length b1 = 8%nat).
+      { pose proof (memory_byte_bits_length _ W) as HL. rewrite <- E1, length_map in HL. exact HL. }
+      rewrite map_app, concat_bits_Z_app, !length_map, length_app, L1.
+      replace (Z.of_nat (8 + length b2)) with (8 + Z.of_nat (length b2))%Z by lia.
+      rewrite Z.pow_add_r by lia. change (Z.of_nat 8) with 8%Z.
+      rewrite <- (IH L _ (Logic.eq_sym E2)), (Z.mul_comm R).
+      apply mod_split; [| apply Z.pow_pos_nonneg; lia].
+      pose proof (concat_bits_Z_range b1) as Rg. rewrite L1 in Rg. exact Rg.
+  Qed.
+
+  Lemma nil_bits_ints n (bis : list (@bit_int 1)) :
+    get_bits_fwd n [] = List.map (@Bit_bit Pa) bis -> bis = [].
+  Proof.
+    cbn [get_bits_fwd]. destruct (N.to_nat n), bis; cbn; intros H;
+      (reflexivity || discriminate H).
+  Qed.
+
+  Lemma bytes_Z_bits : forall dbs n zs (bis : list (@bit_int 1)),
+      Forall memory_byte_wf dbs ->
+      map_monad memory_byte_to_Z dbs = raise_ret (NoPois zs) ->
+      get_bits_fwd n dbs = List.map (@Bit_bit Pa) bis ->
+      (concat_bytes_Z zs mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    induction dbs as [| b bs IH]; intros n zs bis W H G.
+    - apply nil_bits_ints in G. subst bis. cbn. apply Z.mod_1_r.
+    - inversion W as [| ? ? Wb Wbs]; subst. rewrite map_monad_cons_EOUP in H.
+      destruct (memory_byte_to_Z_ret b) as [[z |] Eb]; rewrite Eb in H; cbn in H;
+        [| discriminate H].
+      destruct (map_monad_byte_to_Z_ret bs) as [[zs0 |] E]; rewrite E in H; cbn in H;
+        [| discriminate H].
+      inversion H; subst zs. cbn [concat_bytes_Z].
+      eapply int_bits_step; eauto.
+  Qed.
+
+  Lemma mixed_Z_bits extra : (0 < extra < 8)%N ->
+    forall dbs n x (bis : list (@bit_int 1)),
+      Forall memory_byte_wf dbs -> (n mod 8 = extra)%N ->
+      concat_bytes_Z_mixed extra dbs = raise_ret (NoPois x) ->
+      get_bits_fwd n dbs = List.map (@Bit_bit Pa) bis ->
+      (x mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    intros He. induction dbs as [| b bs IH]; intros n x bis W Hn H G.
+    - apply nil_bits_ints in G. subst bis. cbn. apply Z.mod_1_r.
+    - apply Forall_cons_iff in W as [Wb Wbs]. destruct bs as [| d rest].
+      + rewrite concat_bytes_Z_mixed_last in H by lia. cbn [get_bits_fwd] in G.
+        destruct (N.ltb_spec n 8) as [L | L].
+        * rewrite N.mod_small in Hn by lia. subst extra.
+          rewrite G, memory_bits_to_Z_ints in H.
+          inversion H. apply Z.mod_small, concat_bits_Z_range.
+        * exfalso. symmetry in G. apply map_eq_app in G as (b1 & b2 & _ & _ & E2).
+          destruct (N.to_nat (n - 8)) eqn:En.
+          -- assert (n = 8)%N by lia. subst n. cbn in Hn. lia.
+          -- destruct b2; discriminate E2.
+      + rewrite concat_bytes_Z_mixed_cons2 in H.
+        destruct (memory_byte_to_Z_ret b) as [[z |] Eb];
+          destruct (concat_bytes_Z_mixed_ret extra (d :: rest)) as [[r |] Er];
+          rewrite Eb, Er in H; try discriminate H.
+        cbn in H. inversion H; subst x.
+        eapply int_bits_step; eauto.
+        intros L bis2 G2. apply (IH (n - 8)%N r bis2 Wbs); [| exact Er | exact G2].
+        rewrite <- Hn, <- (N.Div0.mod_add (n - 8) 1 8). f_equal. lia.
+  Qed.
+
+  Lemma int_Z_bits sz dbs x (bis : list (@bit_int 1)) :
+    Forall memory_byte_wf dbs ->
+    memory_bytes_to_int sz dbs = raise_ret (NoPois x) ->
+    get_bits_fwd (Npos sz) dbs = List.map (@Bit_bit Pa) bis ->
+    (x mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z.
+  Proof.
+    intros W H G. unfold memory_bytes_to_int in H. cbv zeta in H.
+    destruct (N.eqb_spec (Npos sz mod 8) 0) as [E | NE]; cbn [negb] in H.
+    - destruct (map_monad_byte_to_Z_ret dbs) as [[zs |] Ez]; cbn in H; rewrite Ez in H;
+        cbn in H; [| discriminate H].
+      inversion H; subst x. eapply bytes_Z_bits; eauto.
+    - assert (He : (0 < Npos sz mod 8 < 8)%N) by (split; [now apply N.neq_0_lt_0 | now apply N.mod_lt]).
+      eapply (mixed_Z_bits He); eauto.
+  Qed.
+
+  Lemma bit_ints_eq : forall (a b : list (@bit_int 1)),
+      length a = length b ->
+      concat_bits_Z (List.map unsigned a) = concat_bits_Z (List.map unsigned b) -> a = b.
+  Proof.
+    induction a as [| x a IH]; destruct b as [| y b]; cbn [List.length]; intros L H;
+      try discriminate L; [reflexivity |].
+    cbn [List.map concat_bits_Z] in H. rewrite !Z.shiftl_mul_pow2 in H by lia.
+    change (2 ^ 1)%Z with 2%Z in H.
+    pose proof (unsigned_range x) as Rx. pose proof (unsigned_range y) as Ry.
+    change (@modulus 1) with 2%Z in Rx, Ry.
+    assert (Hxy : unsigned x = unsigned y
+                  /\ concat_bits_Z (List.map unsigned a) = concat_bits_Z (List.map unsigned b)).
+    { cbn [unsigned VInt_Bounded] in *. lia. }
+    destruct Hxy as [Hx Hr]. f_equal; [| apply IH; [lia | exact Hr]].
+    rewrite <- (repr_unsigned_bit x), <- (repr_unsigned_bit y). f_equal. exact Hx.
+  Qed.
+
+  Lemma BYTE_I_bits_of sz x (bis : list (@bit_int 1)) :
+    length bis = Pos.to_nat sz ->
+    (x mod 2 ^ Z.of_nat (length bis) = concat_bits_Z (List.map unsigned bis))%Z ->
+    dvalue_bv_to_memory_bits (@BYTE_I Pa sz (repr x)) = List.map (@Bit_bit Pa) bis.
+  Proof.
+    intros L H. cbn [dvalue_bv_to_memory_bits]. rewrite int_elt_bits_eq. f_equal.
+    apply bit_ints_eq; [rewrite int_elt_bits_length; now symmetry |].
+    rewrite int_elt_bits_value, <- H, L, positive_nat_Z.
+    cbn [unsigned repr VInt_Bounded]. rewrite Integers.unsigned_repr_eq. f_equal.
+    rewrite modulus_def. apply two_power_pos_eq.
+  Qed.
+
+  Lemma bits_value_bits sz dbs :
+    Forall memory_byte_wf dbs ->
+    dvalue_bv_to_memory_bits (memory_bytes_to_bits_value sz dbs) = get_bits_fwd (Npos sz) dbs.
+  Proof.
+    intros W. unfold memory_bytes_to_bits_value. cbv zeta. rewrite reader_bits_fwd.
+    destruct (existsb is_ptr_bit _ || existsb is_poison_bit _)%bool eqn:M; [reflexivity |].
+    apply orb_false_iff in M as [M1 M2]. destruct (no_ptr_psn_bits _ M1 M2) as [bis E].
+    assert (L : length bis = Pos.to_nat sz).
+    { pose proof (get_bits_fwd_length (Npos sz) W) as HL. rewrite E, length_map in HL. lia. }
+    rewrite E.
+    destruct (memory_bytes_to_int sz dbs) as [| | | [x |]] eqn:Ei;
+      try (apply BYTE_I_bits_of; [exact L |]; rewrite int_bits_to_Z_map;
+           apply Z.mod_small, concat_bits_Z_range).
+    apply BYTE_I_bits_of; [exact L |]. eapply int_Z_bits; eauto.
+  Qed.
+
+  Lemma Nseq_app : forall a b s, Nseq s (a + b) = Nseq s a ++ Nseq (s + N.of_nat a) b.
+  Proof.
+    induction a as [| a IH]; intros b s; cbn [Nseq plus app].
+    - change (N.of_nat 0) with 0%N. now rewrite N.add_0_r.
+    - rewrite IH. do 3 f_equal. lia.
+  Qed.
+
+  Lemma take_map_Nseq {A} (g : N -> A) m n s :
+    (N.to_nat n <= m)%nat -> take n (List.map g (Nseq s m)) = List.map g (Nseq s (N.to_nat n)).
+  Proof.
+    intros H. replace m with (N.to_nat n + (m - N.to_nat n))%nat by lia.
+    rewrite Nseq_app, map_app. apply take_app_exact. rewrite length_map, Nseq_length. lia.
+  Qed.
+
+  Lemma same_bits_concat : forall dbs dbs2 : list memory_byte,
+      Forall2 same_bits dbs dbs2 ->
+      List.concat (List.map memory_byte_to_memory_bits dbs)
+      = List.concat (List.map memory_byte_to_memory_bits dbs2).
+  Proof.
+    induction 1 as [| x y l l2 H _ IH]; cbn [List.map List.concat]; [reflexivity |].
+    unfold same_bits in H. now rewrite H, IH.
+  Qed.
+
+  Lemma pointer_run_bits p : forall n k,
+      List.concat (List.map memory_byte_to_memory_bits
+                     (List.map (@BYTE_Pointer Pa 8 p) (Nseq k n)))
+      = List.map (fun t => Bit_ptr p t) (Nseq (8 * k) (8 * n)).
+  Proof.
+    induction n as [| n IH]; intros k; [reflexivity |].
+    cbn [Nseq List.map List.concat]. rewrite IH, BYTE_Pointer_bits.
+    replace (8 * S n)%nat with (8 + 8 * n)%nat by lia. rewrite Nseq_app, map_app.
+    do 3 f_equal. lia.
+  Qed.
+
+  Lemma chunk_bits sz dbs p k :
+    Forall memory_byte_wf dbs ->
+    memory_bytes_to_pointer_slice dbs = Some (p, k) ->
+    pointer_chunk_aligned sz k = true -> covers_bits sz dbs = true ->
+    dvalue_bv_to_memory_bits (@BYTE_Pointer Pa sz p (k * 8 / Npos sz))
+    = get_bits_fwd (Npos sz) dbs.
+  Proof.
+    intros W Es Ea Ec. unfold covers_bits in Ec. apply N.leb_le in Ec.
+    unfold pointer_chunk_aligned in Ea. apply andb_true_iff in Ea as [_ Ea].
+    apply N.eqb_eq in Ea.
+    cbn [dvalue_bv_to_memory_bits]. rewrite memory_bits_from_map.
+    replace (Npos sz * (k * 8 / Npos sz))%N with (8 * k)%N.
+    2:{ pose proof (N.div_mod (k * 8) (Npos sz) ltac:(lia)) as D. rewrite Ea in D. lia. }
+    assert (SL : pointer_slice_from p k dbs = true) by (apply pointer_slice_some; exact Es).
+    assert (SB : Forall2 same_bits dbs
+                   (List.map (@BYTE_Pointer Pa 8 p) (Nseq k (List.length dbs))))
+      by (apply pointer_slice_from_same_bits; assumption).
+    rewrite <- (app_nil_r dbs), get_bits_fwd_app by assumption.
+    rewrite (same_bits_concat SB), pointer_run_bits, take_map_Nseq by lia. reflexivity.
+  Qed.
+
+  Lemma byte_value_ret sz (dbs : list memory_byte) :
+    exists bv, memory_bytes_to_byte_value sz dbs = raise_ret bv.
+  Proof.
+    unfold memory_bytes_to_byte_value.
+    destruct (memory_bytes_to_pointer_slice dbs) as [[p k] |];
+      [destruct (pointer_chunk_aligned sz k && covers_bits sz dbs)%bool |];
+      eexists; reflexivity.
+  Qed.
+
+  Lemma byte_value_bits sz dbs bv :
+    Forall memory_byte_wf dbs ->
+    memory_bytes_to_byte_value sz dbs = raise_ret bv ->
+    dvalue_bv_to_memory_bits bv = get_bits_fwd (Npos sz) dbs.
+  Proof.
+    intros W H. unfold memory_bytes_to_byte_value in H.
+    destruct (memory_bytes_to_pointer_slice dbs) as [[p k] |] eqn:Es.
+    - destruct (pointer_chunk_aligned sz k && covers_bits sz dbs)%bool eqn:Ea;
+        cbn in H; inversion H; subst bv.
+      + apply andb_true_iff in Ea as [Ea Ec]. now apply chunk_bits.
+      + now apply bits_value_bits.
+    - cbn in H; inversion H; subst bv. now apply bits_value_bits.
+  Qed.
+
+  Lemma get_bits_fwd_mono : forall dbs' dbs,
+      Forall2 byte_refine dbs' dbs ->
+      forall n, Forall2 bit_refine (get_bits_fwd n dbs') (get_bits_fwd n dbs).
+  Proof.
+    induction 1 as [| b' b dbs' dbs Hb _ IH]; intros n; cbn [get_bits_fwd].
+    - induction (N.to_nat n); cbn; constructor; [constructor | assumption].
+    - destruct (N.ltb n 8); [apply Forall2_take | apply Forall2_app; [| apply IH]];
+        now apply byte_refine_bits.
+  Qed.
+
+  (** Poison is not introduced: where the target's bits are all poison,
+      so are the source's. *)
+
+  Lemma psn_bits_mono : forall l' l : list memory_bit,
+      Forall2 bit_refine l' l -> forallb is_poison_bit l' = true -> forallb is_poison_bit l = true.
+  Proof.
+    induction 1 as [| b' b l' l Hb _ IH]; [reflexivity |]. cbn [forallb]. intros H.
+    apply andb_true_iff in H as [H1 H2]. rewrite IH by assumption.
+    destruct Hb; cbn in *; try discriminate; reflexivity.
+  Qed.
+
+  Lemma poison_byte_mono (b' b : memory_byte) :
+    memory_byte_wf b -> byte_refine b' b ->
+    is_all_poison_byte b' = true -> is_all_poison_byte b = true.
+  Proof.
+    intros W F H. apply byte_refine_bits in F.
+    destruct b' as [| | bits']; try discriminate H.
+    cbn [is_all_poison_byte memory_byte_to_memory_bits] in H, F. unfold all_poison_bits in H.
+    pose proof (psn_bits_mono F H) as P.
+    destruct b as [q i | y | bits]; [| | exact P].
+    - rewrite BYTE_Pointer_bits in P.
+      change (Nseq (8 * i) 8) with ((8 * i)%N :: Nseq (N.succ (8 * i)) 7) in P. discriminate P.
+    - rewrite BYTE_I_bits in P. change (Nseq 0 8) with (0%N :: Nseq 1 7) in P. discriminate P.
+  Qed.
+
+  Lemma all_poison_bytes_mono : forall dbs' dbs,
+      Forall2 byte_refine dbs' dbs -> Forall memory_byte_wf dbs ->
+      all_poison_bytes dbs' = true -> all_poison_bytes dbs = true.
+  Proof.
+    intros dbs' dbs F. rewrite !all_poison_bytes_forallb.
+    induction F as [| b' b dbs' dbs Hb _ IH]; intros W H; [reflexivity |].
+    apply Forall_cons_iff in W as [Wb Wbs]. cbn [forallb] in *.
+    apply andb_true_iff in H as [Hp Hps].
+    rewrite (poison_byte_mono Wb Hb Hp). now apply IH.
+  Qed.
+
+  Lemma bv_all_poison_bits sz (bv : @dvalue_bv Pa sz) :
+    forallb is_poison_bit (dvalue_bv_to_memory_bits bv) = dvalue_bv_all_poison bv.
+  Proof.
+    destruct bv as [p k | x | bits]; cbn [dvalue_bv_to_memory_bits dvalue_bv_all_poison];
+      [| | reflexivity]; rewrite memory_bits_from_map; cbn [N.to_nat];
+      destruct (Pos2Nat.is_succ sz) as [m ->]; reflexivity.
+  Qed.
+
+  Lemma read_B_mono sz dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' (DTYPE_B sz))
+                        (memory_bytes_to_dvalue_base dbs (DTYPE_B sz)).
+  Proof.
+    intros W F. pose proof (bytes_refine_wf F W) as W'.
+    pose proof (read_base_top dbs' dbs (DTYPE_B sz) Logic.eq_refl) as TOP.
+    cbn [memory_bytes_to_dvalue_base] in *.
+    destruct (all_poison_bytes dbs) eqn:AP; [apply TOP; reflexivity |].
+    assert (AP' : all_poison_bytes dbs' = false).
+    { destruct (all_poison_bytes dbs') eqn:X; [| reflexivity].
+      rewrite (all_poison_bytes_mono F W X) in AP. discriminate AP. }
+    rewrite AP' in *.
+    destruct (byte_value_ret sz dbs) as [bv E], (byte_value_ret sz dbs') as [bv' E'].
+    pose proof E as B. apply byte_value_bits in B; [| exact W].
+    pose proof E' as B'. apply byte_value_bits in B'; [| exact W'].
+    assert (BR : bv_refine RP bv' bv)
+      by (unfold bv_refine; rewrite B, B'; now apply get_bits_fwd_mono).
+    rewrite E, E' in *. cbn -[dvalue_bv_all_poison] in *.
+    destruct (dvalue_bv_all_poison bv) eqn:P; [apply TOP; reflexivity |].
+    assert (P' : dvalue_bv_all_poison bv' = false).
+    { destruct (dvalue_bv_all_poison bv') eqn:X; [| reflexivity].
+      rewrite <- bv_all_poison_bits in X, P. rewrite (psn_bits_mono BR X) in P. discriminate P. }
+    rewrite P'. constructor. now constructor.
+  Qed.
+
+  (** ** Reading a value of a base type *)
+
+  Lemma read_base_mono t dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+    eou_rel base_refine (memory_bytes_to_dvalue_base dbs' t) (memory_bytes_to_dvalue_base dbs t).
+  Proof.
+    intros W F.
+    destruct t as [| | | | f | | | | | |];
+      try (now apply read_int_mono); try (now apply read_ptr_mono);
+      try (now apply read_B_mono); try (apply ER_err);
+      try (destruct f; try (apply ER_err));
+      (eapply read_bytes_Z_mono; [reflexivity | exact F | intros ds; reflexivity |];
+       intros zs a H).
+    - cbn in H.
+      match type of H with (match ?c with _ => _ end = _) => destruct c end;
+        inversion H; constructor.
+    - inversion H; constructor.
+    - inversion H; constructor.
+  Qed.
+
+  (** ** Reading an aggregate
+
+      The reader answers poison for a field that lies below the first
+      byte that is not poison, without reading it.  The target has no
+      more poison than the source, so it may read a field that the
+      source skips; what it reads refines poison at the field's type. *)
+
+  Lemma eou_rel_top_ret {A1 A2} (R : A1 -> A2 -> Prop) (c : EOU A1) (top : A2) :
+    (forall a, c = raise_ret a -> R a top) -> ok c -> eou_rel R c (raise_ret top).
+  Proof. intros H [U E]. destruct c; cbn in *; try tauto; constructor; auto. Qed.
+
+  Lemma bind_ret_inv {A B} (c : EOU A) (k : A -> EOU B) b :
+    bind c k = raise_ret b -> exists a, c = raise_ret a /\ k a = raise_ret b.
+  Proof. destruct c; cbn; intros H; try discriminate H; eauto. Qed.
+
+  Definition reads_poison (dt : dtyp) : Prop :=
+    forall dbs v, memory_bytes_to_dvalue dbs dt = raise_ret v -> dvalue_refine v (poison_of_dtyp dt).
+
+  Lemma read_struct_loop_poison np pad : forall dts off dbs fs,
+      (forall t, In t dts -> reads_poison t) ->
+      read_struct_loop memory_bytes_to_dvalue np pad off dts dbs = raise_ret fs ->
+      Forall2 dvalue_refine fs (List.map poison_of_dtyp dts).
+  Proof.
+    induction dts as [| t dts IH]; intros off dbs fs HP H.
+    - cbn in H. inversion H. constructor.
+    - rewrite read_struct_loop_cons in H. cbv zeta in H.
+      apply bind_ret_inv in H as (f & EA & H). apply bind_ret_inv in H as (rest & ER & H).
+      inversion H; subst. cbn [List.map]. constructor.
+      + destruct (N.leb _ _) in EA; [inversion EA; apply poison_of_dtyp_refine |].
+        eapply HP; [now left | exact EA].
+      + eapply IH; [| exact ER]. intros; apply HP; now right.
+  Qed.
+
+  Lemma read_array_loop_poison np stride t : forall n off dbs es,
+      reads_poison t ->
+      read_array_loop memory_bytes_to_dvalue np stride t n off dbs = raise_ret es ->
+      Forall2 dvalue_refine es (repeat (poison_of_dtyp t) n).
+  Proof.
+    induction n as [| n IH]; intros off dbs es HP H.
+    - cbn in H. inversion H. constructor.
+    - rewrite read_array_loop_cons in H.
+      apply bind_ret_inv in H as (f & EA & H). apply bind_ret_inv in H as (rest & ER & H).
+      inversion H; subst. cbn [repeat]. constructor.
+      + destruct (N.leb _ _) in EA; [inversion EA; apply poison_of_dtyp_refine |].
+        eapply HP; exact EA.
+      + eapply IH; [exact HP | exact ER].
+  Qed.
+
+  Lemma read_refines_poison dt : reads_poison dt.
+  Proof.
+    induction dt as [t | p fields IH | vf sz t IH]; intros dbs v H; unfold poison_of_dtyp.
+    - constructor.
+    - destruct (dtyp_is_empty (DTYPE_Struct p fields)) eqn:E; [| constructor].
+      rewrite read_struct_unfold in H. destruct (poison_split dbs) as [np [| r rs]].
+      + inversion H. unfold poison_of_dtyp. rewrite E. apply empty_dvalue_refine.
+      + destruct (read_struct_loop _ _ _ _ _ _) as [| | | fs] eqn:L; cbn in H;
+          try discriminate H. inversion H; subst v.
+        unfold canonicalize_agg, agg_is_poison. rewrite E. cbn [negb andb empty_dvalue_of_dtyp].
+        apply dvalue_refine_Struct.
+        apply read_struct_loop_poison in L; [| exact IH].
+        cbn [dtyp_is_empty] in E. rewrite forallb_forall in E.
+        erewrite map_ext_in; [exact L |].
+        intros t Ht. unfold poison_of_dtyp. now rewrite (E _ Ht).
+    - destruct (dtyp_is_empty (DTYPE_Array vf sz t)) eqn:E; [| constructor].
+      rewrite read_array_unfold in H. destruct (poison_split dbs) as [np [| r rs]].
+      + inversion H. unfold poison_of_dtyp. rewrite E. apply empty_dvalue_refine.
+      + destruct (packed_vector_type _) as [[tb m] |] eqn:PV.
+        * destruct (packed_vector_type_Some _ PV) as (sz0 & EQ & _ & _).
+          inversion EQ; subst. cbn in E. rewrite Bool.orb_false_r in E.
+          apply N.eqb_eq in E. subst sz0. inversion H; subst v.
+          unfold packed_vector_elts. cbn. constructor. constructor.
+        * destruct (read_array_loop _ _ _ _ _ _ _) as [| | | es] eqn:L; cbn in H;
+            try discriminate H. inversion H; subst v.
+          unfold canonicalize_agg, agg_is_poison. rewrite E.
+          cbn [negb andb empty_dvalue_of_dtyp]. apply dvalue_refine_Array.
+          apply read_array_loop_poison in L; [| exact IH].
+          cbn [dtyp_is_empty] in E. destruct (N.eqb_spec sz 0) as [-> | NE].
+          -- exact L.
+          -- cbn [orb] in E. unfold poison_of_dtyp in L. now rewrite E in L.
+  Qed.
+
+  (* a field that the target reads and the source skips *)
+  Lemma read_field_top t dbs' :
+    dtyp_readable t = true ->
+    eou_rel dvalue_refine (memory_bytes_to_dvalue dbs' t) (raise_ret (poison_of_dtyp t)).
+  Proof.
+    intros R. apply eou_rel_top_ret; [| now apply memory_bytes_to_dvalue_ok].
+    intros a E. eapply read_refines_poison; exact E.
+  Qed.
+
+  Definition reads_mono (dt : dtyp) : Prop :=
+    forall dbs' dbs, Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+      eou_rel dvalue_refine (memory_bytes_to_dvalue dbs' dt) (memory_bytes_to_dvalue dbs dt).
+
+  Lemma read_struct_loop_mono np' np pad : (np' <= np)%N ->
+    forall dts off dbs' dbs,
+      Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+      (forall t, In t dts -> reads_mono t /\ dtyp_readable t = true) ->
+      eou_rel (Forall2 dvalue_refine)
+        (read_struct_loop memory_bytes_to_dvalue np' pad off dts dbs')
+        (read_struct_loop memory_bytes_to_dvalue np pad off dts dbs).
+  Proof.
+    intros LE. induction dts as [| t dts IH]; intros off dbs' dbs W F HT.
+    - cbn. constructor. constructor.
+    - rewrite !read_struct_loop_cons. cbv zeta.
+      destruct (HT t ltac:(now left)) as [Mt Rt].
+      apply eou_rel_bind with (RA := dvalue_refine).
+      + destruct (N.leb _ np') eqn:L1, (N.leb _ np) eqn:L2.
+        * constructor. apply poison_of_dtyp_refine.
+        * apply N.leb_le in L1. apply N.leb_gt in L2. lia.
+        * now apply read_field_top.
+        * apply Mt; [apply Forall_take_N, Forall_drop_N; exact W |].
+          apply Forall2_take, Forall2_drop; exact F.
+      + intros f' f Hf. apply eou_rel_bind with (RA := Forall2 dvalue_refine).
+        * apply IH; [do 2 apply Forall_drop_N; exact W | do 2 apply Forall2_drop; exact F |].
+          intros; apply HT; now right.
+        * intros r' r Hr. constructor. now constructor.
+  Qed.
+
+  Lemma read_array_loop_mono np' np stride t : (np' <= np)%N ->
+    reads_mono t -> dtyp_readable t = true ->
+    forall n off dbs' dbs,
+      Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+      eou_rel (Forall2 dvalue_refine)
+        (read_array_loop memory_bytes_to_dvalue np' stride t n off dbs')
+        (read_array_loop memory_bytes_to_dvalue np stride t n off dbs).
+  Proof.
+    intros LE Mt Rt. induction n as [| n IH]; intros off dbs' dbs W F.
+    - cbn. constructor. constructor.
+    - rewrite !read_array_loop_cons.
+      apply eou_rel_bind with (RA := dvalue_refine).
+      + destruct (N.leb _ np') eqn:L1, (N.leb _ np) eqn:L2.
+        * constructor. apply poison_of_dtyp_refine.
+        * apply N.leb_le in L1. apply N.leb_gt in L2. lia.
+        * now apply read_field_top.
+        * apply Mt; [apply Forall_take_N; exact W | apply Forall2_take; exact F].
+      + intros f' f Hf. apply eou_rel_bind with (RA := Forall2 dvalue_refine).
+        * apply IH; [apply Forall_drop_N; exact W | apply Forall2_drop; exact F].
+        * intros r' r Hr. constructor. now constructor.
+  Qed.
+
+  (* the target has no more leading poison than the source *)
+  Lemma poison_split_mono : forall dbs' dbs,
+      Forall2 byte_refine dbs' dbs -> Forall memory_byte_wf dbs ->
+      (fst (poison_split dbs') <= fst (poison_split dbs))%N
+      /\ (snd (poison_split dbs) <> [] -> snd (poison_split dbs') <> []).
+  Proof.
+    induction 1 as [| b' b dbs' dbs Hb _ IH]; intros W; [split; [reflexivity | auto] |].
+    apply Forall_cons_iff in W as [Wb Wbs]. specialize (IH Wbs). cbn [poison_split].
+    destruct (is_all_poison_byte b') eqn:P'.
+    - rewrite (poison_byte_mono Wb Hb P').
+      destruct (poison_split dbs') as [k' tl'], (poison_split dbs) as [k tl]. cbn [fst snd] in *.
+      split; [lia | tauto].
+    - cbn [fst snd]. split; [lia | discriminate].
+  Qed.
+
+  (** *** Packed vectors *)
+
+  Lemma int_bits_refl (bis : list (@bit_int 1)) :
+    Forall2 bit_refine (List.map (@Bit_bit Pa) bis) (List.map (@Bit_bit Pa) bis).
+  Proof. induction bis; cbn; constructor; [constructor | assumption]. Qed.
+
+  Lemma int_bits_refine_eq : forall (bis : list (@bit_int 1)) bits',
+      Forall2 bit_refine bits' (List.map (@Bit_bit Pa) bis) -> bits' = List.map (@Bit_bit Pa) bis.
+  Proof.
+    induction bis as [| c bis IH]; intros bits' F; inversion F as [| b' ? l' ? Hb Hl]; subst;
+      [reflexivity |].
+    cbn [List.map]. f_equal; [inversion Hb; reflexivity | now apply IH].
+  Qed.
+
+  Lemma packed_bits_to_dvalue_mono tb m bits' bits :
+    Forall2 bit_refine bits' bits -> length bits = Pos.to_nat m ->
+    dvalue_refine (packed_bits_to_dvalue tb m bits') (packed_bits_to_dvalue tb m bits).
+  Proof.
+    intros F L.
+    assert (NB : dvalue_refine
+                   (match memory_bits_to_Z bits' with
+                    | raise_ret (NoPois z) => DVALUE_Base (DVALUE_I m (repr z))
+                    | _ => DVALUE_Base DVALUE_Poison
+                    end)
+                   (match memory_bits_to_Z bits with
+                    | raise_ret (NoPois z) => DVALUE_Base (DVALUE_I m (repr z))
+                    | _ => DVALUE_Base DVALUE_Poison
+                    end)).
+    { destruct (memory_bits_to_Z bits) as [| | | [z |]] eqn:E; try constructor.
+      rewrite (memory_bits_to_Z_mono F E). repeat constructor. }
+    destruct tb; try exact NB. clear NB.
+    cbn [packed_bits_to_dvalue].
+    destruct (forallb is_poison_bit bits) eqn:P; [constructor |].
+    assert (P' : forallb is_poison_bit bits' = false).
+    { destruct (forallb is_poison_bit bits') eqn:X; [| reflexivity].
+      rewrite (psn_bits_mono F X) in P. discriminate P. }
+    rewrite P'.
+    destruct (forallb is_int_bit bits) eqn:I.
+    - destruct (all_int_bits_map _ I) as [bis ->].
+      rewrite (int_bits_refine_eq _ F), I. constructor. constructor.
+      unfold bv_refine. cbn [dvalue_bv_to_memory_bits]. rewrite int_elt_bits_eq.
+      apply int_bits_refl.
+    - destruct (forallb is_int_bit bits') eqn:I'.
+      + destruct (all_int_bits_map _ I') as [bis E]. constructor. constructor.
+        unfold bv_refine.
+        rewrite (BYTE_I_bits_of m (int_bits_to_Z bits') bis).
+        * cbn [dvalue_bv_to_memory_bits]. rewrite <- E. exact F.
+        * pose proof (Forall2_length F) as LF. rewrite E, length_map in LF. lia.
+        * rewrite E, int_bits_to_Z_map. apply Z.mod_small, concat_bits_Z_range.
+      + constructor. constructor. exact F.
+  Qed.
+
+  Lemma packed_bits_to_elts_mono tb m : forall n bits' bits,
+      Forall2 bit_refine bits' bits -> length bits = (n * Pos.to_nat m)%nat ->
+      Forall2 dvalue_refine (packed_bits_to_elts tb m n bits') (packed_bits_to_elts tb m n bits).
+  Proof.
+    induction n as [| n IH]; intros bits' bits F L; cbn [packed_bits_to_elts]; constructor.
+    - cbn [Nat.mul] in L.
+      assert (LT : N.of_nat (length (take (Npos m) bits)) = Npos m) by (apply take_length_exact; lia).
+      apply packed_bits_to_dvalue_mono; [now apply Forall2_take | lia].
+    - cbn [Nat.mul] in L.
+      assert (LT : N.of_nat (length (take (Npos m) bits)) = Npos m) by (apply take_length_exact; lia).
+      pose proof (f_equal (@length _) (take_drop_app (Npos m) (l := bits))) as LA.
+      rewrite length_app in LA.
+      apply IH; [now apply Forall2_drop | lia].
+  Qed.
+
+  Lemma packed_vector_elts_mono tb m sz dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+    Forall2 dvalue_refine (packed_vector_elts tb m sz dbs') (packed_vector_elts tb m sz dbs).
+  Proof.
+    intros W F. unfold packed_vector_elts. rewrite !reader_bits_fwd.
+    apply packed_bits_to_elts_mono; [now apply get_bits_fwd_mono |].
+    pose proof (get_bits_fwd_length (sz * Npos m) W) as HL.
+    apply Nnat.Nat2N.inj. rewrite HL, Nnat.Nat2N.inj_mul, Nnat.N2Nat.id, positive_nat_N.
+    reflexivity.
+  Qed.
+
+  (** *** Values of every type *)
+
+  (* the source reads poison: whatever the target reads refines it *)
+  Lemma read_agg_top dt dbs' dbs :
+    dtyp_readable dt = true ->
+    memory_bytes_to_dvalue dbs dt = raise_ret (poison_of_dtyp dt) ->
+    eou_rel dvalue_refine (memory_bytes_to_dvalue dbs' dt) (memory_bytes_to_dvalue dbs dt).
+  Proof. intros R E. rewrite E. now apply read_field_top. Qed.
+
+  Lemma memory_bytes_to_dvalue_mono dt : dtyp_readable dt = true -> reads_mono dt.
+  Proof.
+    induction dt as [t | p fields IH | vf sz t IH]; intros R dbs' dbs W F.
+    - cbn [memory_bytes_to_dvalue]. apply eou_rel_fmap with (RA := base_refine).
+      + apply read_base_mono; [now apply Forall_take_N | now apply Forall2_take].
+      + intros; now constructor.
+    - pose proof (read_agg_top _ dbs' dbs R) as TOP.
+      destruct (poison_split_mono F W) as [LE NE].
+      rewrite !read_struct_unfold in *.
+      destruct (poison_split dbs) as [np [| r rs]]; [apply TOP; reflexivity |].
+      destruct (poison_split dbs') as [np' [| r' rs']];
+        [exfalso; apply NE; [discriminate | reflexivity] |].
+      cbn [fst] in LE. apply eou_rel_fmap with (RA := Forall2 dvalue_refine).
+      + apply read_struct_loop_mono; [exact LE | exact W | exact F |].
+        cbn [dtyp_readable] in R. rewrite forallb_forall in R.
+        intros t Ht. split; [apply IH; [exact Ht | now apply R] | now apply R].
+      + intros; now apply canonicalize_struct_mono.
+    - pose proof (read_agg_top _ dbs' dbs R) as TOP.
+      destruct (poison_split_mono F W) as [LE NE].
+      rewrite !read_array_unfold in *.
+      destruct (poison_split dbs) as [np [| r rs]]; [apply TOP; reflexivity |].
+      destruct (poison_split dbs') as [np' [| r' rs']];
+        [exfalso; apply NE; [discriminate | reflexivity] |].
+      cbn [fst] in LE. destruct (packed_vector_type _) as [[tb m] |].
+      + constructor. apply canonicalize_array_mono. now apply packed_vector_elts_mono.
+      + apply eou_rel_bind with (RA := Forall2 dvalue_refine).
+        * apply read_array_loop_mono; auto.
+        * intros; constructor. now apply canonicalize_array_mono.
+  Qed.
+
+  (** ** The reader *)
+
+  Theorem read_memory_bytes_mono dt dbs' dbs :
+    Forall memory_byte_wf dbs -> Forall2 byte_refine dbs' dbs ->
+    eou_rel dvalue_refine (read_memory_bytes dbs' dt) (read_memory_bytes dbs dt).
+  Proof.
+    intros W F. unfold read_memory_bytes.
+    destruct (dtyp_readable dt) eqn:R; cbn [negb]; [| constructor].
+    now apply memory_bytes_to_dvalue_mono.
+  Qed.
+End ReadMono.
