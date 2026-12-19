@@ -86,7 +86,7 @@ the second use appears, not before.
 | F. Function-level refinement | the convention; invariance under renaming of ids; reflexivity; adequacy; modules; unary facts | C39, C44, C46, C40, C27 | B, V, M for `mem2reg` |
 | D. Theorems about the model | deadlock-freedom, consistency | C14, C15, C16, C35 | after P, M and B have settled the choices |
 | L. Library | transitivity for heterogeneous labels, comparison with Chappe | C11, C12, C38 | any time; C38 low priority |
-| W. Well-formedness | a predicate on the syntax of a module that theorems take as a hypothesis, with a checker: lifetime-marker arguments, SSA | C51 | none; C36 needs the clause for lifetime markers |
+| W. Well-formedness | a predicate on the syntax of a module that theorems take as a hypothesis, with a checker: lifetime-marker arguments, SSA, a struct index of `getelementptr` is an `i32` constant | C51 | none; C36 needs the clause for lifetime markers |
 
 A and P do not depend on each other. K depends on neither, and P needs
 it only for its last step, the angel. T, M and B all sit on P and are
@@ -608,6 +608,54 @@ conversion) and a proof that each side has it. Steve chose to keep the
 conclusion untyped for now (2026-12-19) and to look at the variant
 when the denotation is done: that is where one sees whether the typing
 lemmas are wanted by themselves.
+
+*The aggregates and `getelementptr`: the same pattern, repaired the
+same way* (2026-12-19, `9b3bc1dc`). Before any statement was
+drafted, `extractvalue`, `insertvalue`, `extractelement`,
+`insertelement`, `shufflevector` and `getelementptr` were read for the
+pattern, and each case found was confirmed by a pair of programs, a
+poison operand against a number in its place. Five of the six had it;
+`insertvalue` did not. None of the cases is valid IR, as with the
+scalar operations at types they do not apply to, and the repair is the
+one Steve chose there: the semantics decides before it looks at an
+operand that may be poison.
+
+- `extractvalue` of a poison array did not check the index against the
+  type, where `insertvalue` does: out of bounds was undefined for a
+  value and returned poison for poison. It checks now.
+- `extractelement` returned poison for a poison vector without looking
+  at the index, and neither it nor `insertelement` knew the type of the
+  index. Both take the types now and test `vector_index_supported`
+  first: a vector, and an index of a type `iN`.
+- `shufflevector` did not know the type of the mask or of its second
+  operand. It takes them and tests `shuffle_supported` first: two
+  vectors of one type, and a mask that is a vector of `i32`.
+- `getelementptr` returned poison for a poison base without looking at
+  the indices, and for a poison index without looking at the indices
+  after it; so an error, or the undefined behaviour of a vector whose
+  elements have no address, was hidden. Now the walk over the type goes
+  on after a poison index (`then_pois`), a poison base runs
+  `gep_steps` as a pointer does, and `eval_gep` takes the types of the
+  base and of the indices and tests `gep_supported` first. A poison
+  struct index is an error, by Steve's decision: a number in its place
+  selects any field or none, so the walk has no type to go on in.
+
+That a struct index of `getelementptr` is an `i32` constant is a clause
+for the well-formedness predicate (C51, series W): with it the dynamic
+error cannot happen in a well-formed program.
+
+The suite is unchanged by the repairs (4090 of 4117, the same 27
+failures); `tests/ll/aggregate-failure-poison.ll` adds 35 assertions, the pairs
+and seven well-formed uses that still return.
+
+Seen while reading, for the lemmas to come. Monotonicity of
+`getelementptr` needs more of `RP` than one address: `int_to_ptr` at
+one address with the provenances of related pointers must give related
+pointers, and must not fail or be undefined for the target; trivial at
+`eq`, and whether `int_to_ptr` can fail is not checked yet. That the
+result has its type needs the type of the element that `insertvalue`
+and `insertelement` insert, which neither checks. The conversions
+through memory (`inttoptr`, `ptrtoint`, `bitcast`) are still not read.
 
 The later stages are those of the branch: aggregates and
 `getelementptr`; bytes; memory; the denotation, with C26.
