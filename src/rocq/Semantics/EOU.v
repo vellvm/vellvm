@@ -47,6 +47,13 @@ Proof. exact I. Qed.
 Lemma no_cut_no_ub {A} (c : EOU A) : no_cut c -> no_ub c.
 Proof. destruct c; cbn; auto. Qed.
 
+(* The computation fails. *)
+Definition is_err {X} (c : EOU X) : Prop :=
+  match c with raise_error _ => True | _ => False end.
+
+Lemma no_cut_not_err {A} (c : EOU A) : no_cut c -> ~ is_err c.
+Proof. destruct c; cbn; auto. Qed.
+
 Lemma map_monad_EOU_Forall2 :
   forall {A B} (f : A -> EOU B) l res,
     map_monad f l = ret res <->

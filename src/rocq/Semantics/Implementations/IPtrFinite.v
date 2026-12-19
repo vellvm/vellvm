@@ -159,6 +159,7 @@ Proof.
     assert (E : (0 <= z <= @Integers.max_unsigned sz)%Z) by lia.
     apply B in E; rewrite E; eexists; reflexivity.
   - intros x y; cbn; repeat split; repeat break_match; exact I.
+  - intros x y; cbn; repeat split; repeat break_match; intros [].
 Qed.
 
 (* The 64-bit instance, by name *)

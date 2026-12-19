@@ -87,6 +87,16 @@ Class IPtrTheory {IP : IPtr} :=
 
     VMemInt_iptr_munsigned :
     forall x, @munsigned iptr VMemInt_iptr x = to_Z x;
+
+    (* Nor does arithmetic at [iptr] fail.  With the law above: it
+       returns, or it runs out of memory. *)
+    VMemInt_iptr_not_err :
+    forall x y : iptr,
+      ~ is_err (@madd iptr VMemInt_iptr x y)
+      /\ ~ is_err (@msub iptr VMemInt_iptr x y)
+      /\ ~ is_err (@mmul iptr VMemInt_iptr x y)
+      /\ ~ is_err (@mshl iptr VMemInt_iptr x y)
+      /\ ~ is_err (@mnegative iptr VMemInt_iptr x);
   }.
 
 From Stdlib Require Import Basics.
