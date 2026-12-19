@@ -915,7 +915,7 @@ Proof.
   eapply I2F_memS_bind; [apply I2F_read_bytes; auto |].
   intros bytes1 bytes2 Hbytes.
   apply I2F_memS_lift.
-  apply I2F_memory_bytes_to_dvalue; auto.
+  apply I2F_read_memory_bytes; auto.
 Qed.
 
 Lemma I2F_write_bytes : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
@@ -983,6 +983,14 @@ Proof.
   destruct t_from, t_to; constructor; auto.
 Qed.
 
+Lemma I2F_assert_ptrtoint_types_ok : forall t_from t_to,
+    I2F_memS I2F_State (fun (_ _ : unit) => True)
+      (@assert_ptrtoint_types_ok PFin _ t_from t_to) (@assert_ptrtoint_types_ok PInf _ t_from t_to).
+Proof.
+  intros t_from t_to; unfold assert_ptrtoint_types_ok.
+  destruct t_from, t_to; constructor; auto.
+Qed.
+
 (* the same object at the address, so the same function *)
 Lemma I2F_Function_key : forall (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV PFin) (@PTR PFin)),
     I2F_Addr p2 p1 ->
@@ -1047,7 +1055,9 @@ Proof.
               rewrite (I2F_dvalue_base_int_unsigned Hv);
               eapply eou_rel_bind; [apply I2F_int_to_ptr |];
               intros a1 a2 Ha; repeat constructor; auto ].
-  - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
+  - eapply I2F_memS_bind; [apply I2F_assert_ptrtoint_types_ok |].
+    intros _ _ _.
+    destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
       [ | constructor | constructor | constructor | constructor
         | (* poison maps to poison *)
           destruct t_to; first [apply I2F_memS_lift; repeat constructor | constructor]
@@ -1059,7 +1069,9 @@ Proof.
       | mbind; [apply I2F_expose_by; exact Hp |]; intros _ _ _;
         apply I2F_memS_lift; apply I2F_coerce_integer_to_int
       | constructor .. ].
-  - destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
+  - eapply I2F_memS_bind; [apply I2F_assert_ptrtoint_types_ok |].
+    intros _ _ _.
+    destruct Hv as [[z1 pr1] [z2 pr2] HI | | | | | | | ];
       [ | constructor | constructor | constructor | constructor
         | (* poison maps to poison *)
           destruct t_to; first [apply I2F_memS_lift; repeat constructor | constructor]

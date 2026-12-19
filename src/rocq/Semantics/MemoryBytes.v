@@ -987,5 +987,37 @@ Section MemoryByte.
         end
     end.
 
+  (** ** Reading a value of a type
+
+      [memory_bytes_to_dvalue] fails at a base type it does not support
+      ([half], [fp128], ...), whatever the bytes.  But at an aggregate type
+      it answers poison for bytes that are all poison, and for a field
+      that is, without visiting the type; so an aggregate with such a
+      field read as poison from uninitialized bytes and failed on others.
+      A byte of any value refines an uninitialized byte, so that is a
+      target that fails where the source returns.
+
+      [read_memory_bytes] is the reader the semantics uses: it tests the
+      type first, so a read at a type with an unsupported base type fails
+      on every sequence of bytes. *)
+  Definition dtyp_base_readable (t : dtyp_base) : bool :=
+    match t with
+    | DTYPE_I _ | DTYPE_Iptr | DTYPE_Pointer | DTYPE_B _
+    | DTYPE_FP (FP_float | FP_double) => true
+    | _ => false
+    end.
+
+  Fixpoint dtyp_readable (dt : dtyp) : bool :=
+    match dt with
+    | DTYPE_Base t => dtyp_base_readable t
+    | DTYPE_Struct _ fields => forallb dtyp_readable fields
+    | DTYPE_Array _ _ t => dtyp_readable t
+    end.
+
+  Definition read_memory_bytes (dbs : list memory_byte) (dt : dtyp) : EOU dvalue :=
+    if negb (dtyp_readable dt)
+    then raise_error ("read_memory_bytes: unsupported type " ++ show dt)
+    else memory_bytes_to_dvalue dbs dt.
+
 
 End MemoryByte.

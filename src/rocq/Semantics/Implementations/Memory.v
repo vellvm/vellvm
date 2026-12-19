@@ -72,7 +72,7 @@ Section MemoryModel.
   
   Definition read_dvalue (dt : dtyp) (p : ptr) : memM dvalue :=
     bytes <- read_bytes p (store_size_dtyp dt);;
-    lift (memory_bytes_to_dvalue bytes dt).
+    lift (read_memory_bytes bytes dt).
 
   (** Writing dvalues *)
   Definition write_bytes (p : ptr) (bytes : list memory_byte) : memM unit :=
@@ -122,9 +122,19 @@ Section MemoryModel.
     match t_from, t_to with
     | DTYPE_I _, DTYPE_Pointer => ret tt
     | DTYPE_Iptr, DTYPE_Pointer => ret tt
-    | _, _ => mub "inttoptr: illegal type cast"
+    | _, _ => merr "inttoptr: illegal type cast"
     end.
   
+  (* As for [inttoptr]: the types are tested before the operand is looked
+     at, so a conversion from a type that is not a pointer fails for a
+     poison operand too.  Both tests fail, as every instruction at types
+     it does not apply to does; they are not undefined behaviour. *)
+  Definition assert_ptrtoint_types_ok (t_from : dtyp_base) (t_to : dtyp_base) : memM unit :=
+    match t_from, t_to with
+    | DTYPE_Pointer, (DTYPE_I _ | DTYPE_Iptr) => ret tt
+    | _, _ => merr "ptrtoint: illegal type cast"
+    end.
+
   (* [ptrtoint] exposes the object its argument is based on; [ptrtoaddr]
      gives the same integer and is pure. *)
   Definition expose_by (conv : impure_conversion) (p : ptr) : memM unit :=
@@ -147,6 +157,7 @@ Section MemoryModel.
                          
     | Ptrtoint | Ptrtoaddr =>
        (* the two differ in [expose_by] only *)
+       assert_ptrtoint_types_ok t_from t_to ;;
        match dv, t_to with
         | DVALUE_Pointer ptr, DTYPE_I sz =>
             expose_by conv ptr ;;
@@ -155,7 +166,7 @@ Section MemoryModel.
             expose_by conv ptr ;;
             lift (coerce_integer_to_int None (ptr_to_int ptr))
         | DVALUE_Poison, (DTYPE_I _ | DTYPE_Iptr) => lift (ret DVALUE_Poison)
-        | _, _ => mub "Invalid PTOI conversion"
+        | _, _ => merr "Invalid PTOI conversion"
        end
 
     | Addrspacecast => merr "convert_impure: addrspacecast unimplemented" 

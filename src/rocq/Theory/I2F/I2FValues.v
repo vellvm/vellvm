@@ -2532,19 +2532,32 @@ Proof.
 Qed.
 
 
+(* The reader the semantics uses tests the type first; the test is the
+   same on both sides. *)
+Lemma I2F_read_memory_bytes : forall t dbs dbs',
+    Forall2 I2F_memory_byte dbs' dbs ->
+    eou_rel I2F_dvalue
+      (@read_memory_bytes PFin dbs' t)
+      (@read_memory_bytes PInf dbs t).
+Proof.
+  intros t dbs dbs' F. unfold read_memory_bytes.
+  destruct (dtyp_readable t); cbn [negb]; [| apply ER_err].
+  now apply I2F_memory_bytes_to_dvalue.
+Qed.
+
 (** Bitcast round-trips a value through its byte representation. *)
 Lemma I2F_bitcast_bytes : forall v v' t_from t_to,
     I2F_dvalue v' v ->
     eou_rel I2F_dvalue
       (dv <- (@dvalue_to_memory_bytes PFin t_from v' None) ;;
-       @memory_bytes_to_dvalue PFin dv t_to)
+       @read_memory_bytes PFin dv t_to)
       (dv <- (@dvalue_to_memory_bytes PInf t_from v None) ;;
-       @memory_bytes_to_dvalue PInf dv t_to).
+       @read_memory_bytes PInf dv t_to).
 Proof.
   intros.
   eapply eou_rel_bind with (RA:=Forall2 I2F_memory_byte).
   apply I2F_memory_dvalue_to_memory_bytes; auto.
-  intros; now apply I2F_memory_bytes_to_dvalue.
+  intros; now apply I2F_read_memory_bytes.
 Qed.
 
 (* Related base values have equal integer interpretations: the

@@ -409,7 +409,7 @@ Section Convert.
              then
                EOU_to_ctree (
                    bytes <- dvalue_to_memory_bytes t_from dv None ;;
-                   memory_bytes_to_dvalue bytes t_to
+                   read_memory_bytes bytes t_to
                  )
              else raise FK_unclassified "unequal bitsize in cast"
     | CONV_Pure ct =>
