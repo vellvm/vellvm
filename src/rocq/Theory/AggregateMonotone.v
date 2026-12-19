@@ -215,4 +215,298 @@ Section Aggregates.
       destruct (nth_error (l1' ++ l2') _), (nth_error (l1 ++ l2) _); try contradiction;
         [assumption | constructor].
   Qed.
+
+  (** ** extractvalue and insertvalue
+
+      Both walk the type along the indices.  Where the aggregate is
+      poison the walk goes on with [poison_of_dtyp] of the field, which
+      need not be a value of the field's type (the empty value of a type
+      with a [void] in it is not).  So the induction is over values that
+      fit the type: they have it, or are its [poison_of_dtyp]. *)
+
+  Lemma empty_dvalue_refine dt :
+    dvalue_refine (empty_dvalue_of_dtyp dt) (empty_dvalue_of_dtyp dt).
+  Proof.
+    induction dt as [t | p fields IH | vf sz t IH]; cbn.
+    - constructor.
+    - apply dvalue_refine_Struct. induction fields as [| f fields IHf]; cbn; constructor.
+      + apply IH. now left.
+      + apply IHf. intros; apply IH. now right.
+    - apply dvalue_refine_Array. induction (N.to_nat sz); cbn; constructor; auto.
+  Qed.
+
+  Lemma poison_of_dtyp_refine dt : dvalue_refine (poison_of_dtyp dt) (poison_of_dtyp dt).
+  Proof.
+    unfold poison_of_dtyp. destruct (dtyp_is_empty dt); [apply empty_dvalue_refine | constructor].
+  Qed.
+
+  Definition fits (dt : dtyp) (v : dvalue) : Prop :=
+    dvalue_has_dtyp v dt \/ v = poison_of_dtyp dt.
+
+  Lemma fits_refine_poison dt v : fits dt v -> dvalue_refine v (poison_of_dtyp dt).
+  Proof.
+    intros [T | ->]; [| apply poison_of_dtyp_refine].
+    unfold poison_of_dtyp. destruct (dtyp_is_empty dt) eqn:E; [| constructor].
+    rewrite (empty_dtyp_unique T E). apply empty_dvalue_refine.
+  Qed.
+
+  Lemma fits_struct p ts v :
+    fits (DTYPE_Struct p ts) v ->
+    v = DVALUE_Base DVALUE_Poison
+    \/ exists fs, v = DVALUE_Struct p fs /\ Forall2 (fun f t => fits t f) fs ts.
+  Proof.
+    intros [T | ->].
+    - inversion T as [| | p0 fs dts _ F |]; subst; [now left | right].
+      exists fs. split; [reflexivity |]. clear - F. induction F; constructor; auto. now left.
+    - unfold poison_of_dtyp. destruct (dtyp_is_empty _) eqn:E; [right | now left].
+      cbn. eexists. split; [reflexivity |]. cbn in E.
+      induction ts as [| t ts IH]; cbn; constructor; cbn in E; apply andb_prop in E as [E1 E2].
+      + right. unfold poison_of_dtyp. now rewrite E1.
+      + now apply IH.
+  Qed.
+
+  Lemma fits_array sz t v :
+    fits (DTYPE_Array false sz t) v ->
+    v = DVALUE_Base DVALUE_Poison
+    \/ exists xs, v = DVALUE_Array false xs /\ length xs = N.to_nat sz /\ Forall (fits t) xs.
+  Proof.
+    intros [T | ->].
+    - inversion T as [| | | vf xs sz0 dt0 _ _ F L]; subst; [now left | right].
+      exists xs. repeat split; auto. eapply Forall_impl; [| exact F]. intros; now left.
+    - unfold poison_of_dtyp. destruct (dtyp_is_empty _) eqn:E; [right | now left].
+      cbn. eexists. split; [reflexivity |]. split; [apply repeat_length |].
+      apply Forall_forall. intros x Hx. pose proof (repeat_spec _ _ _ Hx); subst x.
+      right. unfold poison_of_dtyp.
+      destruct sz; [destruct Hx |]; cbn in E; now rewrite E.
+  Qed.
+
+  (* what [split] finds *)
+  Lemma split_h_spec {A} (l : list A) : forall pre i,
+      (0 <= i)%Z ->
+      match split_h pre i l with
+      | Some (p, x, q) =>
+          (pre ++ l = p ++ x :: q)%list /\ Z.of_nat (length p) = (Z.of_nat (length pre) + i)%Z
+      | None => (Z.of_nat (length l) <= i)%Z
+      end.
+  Proof.
+    induction l as [| h tl IH]; intros pre i Hi; cbn [split_h].
+    - cbn. lia.
+    - destruct (i =? 0)%Z eqn:Z0.
+      + apply Z.eqb_eq in Z0. subst. split; [reflexivity | lia].
+      + apply Z.eqb_neq in Z0. specialize (IH (pre ++ [h])%list (i - 1)%Z ltac:(lia)).
+        destruct (split_h (pre ++ [h]) (i - 1) tl) as [[[p x] q] |].
+        * destruct IH as [E L]. rewrite <- app_assoc in E. rewrite length_app in L. cbn in L.
+          split; [exact E | lia].
+        * cbn [length]. lia.
+  Qed.
+
+  Lemma split_spec {A} i (l : list A) :
+    match split [] i l with
+    | Some (p, x, q) => (l = p ++ x :: q)%list /\ Z.of_nat (length p) = i
+    | None => (i < 0 \/ Z.of_nat (length l) <= i)%Z
+    end.
+  Proof.
+    unfold split. destruct (i <? 0)%Z eqn:N; [left; now apply Z.ltb_lt |].
+    apply Z.ltb_ge in N. pose proof (split_h_spec l [] N) as H.
+    destruct (split_h [] i l) as [[[p x] q] |]; [exact H | now right].
+  Qed.
+
+  Lemma split_indices_spec i sz a b :
+    split_indices i sz = Some (a, b) ->
+    (0 <= i < Z.of_N sz)%Z /\ a = Z.to_N i /\ b = Z.to_N (Z.of_N sz - (i + 1)).
+  Proof.
+    unfold split_indices. destruct (i <? 0)%Z eqn:N; [discriminate |].
+    destruct (i <? Z.of_N sz)%Z eqn:L; [| discriminate].
+    intros E; inversion E; subst. apply Z.ltb_ge in N. apply Z.ltb_lt in L. auto.
+  Qed.
+
+  (* values that fit one type, the first refining the second *)
+  Definition agree (dt : dtyp) (v' v : dvalue) : Prop :=
+    dvalue_refine v' v /\ fits dt v' /\ fits dt v.
+
+  Lemma agree_poison dt : agree dt (poison_of_dtyp dt) (poison_of_dtyp dt).
+  Proof. repeat split; [apply poison_of_dtyp_refine | now right..]. Qed.
+
+  Lemma agree_fits_poison dt v' : fits dt v' -> agree dt v' (poison_of_dtyp dt).
+  Proof. intros H. repeat split; [now apply fits_refine_poison | exact H | now right]. Qed.
+
+  Lemma refine_at_agree dt v' v : dvalue_refine_at dt v' v -> agree dt v' v.
+  Proof. intros (R & T' & T). repeat split; [exact R | now left..]. Qed.
+
+  Lemma extract_value_agree idxs : forall dt v' v,
+      agree dt v' v ->
+      eou_rel dvalue_refine (extract_value dt v' idxs) (extract_value dt v idxs).
+  Proof.
+    induction idxs as [| i tl IH]; intros dt v' v (R & F' & F); cbn -[poison_of_dtyp].
+    - now constructor.
+    - destruct dt as [t | p ts | [|] sz t]; try apply ER_err.
+      + (* a struct type *)
+        destruct (split [] i ts) as [[[pre_t sub_t] post_t] |] eqn:ST;
+          cbn -[poison_of_dtyp]; [| apply ER_ub].
+        apply fits_struct in F as [-> | (fs & -> & Ff)].
+        * (* the source is poison *)
+          apply fits_struct in F' as [-> | (fs' & -> & Ff')]; [apply IH, agree_poison |].
+          pose proof (Forall2_split i Ff') as SP. rewrite ST in SP.
+          destruct (split [] i fs') as [[[pre' sub'] post'] |]; [| contradiction].
+          destruct SP as (_ & Hs & _). cbn -[poison_of_dtyp]. now apply IH, agree_fits_poison.
+        * (* the source is a struct, and so is the target *)
+          inversion R as [| | q s' s FS |]; subst.
+          apply fits_struct in F' as [E | (fs' & E & Ff')]; [discriminate E |].
+          inversion E; subst fs'.
+          pose proof (Forall2_split i FS) as SP.
+          pose proof (Forall2_split i Ff) as SPs. pose proof (Forall2_split i Ff') as SPt.
+          rewrite ST in SPs, SPt.
+          destruct (split [] i fs) as [[[pre sub] post] |]; [| contradiction].
+          destruct (split [] i s') as [[[pre' sub'] post'] |]; [| contradiction].
+          cbn -[poison_of_dtyp]. apply IH. repeat split; tauto.
+      + (* an array type *)
+        apply fits_array in F as [-> | (xs & -> & Lx & Fx)].
+        * (* the source is poison *)
+          destruct (split_indices i sz) as [[a b] |] eqn:SI; cbn -[poison_of_dtyp]; [| apply ER_ub].
+          apply fits_array in F' as [-> | (xs' & -> & Lx' & Fx')].
+          -- apply IH, agree_poison.
+          -- apply split_indices_spec in SI as (Hi & _ & _).
+             pose proof (split_spec i xs') as SP.
+             destruct (split [] i xs') as [[[pre' sub'] post'] |]; [| lia].
+             destruct SP as [E _]. cbn -[poison_of_dtyp]. apply IH, agree_fits_poison.
+             subst xs'. apply Forall_app in Fx' as [_ Fx']. now inversion Fx'.
+        * (* the source is an array, and so is the target *)
+          inversion R as [| | | q s' s FS]; subst.
+          apply fits_array in F' as [E | (xs' & E & Lx' & Fx')]; [discriminate E |].
+          inversion E; subst xs'.
+          pose proof (Forall2_split i FS) as SP.
+          pose proof (split_spec i xs) as SPs. pose proof (split_spec i s') as SPt.
+          destruct (split [] i s') as [[[pre' sub'] post'] |], (split [] i xs) as [[[pre sub] post] |];
+            try contradiction; cbn -[poison_of_dtyp]; [| apply ER_ub].
+          destruct SPs as [Es _], SPt as [Et _]. subst.
+          apply Forall_app in Fx as [_ Fx], Fx' as [_ Fx']. inversion Fx; inversion Fx'; subst.
+          apply IH. repeat split; tauto.
+  Qed.
+
+  Lemma extract_value_mono dt v' v idxs :
+    dvalue_refine_at dt v' v ->
+    eou_rel dvalue_refine (extract_value dt v' idxs) (extract_value dt v idxs).
+  Proof. intros H. now apply extract_value_agree, refine_at_agree. Qed.
+
+  Lemma fields_all_poison_mono l' l :
+    Forall2 dvalue_refine l' l ->
+    forall ts, fields_all_poison ts l' = true -> fields_all_poison ts l = true.
+  Proof.
+    induction 1 as [| v' v l' l Hv _ IH]; intros [| t ts]; cbn; auto.
+    intros H. apply andb_prop in H as [H1 H2]. rewrite (IH _ H2), Bool.andb_true_r.
+    apply Bool.orb_true_iff in H1 as [-> | H1]; [reflexivity |].
+    rewrite (dvalue_refine_is_poison Hv H1). apply Bool.orb_true_r.
+  Qed.
+
+  Lemma canonicalize_struct_mono p ts l' l :
+    Forall2 dvalue_refine l' l ->
+    dvalue_refine (canonicalize_agg (DTYPE_Struct p ts) l') (canonicalize_agg (DTYPE_Struct p ts) l).
+  Proof.
+    intros F. unfold canonicalize_agg, agg_is_poison.
+    destruct (negb (dtyp_is_empty _)); cbn [andb]; [| now apply dvalue_refine_Struct].
+    destruct (fields_all_poison ts l) eqn:P; [constructor |].
+    destruct (fields_all_poison ts l') eqn:P'.
+    - rewrite (fields_all_poison_mono F _ P') in P. discriminate.
+    - now apply dvalue_refine_Struct.
+  Qed.
+
+  Lemma fits_fields_poison fs ts :
+    Forall2 (fun f t => fits t f) fs ts ->
+    Forall2 dvalue_refine fs (List.map poison_of_dtyp ts).
+  Proof. induction 1; cbn; constructor; auto using fits_refine_poison. Qed.
+
+  Lemma poison_fields_refine ts :
+    Forall2 dvalue_refine (List.map poison_of_dtyp ts) (List.map poison_of_dtyp ts).
+  Proof. induction ts; cbn; constructor; auto using poison_of_dtyp_refine. Qed.
+
+  Lemma repeatN_succ {X} n (x : X) : repeatN (N.succ n) x = x :: repeatN n x.
+  Proof. unfold repeatN. rewrite N.recursion_succ; auto. repeat intro; subst; auto. Qed.
+
+  Lemma fits_elts_poison t : forall n l,
+      Forall (fits t) l -> length l = N.to_nat n ->
+      Forall2 dvalue_refine l (repeatN n (poison_of_dtyp t)).
+  Proof.
+    induction n using N.peano_ind; intros l F L.
+    - destruct l; [constructor | discriminate L].
+    - rewrite repeatN_succ. destruct l as [| x l]; [cbn in L; lia |].
+      inversion F; subst. constructor; [now apply fits_refine_poison |].
+      apply IHn; [assumption | cbn in L; lia].
+  Qed.
+
+  Lemma insert_value_agree idxs : forall dt v' v e' e,
+      agree dt v' v -> dvalue_refine e' e ->
+      eou_rel dvalue_refine (insert_value dt v' e' idxs) (insert_value dt v e idxs).
+  Proof.
+    induction idxs as [| i tl IH]; intros dt v' v e' e (R & F' & F) He; cbn -[poison_of_dtyp].
+    - now constructor.
+    - destruct dt as [t | p ts | [|] sz t]; try apply ER_err.
+      + (* a struct type *)
+        destruct (split [] i ts) as [[[pre_t sub_t] post_t] |] eqn:ST;
+          cbn -[poison_of_dtyp]; [| apply ER_ub].
+        apply fits_struct in F as [-> | (fs & -> & Ff)].
+        * (* the source is poison *)
+          apply fits_struct in F' as [-> | (fs' & -> & Ff')].
+          -- eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; auto using agree_poison |].
+             intros m' m Hm. constructor. apply canonicalize_struct_mono.
+             apply Forall2_app; [apply poison_fields_refine |].
+             constructor; [assumption | apply poison_fields_refine].
+          -- pose proof (Forall2_split i Ff') as SP. rewrite ST in SP.
+             destruct (split [] i fs') as [[[pre' sub'] post'] |]; [| contradiction].
+             destruct SP as (Hp & Hs & Hq). cbn -[poison_of_dtyp].
+             eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; auto using agree_fits_poison |].
+             intros m' m Hm. constructor. apply canonicalize_struct_mono.
+             apply Forall2_app; [now apply fits_fields_poison |].
+             constructor; [assumption | now apply fits_fields_poison].
+        * (* the source is a struct, and so is the target *)
+          inversion R as [| | q s' s FS |]; subst.
+          apply fits_struct in F' as [E | (fs' & E & Ff')]; [discriminate E |].
+          inversion E; subst fs'.
+          pose proof (Forall2_split i FS) as SP.
+          pose proof (Forall2_split i Ff) as SPs. pose proof (Forall2_split i Ff') as SPt.
+          rewrite ST in SPs, SPt.
+          destruct (split [] i fs) as [[[pre sub] post] |]; [| contradiction].
+          destruct (split [] i s') as [[[pre' sub'] post'] |]; [| contradiction].
+          cbn -[poison_of_dtyp].
+          eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; [repeat split; tauto | assumption] |].
+          intros m' m Hm. constructor. apply canonicalize_struct_mono.
+          apply Forall2_app; [tauto |]. constructor; [assumption | tauto].
+      + (* an array type *)
+        apply fits_array in F as [-> | (xs & -> & Lx & Fx)].
+        * (* the source is poison *)
+          destruct (split_indices i sz) as [[a b] |] eqn:SI; cbn -[poison_of_dtyp]; [| apply ER_ub].
+          apply fits_array in F' as [-> | (xs' & -> & Lx' & Fx')].
+          -- 
+             eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; auto using agree_poison |].
+             intros m' m Hm. constructor. apply canonicalize_array_mono.
+             apply Forall2_app; [apply Forall2_repeatN, poison_of_dtyp_refine |].
+             constructor; [assumption | apply Forall2_repeatN, poison_of_dtyp_refine].
+          -- apply split_indices_spec in SI as (Hi & -> & ->).
+             pose proof (split_spec i xs') as SP.
+             destruct (split [] i xs') as [[[pre' sub'] post'] |]; [| lia].
+             destruct SP as [E Lp]. cbn -[poison_of_dtyp]. subst xs'.
+             apply Forall_app in Fx' as [Fp Fx']. inversion Fx' as [| ? ? Fs Fq]; subst.
+             rewrite length_app in Lx'. cbn [length] in Lx'.
+             eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; auto using agree_fits_poison |].
+             intros m' m Hm. constructor. apply canonicalize_array_mono.
+             apply Forall2_app; [apply fits_elts_poison; [assumption | lia] |].
+             constructor; [assumption | apply fits_elts_poison; [assumption | lia]].
+        * (* the source is an array, and so is the target *)
+          inversion R as [| | | q s' s FS]; subst.
+          apply fits_array in F' as [E | (xs' & E & Lx' & Fx')]; [discriminate E |].
+          inversion E; subst xs'.
+          pose proof (Forall2_split i FS) as SP.
+          pose proof (split_spec i xs) as SPs. pose proof (split_spec i s') as SPt.
+          destruct (split [] i s') as [[[pre' sub'] post'] |], (split [] i xs) as [[[pre sub] post] |];
+            try contradiction; cbn -[poison_of_dtyp]; [| apply ER_ub].
+          destruct SPs as [Es _], SPt as [Et _]. subst.
+          apply Forall_app in Fx as [_ Fx], Fx' as [_ Fx']. inversion Fx; inversion Fx'; subst.
+          eapply (eou_rel_bind (RA := dvalue_refine)); [apply IH; [repeat split; tauto | assumption] |].
+          intros m' m Hm. constructor. apply canonicalize_array_mono.
+          apply Forall2_app; [tauto |]. constructor; [assumption | tauto].
+  Qed.
+
+  Lemma insert_value_mono dt v' v e' e idxs :
+    dvalue_refine_at dt v' v -> dvalue_refine e' e ->
+    eou_rel dvalue_refine (insert_value dt v' e' idxs) (insert_value dt v e idxs).
+  Proof. intros H He. now apply insert_value_agree; [apply refine_at_agree |]. Qed.
 End Aggregates.
