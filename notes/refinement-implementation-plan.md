@@ -727,6 +727,51 @@ Three things the proofs needed, none of them in the statements.
   results (`RP_int_to_ptr`). Both hold at `eq`. They are obligations on
   the provenance clause of C36.
 
+*Bytes* (2026-12-19; `Theory/BytesMonotone.v`). Proved, with nothing
+admitted: a read fails exactly when its type is not readable
+(`read_memory_bytes_err`) and is never undefined
+(`read_memory_bytes_no_ub`); a value of the type has bytes
+(`dvalue_to_memory_bytes_ret`); writing is monotone
+(`dvalue_to_memory_bytes_mono`), with no hypothesis on `RP`; and reading
+is monotone (`read_memory_bytes_mono`), for source bytes of eight bits
+each and under three hypotheses on `RP`: `RP_addr`, as for
+`getelementptr`, and `RP_nil` and `RP_bytes`, below.
+
+One repair came out of the proof (a7c65322). `memory_bytes_to_byte_value`
+answered a whole `BYTE_Pointer` for a run of bytes of one pointer shorter
+than the value; it tests `covers_bits` now. No load differs, since a
+load supplies the store size, but for byte lists in general the read was
+not monotone where `RP` relates two pointers of the target to one of the
+source.
+
+What the proofs rest on, for the stages to come. The value read at a
+byte type has exactly the bits of the bytes (`byte_value_bits`), whatever
+its representation, so the read is monotone because the bits are. The
+target has no more leading poison than the source (`poison_split_mono`),
+so it may read a field that the source skips; what it reads refines
+poison at the field's type (`read_refines_poison`), which for an empty
+type means that it is the one value of the type. `iptr` is readable but
+not `serializable` in `MemoryBytesFacts.v`, so the typing of what a read
+returns is not available at `iptr`; the proofs here do not need it.
+
+*To revisit: `RP_bytes`* (Steve, 2026-12-19). Reading a pointer takes a
+hypothesis that does not follow from the laws even at `RP := eq`: the
+pointers put together from related bytes are related,
+
+    RP p' p -> Forall2 (byte_refine RP) dbs' dbs ->
+    eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
+               (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
+
+`bytes_prov` joins the provenance once for a `BYTE_Pointer` byte and
+once per bit for a `BYTE_Mixed` byte, `byte_refine` relates those two
+representations of the same bits, and the only law of `prov_join` is
+idempotence. The questions: whether `prov_join` should have the laws of
+a semilattice (the list implementation would have to satisfy them);
+whether `bytes_prov` should be made independent of the representation;
+and what the provenance clause of C36 must say about a join. The
+hypothesis is kept until then. `RP_nil` (the pointer at an address
+without provenance is related to itself) is taken with it.
+
 The later stages are those of the branch: bytes; memory; the
 denotation, with C26.
 
