@@ -1712,12 +1712,21 @@ Section MemoryByteFacts.
       rewrite N.div_mul by lia.
       replace (q * k * 8)%N with (k * (8 * q))%N by lia.
       apply N.Div0.mod_mul. }
+    (* and its bytes hold the whole value *)
+    assert (Hcov : covers_bits sz
+                     (List.map (fun j => @BYTE_Pointer Pa 8 p j)
+                        (Nseq (Npos sz * k / 8) (S K'))) = true).
+    { unfold covers_bits; rewrite length_map, Nseq_length; apply N.leb_le.
+      rewrite store_size_dtyp_bytes in EK.
+      assert ((Npos sz + 7) / 8 = q)%N
+        by (symmetry; apply (N.div_unique _ 8 q 7); lia).
+      lia. }
     cbn [memory_bytes_to_dvalue_base].
     rewrite all_poison_pointer_run.
     unfold memory_bytes_to_byte_value.
     rewrite memory_bytes_to_pointer_slice_run.
     cbv beta iota.
-    rewrite Hal, Harith; cbn; reflexivity.
+    rewrite Hal, Hcov, Harith; cbn; reflexivity.
   Qed.
 
   (** The reader's [get_bits_of_memory_byte_list] inverts the writer's
@@ -3770,13 +3779,33 @@ Section MemoryByteFacts.
     destruct b; cbn; auto.
   Qed.
 
+  (* bytes that do not hold the whole value leave poison in its bits, so
+     the bits are not a pointer chunk *)
+  Lemma get_bits_fwd_short_poison : forall dbs n,
+      (8 * N.of_nat (List.length dbs) < n)%N ->
+      existsb is_poison_bit (get_bits_fwd n dbs) = true.
+  Proof.
+    induction dbs as [| b bs IH]; intros n H; cbn [get_bits_fwd].
+    - destruct (N.to_nat n) eqn:E; [cbn in H; lia | reflexivity].
+    - cbn [List.length] in H. destruct (N.ltb_spec n 8); [lia |].
+      rewrite existsb_app, IH by lia. apply orb_true_r.
+  Qed.
+
+  Lemma all_pointer_bits_no_poison : forall bits p j,
+      all_pointer_bits_from p j bits = true -> existsb is_poison_bit bits = false.
+  Proof.
+    induction bits as [| b bits IH]; intros p j H; [reflexivity |].
+    destruct b; cbn in H; try discriminate.
+    apply andb_true_iff in H as [_ H]. cbn. eapply IH; exact H.
+  Qed.
+
   (* the bits read as bits are canonical, unless they are a whole aligned
      pointer chunk -- which the reader will have recognised first *)
   Lemma memory_bytes_to_bits_value_canonical : forall sz dbs,
       Forall memory_byte_wf dbs ->
       (N.of_nat (List.length dbs) <= store_size_dtyp (DTYPE_Base (DTYPE_B sz)))%N ->
       (forall p k, memory_bytes_to_pointer_slice dbs = Some (p, k) ->
-                   pointer_chunk_aligned sz k = false) ->
+                   pointer_chunk_aligned sz k && covers_bits sz dbs = false) ->
       dvalue_bv_all_poison (memory_bytes_to_bits_value sz dbs) = false ->
       dvalue_bv_canonical (memory_bytes_to_bits_value sz dbs) = true.
   Proof.
@@ -3798,7 +3827,13 @@ Section MemoryByteFacts.
     assert (Hn : (8 * N.of_nat (List.length dbs) <= Npos sz)%N)
       by (rewrite <- (@store_size_B_bytes _ _ sz H8); lia).
     destruct (@pointer_slice_of_chunk sz dbs HW Hn Ec) as (p & k & Es & Ea).
-    rewrite (NA p k Es) in Ea; discriminate.
+    pose proof (NA p k Es) as NC; rewrite Ea in NC; cbn [andb] in NC.
+    unfold covers_bits in NC; apply N.leb_gt in NC.
+    pose proof (get_bits_fwd_short_poison dbs NC) as HP.
+    unfold is_pointer_chunk in Ec.
+    destruct (get_bits_fwd (Npos sz) dbs) as [| [p0 j | |] tl]; try discriminate.
+    apply andb_true_iff in Ec as [_ Ec].
+    rewrite (all_pointer_bits_no_poison _ _ _ Ec) in HP; discriminate.
   Qed.
 
   Lemma memory_bytes_to_byte_value_canonical : forall sz dbs bv,
@@ -3811,8 +3846,10 @@ Section MemoryByteFacts.
     intros sz dbs bv HW HL H HNP.
     unfold memory_bytes_to_byte_value in H.
     destruct (memory_bytes_to_pointer_slice dbs) as [[p k] |] eqn:Es.
-    - destruct (pointer_chunk_aligned sz k) eqn:Ea; cbn in H; inversion H; subst bv.
-      + unfold pointer_chunk_aligned in Ea; apply andb_true_iff in Ea as [Ea _].
+    - destruct (pointer_chunk_aligned sz k && covers_bits sz dbs) eqn:Ea;
+        cbn in H; inversion H; subst bv.
+      + apply andb_true_iff in Ea as [Ea _].
+        unfold pointer_chunk_aligned in Ea; apply andb_true_iff in Ea as [Ea _].
         exact Ea.
       + apply memory_bytes_to_bits_value_canonical; auto.
         intros p' k' Es'; rewrite Es in Es'; inversion Es'; subst; exact Ea.
@@ -4757,7 +4794,7 @@ Section MemoryByteFacts.
       apply rt_bytes_poison; [exact H8 | exact HW | exact Hlen |].
       unfold memory_bytes_to_byte_value in Eb.
       destruct (memory_bytes_to_pointer_slice mb) as [[p k] |] eqn:Es;
-        [destruct (pointer_chunk_aligned sz k) |]; cbn in Eb; inversion Eb; subst bv;
+        [destruct (pointer_chunk_aligned sz k && covers_bits sz mb) |]; cbn in Eb; inversion Eb; subst bv;
         [discriminate | |]; eapply bits_value_all_poison; eauto.
     - split; [rewrite poison_of_dtyp_base; discriminate |].
       intros acc o bs Hw; apply write_base_block in Hw.
@@ -4766,8 +4803,10 @@ Section MemoryByteFacts.
       rewrite <- Hlen, Nnat.Nat2N.id.
       unfold memory_bytes_to_byte_value in Eb.
       destruct (memory_bytes_to_pointer_slice mb) as [[p k] |] eqn:Es.
-      + destruct (pointer_chunk_aligned sz k) eqn:Ea; cbn in Eb; inversion Eb; subst bv.
+      + destruct (pointer_chunk_aligned sz k && covers_bits sz mb) eqn:Ea;
+          cbn in Eb; inversion Eb; subst bv.
         * (* a whole aligned chunk of [p], starting at byte [k] *)
+          apply andb_true_iff in Ea as [Ea _].
           unfold pointer_chunk_aligned in Ea; apply andb_true_iff in Ea as [_ Ea].
           apply N.eqb_eq in Ea.
           assert (Hk : (Npos sz * ((k * 8) / Npos sz) / 8 = k)%N).

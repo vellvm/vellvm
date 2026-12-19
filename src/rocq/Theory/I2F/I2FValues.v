@@ -1708,9 +1708,11 @@ Proof.
   destruct (@memory_bytes_to_pointer_slice PInf dbs) as [[p1 k1] |] eqn:E1;
     destruct (@memory_bytes_to_pointer_slice PFin dbs') as [[p2 k2] |] eqn:E2;
     try contradiction.
-  - (* both a pointer slice, at the same index: the alignment test agrees *)
+  - (* both a pointer slice, at the same index: the alignment test agrees,
+       and so does the test that the bytes hold the whole value *)
     destruct HS as [HA ->].
-    destruct (pointer_chunk_aligned sz k2); constructor;
+    unfold covers_bits. rewrite (Forall2_length F).
+    destruct (pointer_chunk_aligned sz k2 && _)%bool; constructor;
       [now constructor | now apply I2F_memory_bytes_to_bits_value].
   - (* neither: both read the bits *)
     constructor; now apply I2F_memory_bytes_to_bits_value.

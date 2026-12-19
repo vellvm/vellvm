@@ -694,15 +694,22 @@ Section MemoryByte.
       | _ => BYTE_I (repr (int_bits_to_Z bits))
       end.
 
+  (* Do the bytes hold all [bit_sz] bits?  A [BYTE_Pointer] says that every
+     bit of the value is a bit of the pointer, so a run of pointer bytes
+     shorter than the value is not one: its missing bits are poison. *)
+  Definition covers_bits (bit_sz : positive) (dbs : list memory_byte) : bool :=
+    N.leb (Npos bit_sz) (8 * N.of_nat (List.length dbs)).
+
   (* The canonical representation of the bits (see "Canonical
      [dvalue_bv]s" in DynamicValues.v), except for the all-poison case,
      which [memory_bytes_to_dvalue_base] handles. *)
   Definition memory_bytes_to_byte_value (bit_sz : positive) (dbs : list memory_byte) : EOU (@dvalue_bv _ bit_sz) :=
     match memory_bytes_to_pointer_slice dbs with
     (* A slice of one pointer keeps its provenance and index -- as a
-       [BYTE_Pointer] when it is a whole aligned chunk, otherwise as bits. *)
+       [BYTE_Pointer] when it is a whole aligned chunk and the bytes hold
+       the whole value, otherwise as bits. *)
     | Some (p, k) =>
-        if pointer_chunk_aligned bit_sz k
+        if pointer_chunk_aligned bit_sz k && covers_bits bit_sz dbs
         then
           (* [k] is a *byte* index, but [BYTE_Pointer]'s index counts chunks
              of [bit_sz] bits -- [memory_byte_of_dvalue_bv] writes chunk [i]
