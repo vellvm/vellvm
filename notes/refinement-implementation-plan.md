@@ -572,25 +572,42 @@ in the memory handlers; C51 is one already known. This is from reading
 the scalar operations and from the count, not from an audit of every
 place.
 
-*What is next in stage 1.*
+*The scalar operations are monotone* (`61037b61` floating point,
+`02727c02` integer arithmetic, `1e6a13c8` comparison, select and
+conversion; in `Theory/OperationMonotone.v`). For `eval_fop`,
+`eval_fcmp`, `eval_fneg`, `eval_iop`, `eval_icmp`, `eval_select` and
+`convert_pure`: from operands related by `dvalue_refine_at` at the type
+the instruction names, the two computations are related by
+`eou_rel (dvalue_refine RP)`. No lemma assumes that the operation is
+supported: where it is not, the source fails. Under `eou_rel` a target
+whose source is poison may run out of memory, but must be neither
+undefined nor a failure: the first is `no_ub`, the second is
+`556fe672`. Only `eval_icmp_mono` needs something of `RP`, as a
+hypothesis of its section: related pointers have one address
+(`ptr_to_int`). At `eq` it holds trivially; the clause for provenance
+of C36 has to give it.
 
-| # | Commit | Content |
-|---|---|---|
-| 6 | Proof: floating point is monotone | `eval_fop`, `eval_fcmp`, `eval_fneg`, with the lemma on vectors |
-| 7 | Proof: integer arithmetic is monotone | `eval_iop`, with the lemmas that a division is not undefined |
-| 8 | Proof: comparison, select and conversion are monotone | `eval_icmp`, `eval_select`, `convert_pure` |
+Three things the proofs showed. Division was the case to fear, and it
+holds: a poison divisor is undefined in the source, and a poison
+dividend is undefined exactly when the divisor is 0, or -1 for `sdiv`
+and `srem`, which are the cases where a number in its place can be
+undefined. `select` on a poison condition gives `poison_of_dtyp`, which
+at an empty type is not poison but the one value of the type; so the
+proof needs that an empty type has one value (`empty_dtyp_unique`).
+And the two assumptions made when the branch's changes to
+`vector_elts` and `eval_select` were dropped hold: typing is enough.
 
-Commits 6 to 8 conclude `eou_rel (dvalue_refine RP)` from
-`dvalue_refine_at` of the operands. Under `eou_rel` a target whose
-source is poison may run out of memory, but must be neither undefined
-nor a failure: the first is `no_ub`, the second is `556fe672`. What the
-lemmas need of `RP` (that it preserves the address, for the comparison
-of pointers) is a hypothesis of the section where it is first needed.
-That the result has the type is a separate group of lemmas, for the
-stage of the denotation. Two things are not yet tested: that typing
-makes the branch's changes to `vector_elts` and `eval_select`
-unnecessary, as assumed when they were dropped; and the statements of
-commits 6 to 8, which are to be shown to Steve first.
+*A variant not taken: a typed conclusion.* The lemmas conclude
+`dvalue_refine RP` of the results, without a type. They could conclude
+`dvalue_refine_at` at the result type instead, which would give the
+denotation one lemma for each operation where it now needs two (this
+one, and that the result has its type, for both sides). It needs the
+result type of each operation stated (`i1` or a vector of it for the
+comparisons, the type of the arms for `select`, the target type for a
+conversion) and a proof that each side has it. Steve chose to keep the
+conclusion untyped for now (2026-12-19) and to look at the variant
+when the denotation is done: that is where one sees whether the typing
+lemmas are wanted by themselves.
 
 The later stages are those of the branch: aggregates and
 `getelementptr`; bytes; memory; the denotation, with C26.
