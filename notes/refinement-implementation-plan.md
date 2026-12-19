@@ -657,6 +657,43 @@ result has its type needs the type of the element that `insertvalue`
 and `insertelement` insert, which neither checks. The conversions
 through memory (`inttoptr`, `ptrtoint`, `bitcast`) are still not read.
 
+*`int_to_ptr`, and the conversions through memory* (2026-12-19,
+`c67a96d5` and `1f146252`). `int_to_ptr` is `from_Z` on the address with the
+provenance attached, and in both instances `from_Z` returns or runs out
+of memory; but no law said so. Two laws are added: `from_Z_no_ub_err`
+in `IPtrTheory` and `int_to_ptr_no_ub_err` in `PITheory`. They are what
+`getelementptr` and `inttoptr` need when the source has poison and the
+target a number.
+
+Reading `inttoptr`, `ptrtoint`, `ptrtoaddr` and `bitcast` found the
+pattern twice more. `ptrtoint` and `ptrtoaddr` did not test the source
+type, so from a type that is not a pointer poison gave poison and a
+number was undefined; they test the types first now
+(`assert_ptrtoint_types_ok`), as `inttoptr` did. That is not valid IR.
+An ill-typed `inttoptr` or `ptrtoint` was undefined behaviour and is
+now a failure, by Steve's decision: every other instruction at types it
+does not apply to fails, and it cost three words and no proof.
+The other is valid IR, and is the monotonicity of `load` that the
+relation on bytes was made for: the reader of bytes
+(`memory_bytes_to_dvalue`) fails at a base type it does not support
+(`half`, `fp128` and the like) whatever the bytes, but at an aggregate
+it answers poison for bytes that are all poison, and for such a field,
+without visiting the type. So `load {half, i32}` gave poison from a
+fresh `alloca` and failed after a store there. The semantics now reads
+through `read_memory_bytes`, which tests `dtyp_readable` first; the
+reader itself and the facts about it (`Theory/MemoryBytesFacts.v`) are
+unchanged. `load` and `bitcast` use it.
+
+The suite is unchanged by these (4125 of 4152, the same 27 failures);
+`tests/ll/unsupported-type-poison.ll` adds 15 assertions.
+
+Not failures, but for C36: `ptrtoint` of a pointer of the target
+exposes an object where the poison of the source exposes nothing, and
+`inttoptr` asks for an exposed provenance on the side of the target
+only; this is the question of exposure already recorded. `bitcast` of a
+pointer to an integer goes through the bytes and reads the address
+without exposing.
+
 The later stages are those of the branch: aggregates and
 `getelementptr`; bytes; memory; the denotation, with C26.
 
