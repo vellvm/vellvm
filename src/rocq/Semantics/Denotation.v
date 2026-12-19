@@ -300,14 +300,19 @@ Section Denotation.
     | OP_Conversion _ _ _ dt_to => Some dt_to
     | OP_GetElementPtr _ _ _ _ => Some (DTYPE_Base DTYPE_Pointer)
     | OP_ExtractElement (dt_vec, _) _ => Some (lane_dtyp dt_vec)
-    | OP_InsertElement (dt_vec, _) _ _ => Some dt_vec
+    | OP_InsertElement (dt_vec, _) (dt_elt, _) _ =>
+        if dtyp_eqb (lane_dtyp dt_vec) dt_elt then Some dt_vec else None
     | OP_ShuffleVector (dt_vec, _) _ (dt_mask, _) =>
         match dt_mask with
         | DTYPE_Array true n _ => Some (DTYPE_Array true n (lane_dtyp dt_vec))
         | _ => None
         end
     | OP_ExtractValue (dt_str, _) idxs => field_dtyp dt_str (List.map denote_int_syntax idxs)
-    | OP_InsertValue (dt_str, _) _ _ => Some dt_str
+    | OP_InsertValue (dt_str, _) (dt_elt, _) idxs =>
+        match field_dtyp dt_str (List.map denote_int_syntax idxs) with
+        | Some t => if dtyp_eqb t dt_elt then Some dt_str else None
+        | None => None
+        end
     | OP_Select _ _ (dt1, _) _ => Some dt1
     | _ => None
     end.
@@ -315,22 +320,70 @@ Section Denotation.
   Definition cmpxchg_dtyp (t : dtyp) : dtyp :=
     DTYPE_Struct false [t; DTYPE_Base (DTYPE_I 1)].
 
+  (** ** An expression and the type it is used at
+
+      An expression that has a type of its own is used at that type:
+      an operation at the type of its result, an aggregate literal at
+      the type its elements make up.  [used_at] is the test, and
+      [denote_exp] makes it before it evaluates anything.  Without it
+      [add i32 sitofp (i32 1 to float), %x] returned for a poison [%x]
+      and failed for a number.  A metadata expression is used at the
+      type [metadata], and its value is the placeholder [NONE]. *)
+
+  (* [t] is the array or vector type of the elements [es], and its
+     element type has no [void] in it: with one, the literal of the
+     source can be poison and of the type where that of the target,
+     which refines it, is not *)
+  Definition lit_elts_at (vector : bool) (t : dtyp) (es : list (texp dtyp)) : bool :=
+    match t with
+    | DTYPE_Array v n t0 =>
+        Bool.eqb v vector && N.eqb n (N.of_nat (List.length es))
+        && (if NO_VOID_dec t0 then true else false)
+        && forallb (fun e => dtyp_eqb (fst e) t0) es
+    | _ => false
+    end.
+
+  Definition used_at (top : option dtyp) (o : exp dtyp) : bool :=
+    match top with
+    | None => true
+    | Some t =>
+        match o with
+        | EXP_Ident (ID_Local _) | EXP_Integer _ | EXP_Float _ | EXP_Bool _ | EXP_Null
+        | EXP_Zero_initializer | EXP_Undef | EXP_Poison
+        | EXP_Asm _ _ _ _ _ _ => true
+        (* a global holds an address, and so does the name of a block *)
+        | EXP_Ident (ID_Global _) | EXP_BlockAddress _ _ =>
+            dtyp_eqb t (DTYPE_Base DTYPE_Pointer)
+        | EXP_Cstring es | EXP_Array es => lit_elts_at false t es
+        | EXP_Vector es => lit_elts_at true t es
+        | EXP_Struct es => dtyp_eqb t (DTYPE_Struct false (List.map fst es))
+        | EXP_Packed_struct es => dtyp_eqb t (DTYPE_Struct true (List.map fst es))
+        | EXP_Splat (dt, _) =>
+            match t with
+            | DTYPE_Array true _ t0 =>
+                (if NO_VOID_dec t0 then true else false) && dtyp_eqb dt t0
+            | _ => false
+            end
+        | EXP_Metadata _ => dtyp_eqb t (DTYPE_Base DTYPE_Metadata)
+        | _ =>
+            match op_dtyp o with
+            | Some t' => dtyp_eqb t t'
+            | None => false
+            end
+        end
+    end.
+
   (* the value of a literal, tested against the type it is used at *)
   Definition literal (top : option dtyp) (v : dvalue) : MCFGtop dvalue :=
     lift (assert_typed top v).
 
   Fixpoint denote_exp (top:option dtyp) (o:exp dtyp) {struct o} : MCFGtop dvalue :=
-    let denote_exp_base top o :=
-      x <- denote_exp top o ;;
-      lift (dvalue_to_dvalue_base x)
-    in
     let eval_texp '(dt,ex) :=
       denote_exp (Some dt) ex
     in
-    let eval_texp_base '(dt, ex) :=
-      x <- denote_exp (Some dt) ex ;;
-      lift (dvalue_to_dvalue_base x)
-    in
+    if negb (used_at top o)
+    then raise FK_unclassified "an expression is used at a type other than its own"
+    else
     match o with
     | EXP_Ident i => lookup_id top i
 
@@ -452,7 +505,7 @@ Section Denotation.
 
     | OP_InsertElement (dt_vec, vecop) (dt_elt, eltop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;
-        elt <- denote_exp_base (Some dt_elt) eltop ;;
+        elt <- denote_exp (Some dt_elt) eltop ;;
         idx <- denote_exp (Some dt_idx) idx ;;
         lift (insert_element dt_vec dt_idx vec elt idx)
 
@@ -479,14 +532,12 @@ Section Denotation.
 
     | EXP_Metadata md =>
         (* METADATA TODO - it isn't clear what the denotations should be *)
+        (* The value is the placeholder [NONE], the one value of the
+           type [metadata] besides poison; a value wrapped as metadata
+           is evaluated, and not passed on. *)
         match md with
-        | METADATA_Null => ret (DVALUE_Base (DVALUE_Pointer null))
-        | METADATA_Id _ => ret NONE
-        | METADATA_Const tv => eval_texp tv
-        | METADATA_Node _ => ret NONE
-        | METADATA_Pair _ _ => ret NONE
-        | METADATA_Debug _ _ => ret NONE
-        | METADATA_File_info _ => ret NONE
+        | METADATA_Const tv => eval_texp tv ;; ret NONE
+        | _ => ret NONE
         end
 
     | EXP_Asm _ _ _ _ template _ =>

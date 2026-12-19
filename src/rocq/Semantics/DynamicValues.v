@@ -294,6 +294,8 @@ Section DValue.
     | DVALUE_Float _, DTYPE_FP FP_float => true
     | DVALUE_Poison, _ => true  (* poison has any type! (maybe non-void?) *)
     | DVALUE_None, DTYPE_Void => true (* maybe DVALUE_None has no type? *)
+    (* the placeholder of a metadata operand: see [EXP_Metadata] *)
+    | DVALUE_None, DTYPE_Metadata => true
     | DVALUE_B sz _, DTYPE_B sz' => Pos.eqb sz sz'
     | _, _ => false
     end.

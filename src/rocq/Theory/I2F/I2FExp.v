@@ -185,7 +185,10 @@ Section I2F.
       F2I_top (dl := dl) (@F2I_dvalue dl)
         (denote_exp (Pa := PF) τ e) (denote_exp (Pa := PI) τ e).
   Proof.
-    intros HFR. induction e.
+    intros HFR.
+    (* the test of the type of use is the same on both sides *)
+    induction e; intros τ; cbn [denote_exp];
+      (destruct (used_at τ _); cbn [negb]; [| apply F2I_top_raise]); revert τ.
     - destruct id; intros; cbn -[assert_typed]; tchecked; unfold gread, lread, CTree.trigger; tevent.
     - intros [d |]; cbn; [| apply F2I_top_raise].
       tlift (@I2F_dvalue dl). apply I2F_denote_int_syntax_as_int.
@@ -254,11 +257,9 @@ Section I2F.
       tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
       tlift (@I2F_dvalue dl). apply I2F_extract_element; assumption.
     - destruct vec, elt, idx; cbn; intros _.
-      tbind; [apply IHe | intros]. tbind.
-      { tbind; [apply IHe0 | intros].
-        tlift (@I2F_dvalue_base dl). apply I2F_dvalue_to_dvalue_base; assumption. }
-      intros. tbind; [apply IHe1 | intros].
-      tlift (@I2F_dvalue dl). apply I2F_insert_element; try assumption; constructor; assumption.
+      tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
+      tbind; [apply IHe1 | intros].
+      tlift (@I2F_dvalue dl). apply I2F_insert_element; assumption.
     - destruct vec1, vec2, idxmask; cbn; intros _.
       tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
       tbind; [apply IHe1 | intros].
@@ -279,7 +280,8 @@ Section I2F.
       tbind; [apply IHe | intros]. apply HFR; assumption.
     - cbn; intros _. apply F2I_top_raise.
     - cbn; intros _; destruct m; try (tret; repeat constructor).
-      destruct tv; cbn. eapply H; eauto.
+      destruct tv; cbn. tbind; [eapply H; eauto |].
+      intros; tret; repeat constructor.
     - (* splat *)
       destruct elt; cbn; intros. tbind.
       { tlift (@Logic.eq (N * dtyp)). apply eou_rel_refl. }
