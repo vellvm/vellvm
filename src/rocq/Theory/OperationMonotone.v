@@ -333,4 +333,177 @@ Section Monotone.
         refine (eou_rel_bind _ _ M _).
         intros r' r Fr. constructor. now apply canonicalize_lanes_mono.
   Qed.
+
+  (** ** Integers *)
+
+  Lemma iptr_madd_no_ub (x y : iptr) : no_ub (madd x y).
+  Proof. apply (VMemInt_iptr_no_ub x y). Qed.
+  Lemma iptr_msub_no_ub (x y : iptr) : no_ub (msub x y).
+  Proof. apply (VMemInt_iptr_no_ub x y). Qed.
+  Lemma iptr_mmul_no_ub (x y : iptr) : no_ub (mmul x y).
+  Proof. apply (VMemInt_iptr_no_ub x y). Qed.
+  Lemma iptr_mshl_no_ub (x y : iptr) : no_ub (mshl x y).
+  Proof. apply (VMemInt_iptr_no_ub x y). Qed.
+  Lemma iptr_mnegative_no_ub (x : iptr) : no_ub (mnegative x).
+  Proof. apply (VMemInt_iptr_no_ub x x). Qed.
+
+  Ltac no_ub_go :=
+    repeat first
+      [ exact I
+      | match goal with H : _ = DTYPE_Iptr |- _ => cbn in H; discriminate H end
+      | apply iptr_madd_no_ub | apply iptr_msub_no_ub | apply iptr_mmul_no_ub
+      | apply iptr_mshl_no_ub | apply iptr_mnegative_no_ub
+      | apply no_ub_fmap
+      | apply no_ub_bind; [| intros ? _]
+      | break_match_goal
+      | progress cbn ].
+
+  (* a result of integer arithmetic is a number or poison, which refines itself *)
+  Ltac rets_go :=
+    repeat first
+      [ solve [unfold rets; intros ? E; discriminate E]
+      | solve [apply rets_ret; cbn; constructor]
+      | solve [constructor]
+      | apply rets_fmap; intros
+      | apply rets_bind; intros
+      | break_match_goal
+      | progress cbn ].
+
+  Lemma eval_int_op_bit_rets {sz} iop (x y : @bit_int sz) :
+    rets (fun r => base_refine r r) (eval_int_op iop x y).
+  Proof. unfold eval_int_op. destruct iop; rets_go. Qed.
+
+  Lemma eval_int_op_iptr_rets iop (x y : iptr) :
+    rets (fun r => base_refine r r) (eval_int_op iop x y).
+  Proof. unfold eval_int_op. destruct iop; rets_go. Qed.
+
+  (* what is not a division is not undefined *)
+  Lemma eval_int_op_bit_no_ub {sz} iop (x y : @bit_int sz) :
+    iop_is_div iop = false -> no_ub (eval_int_op iop x y).
+  Proof. intros H. unfold eval_int_op. destruct iop; try discriminate H; no_ub_go. Qed.
+
+  Lemma eval_int_op_iptr_no_ub iop (x y : iptr) :
+    iop_is_div iop = false -> no_ub (eval_int_op iop x y).
+  Proof. intros H. unfold eval_int_op. destruct iop; try discriminate H; no_ub_go. Qed.
+
+  Lemma eval_int_op_bit_div_no_ub {sz} iop (x y : @bit_int sz) :
+    iop_is_div iop = true ->
+    (Integers.signed y =? 0)%Z = false ->
+    ((match iop with SDiv _ | SRem => true | _ => false end) && (Integers.signed y =? -1))%Z = false ->
+    no_ub (eval_int_op iop x y).
+  Proof.
+    intros H Z M. unfold eval_int_op.
+    assert (U : (Integers.unsigned y =? 0)%Z = false).
+    { apply Z.eqb_neq. intros Hu. apply Z.eqb_neq in Z. apply Z.
+      unfold Integers.signed. rewrite Hu. destruct (Rocqlib.zlt _ _); [reflexivity |].
+      pose proof (@Integers.half_modulus_pos sz). lia. }
+    destruct iop; try discriminate H; cbn; cbn in M; rewrite ?U, ?Z, ?M, ?Bool.andb_false_r;
+      no_ub_go.
+  Qed.
+
+  Lemma eval_int_op_iptr_div_no_ub iop (x y : iptr) :
+    iop_base iop DTYPE_Iptr = true ->
+    (to_Z y =? 0)%Z = false -> no_ub (eval_int_op iop x y).
+  Proof.
+    intros Hs Z.
+    destruct (iop_is_div iop) eqn:D; [| now apply eval_int_op_iptr_no_ub].
+    unfold eval_int_op. destruct iop; try discriminate D; try discriminate Hs;
+      rewrite VMemInt_iptr_munsigned, Z; no_ub_go.
+  Qed.
+
+  Lemma eval_iop_integer_base_I sz iop (x y : @bit_int sz) :
+    eval_iop_integer_base iop (DVALUE_I sz x) (DVALUE_I sz y) = eval_int_op iop x y.
+  Proof.
+    unfold eval_iop_integer_base. destruct (Pos.eq_dec sz sz) as [e | n]; [| contradiction].
+    now rewrite (Eqdep_dec.UIP_dec Pos.eq_dec e eq_refl).
+  Qed.
+
+  (* the cases of two base values of an integer type *)
+  Ltac int_cases Ht Ha Hb :=
+    unfold base_typed in Ha, Hb;
+    match type of Ha with
+    | dvalue_base_has_dtyp_base ?a ?t = true =>
+        match type of Hb with
+        | dvalue_base_has_dtyp_base ?b t = true =>
+            destruct t; try discriminate Ht;
+            destruct a; try discriminate Ha; destruct b; try discriminate Hb;
+            cbn in Ha, Hb;
+            try (apply Pos.eqb_eq in Ha; subst); try (apply Pos.eqb_eq in Hb; subst);
+            rewrite ?eval_iop_integer_base_I
+        end
+    end.
+
+  Lemma eval_iop_integer_base_rets iop t a b :
+    iop_base iop t = true -> base_typed t a -> base_typed t b ->
+    rets (fun r => base_refine r r) (eval_iop_integer_base iop a b).
+  Proof.
+    intros Ht Ha Hb. int_cases Ht Ha Hb;
+      first [ apply eval_int_op_bit_rets | apply eval_int_op_iptr_rets | rets_go ].
+  Qed.
+
+  Lemma eval_iop_integer_base_no_ub iop t a b :
+    iop_base iop t = true -> iop_is_div iop = false -> base_typed t a -> base_typed t b ->
+    no_ub (eval_iop_integer_base iop a b).
+  Proof.
+    intros Ht D Ha Hb. int_cases Ht Ha Hb;
+      first [ now apply eval_int_op_bit_no_ub | now apply eval_int_op_iptr_no_ub
+            | cbn; rewrite ?D; exact I ].
+  Qed.
+
+  Lemma eval_iop_integer_base_mono iop t a' a b' b :
+    iop_base iop t = true -> base_refine_at t a' a -> base_refine_at t b' b ->
+    eou_rel base_refine (eval_iop_integer_base iop a' b') (eval_iop_integer_base iop a b).
+  Proof.
+    intros Ht (Ra & Ta' & Ta) (Rb & Tb' & Tb).
+    assert (NE : ~ is_err (eval_iop_integer_base iop a' b'))
+      by (eapply eval_iop_integer_base_not_err; eauto).
+    assert (NU : iop_is_div iop = false -> no_ub (eval_iop_integer_base iop a' b'))
+      by (intros; eapply eval_iop_integer_base_no_ub; eauto).
+    assert (SELF : forall a b, base_typed t a -> base_typed t b ->
+                          eou_rel base_refine (eval_iop_integer_base iop a b)
+                                  (eval_iop_integer_base iop a b))
+      by (intros; apply eou_rel_diag; eapply eval_iop_integer_base_rets; eauto).
+    destruct (base_rigid b) eqn:Gb.
+    - (* the divisor is a number *)
+      pose proof (base_refine_rigid Rb Gb) as ->. clear Rb Tb'.
+      destruct (base_rigid a) eqn:Ga; [pose proof (base_refine_rigid Ra Ga) as ->; auto |].
+      (* and the dividend is poison in the source *)
+      destruct (iop_is_div iop) eqn:D.
+      + (* a division is undefined by its divisor alone *)
+        clear NU. int_cases Ht Ta Tb; try discriminate Ga; try discriminate Gb;
+          unfold base_typed in Ta'; destruct a'; try discriminate Ta'; cbn in Ta';
+          try (apply Pos.eqb_eq in Ta'; subst); rewrite ?eval_iop_integer_base_I in *;
+          try (apply SELF; unfold base_typed; cbn; solve [auto using Pos.eqb_refl]).
+        * cbn. rewrite D. cbn.
+          destruct (Integers.signed x =? 0)%Z eqn:Z; [apply ER_ub |].
+          match goal with |- context [if ?c then raise_ub _ else _] => destruct c eqn:M end;
+            [apply ER_ub |].
+          apply eou_rel_top; [constructor | exact NE |].
+          now apply eval_int_op_bit_div_no_ub.
+        * cbn. rewrite D. cbn.
+          destruct (to_Z x =? 0)%Z eqn:Z; [apply ER_ub |].
+          match goal with |- context [if ?c then raise_ub _ else _] => destruct c eqn:M end;
+            [apply ER_ub |].
+          apply eou_rel_top; [constructor | exact NE |].
+          now apply eval_int_op_iptr_div_no_ub.
+      + replace (eval_iop_integer_base iop a b) with (raise_ret DVALUE_Poison : EOU dvalue_base)
+          by (int_cases Ht Ta Tb; try discriminate Ga; try discriminate Gb; cbn; now rewrite D).
+        apply eou_rel_top; auto. constructor.
+    - (* the divisor is poison in the source *)
+      replace (eval_iop_integer_base iop a b)
+        with (if iop_is_div iop then raise_ub "Division by poison." else raise_ret DVALUE_Poison
+               : EOU dvalue_base)
+        by (int_cases Ht Ta Tb; try discriminate Gb; reflexivity).
+      destruct (iop_is_div iop) eqn:D; [apply ER_ub | apply eou_rel_top; auto; constructor].
+  Qed.
+
+  Lemma eval_iop_mono iop dt v1' v1 v2' v2 :
+    dvalue_refine_at dt v1' v1 -> dvalue_refine_at dt v2' v2 ->
+    eou_rel dvalue_refine (eval_iop iop dt v1' v2') (eval_iop iop dt v1 v2).
+  Proof.
+    intros H1 H2. unfold eval_iop.
+    destruct (iop_supported iop dt) eqn:S; cbn [negb]; [| apply ER_err].
+    unfold iop_supported in S.
+    binop_mono S ltac:(eapply eval_iop_integer_base_mono; eauto).
+  Qed.
 End Monotone.
