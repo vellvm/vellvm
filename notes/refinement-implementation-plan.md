@@ -931,9 +931,52 @@ and the statements are drafted (not in the tree): the relations of
 memory stage, external calls by C26 (arguments by refinement, answers
 by equality), and `freeze` with its operand at its type.
 
-Next: the typed conclusions of the operations; then the denotation
-after `Theory/I2F/I2FExp.v`, `I2FInstr.v` and `I2FDenotation.v`; then
-the handlers and the top level, with C26.
+*The operations give values of their result types* (2026-12-19).
+`Theory/OperationTyped.v`: for each pure operation, operands of the
+type the instruction names give, where the operation returns, a value
+of the type `op_dtyp` gives (`eval_iop_typed`, `eval_fop_typed`,
+`eval_fneg_typed`, `eval_icmp_typed`, `eval_fcmp_typed`,
+`convert_pure_typed`, `eval_select_typed`, `extract_element_typed`,
+`insert_element_typed`, `shuffle_vector_typed`, `extract_value_typed`,
+`insert_value_typed`, `eval_gep_typed`). The lemmas are about one run;
+nothing is related. `freeze`, `load`, calls and the conversions through
+the memory are not pure operations: the last is tested by
+`assert_typed`, the others belong to the denotation.
+
+Two of the conclusions need a condition on the type that nothing in
+the semantics gives.
+
+- `select` on vectors, `extractelement`, `insertelement` and
+  `shufflevector` make a poison lane, or poison at the vector type, and
+  poison is not a value of an empty type. `dvalue_has_dtyp` admits
+  `<0 x i32>` and `<2 x {}>`, where the conclusion is false. The lemmas
+  assume `vector_wf`: a vector type has a lane at least, of a type that
+  is not empty and has no `void`.
+- `extractvalue` and `insertvalue` on a poison aggregate go on with
+  `poison_of_dtyp` of the field, which is not a value of a field type
+  such as `[0 x void]`. The lemmas assume `NO_VOID` of the aggregate
+  type.
+
+The denotation cannot discharge either from the program. The repair
+proposed, by "fail uniformly": the support tests of these operations
+ask for it, so that such an instruction fails on every operand.
+
+*A second gap of typing: literals.* A literal is not tested against the
+type it is used at: `null` is a pointer whatever the type says. So
+
+    %y = add i32 null, %x
+
+returns when `%x` is poison and fails (`ill_typed-iop`) when it is `5`
+(both were run; `icmp eq i32 %x, null` likewise). The lemmas of
+monotonicity do not cover it, since they take the source's operand at
+its type. The literals that take their value without looking at the
+type are `null`, `true` and `false`, the struct, array and vector
+literals, and C strings. The repair proposed is the one of the locals:
+test them with `assert_typed`.
+
+Next: these two repairs; then the denotation after
+`Theory/I2F/I2FExp.v`, `I2FInstr.v` and `I2FDenotation.v`; then the
+handlers and the top level, with C26.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
