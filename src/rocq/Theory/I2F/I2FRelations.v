@@ -214,22 +214,23 @@ Section I2F.
 
   Definition ask_Local [A B] (e : @LocalE PFin A) (f : @LocalE PInf B) : Prop :=
     match e, f with
-    | LocalWrite x1 v1, LocalWrite x2 v2 => x1 = x2 /\ F2I_dvalue v1 v2
-    | LocalRead x1, LocalRead x2 => x1 = x2
+    | LocalWrite x1 t1 v1, LocalWrite x2 t2 v2 => x1 = x2 /\ t1 = t2 /\ F2I_dvalue v1 v2
+    | LocalRead x1 t1, LocalRead x2 t2 => x1 = x2 /\ t1 = t2
     | _, _ => False
     end.
 
   Definition ans_Local [A B] (e : @LocalE PFin A) (f : @LocalE PInf B) : A -> B -> Prop :=
     match e in LocalE A, f in LocalE B return A -> B -> Prop with
-    | LocalWrite _ _, LocalWrite _ _ => fun _ _ => True
-    | LocalRead _, LocalRead _ => F2I_dvalue
+    | LocalWrite _ _ _, LocalWrite _ _ _ => fun _ _ => True
+    | LocalRead _ _, LocalRead _ _ => F2I_dvalue
     | _, _ => fun _ _ => False
     end.
 
   Definition ask_Stack [A B] (e : @StackE PFin A) (f : @StackE PInf B) : Prop :=
     match e, f with
     | StackPush args1, StackPush args2 =>
-        Forall2 (fun a b => fst a = fst b /\ F2I_dvalue (snd a) (snd b)) args1 args2
+        Forall2 (fun a b => fst a = fst b /\ fst (snd a) = fst (snd b)
+                            /\ F2I_dvalue (snd (snd a)) (snd (snd b))) args1 args2
     | StackPop, StackPop => True
     | StackRaise x1, StackRaise x2 => F2I_dvalue x1 x2
     | StackGetExc, StackGetExc => True

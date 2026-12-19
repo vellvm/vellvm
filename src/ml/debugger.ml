@@ -151,7 +151,7 @@ let rec read_command () =
   | _ -> Printf.printf "Invalid command.\n"; read_command ()
 
 let print_stack_frame_vars (sf : Stack.stack_frame) =
-  List.iter (fun (k, v) ->
+  List.iter (fun (k, (_, v)) ->
       Printf.printf "%s -> %s\n" (Camlcoq.camlstring_of_coqstring (ShowAST.show_raw_id k)) (string_of_dvalue v)) (RawIdMaps.RM.elements sf.stack_vars)
 
 let print_stack_vars (s : Stack.stack_frame list) =

@@ -98,7 +98,7 @@ Create HintDb nostuck.
 #[export] Hint Resolve ns_trigger_cast ns_lift : nostuck.
 
 Ltac ns_unfold :=
-  progress unfold lread, lwrite, gread, gwrite, load, store, alloca, conv,
+  progress unfold lread, lwrite, lwrite_opaque, gread, gwrite, load, store, alloca, conv,
     in_bounds, seal, callee, mem_push, mem_pop, stack_push, stack_pop,
     stack_raise,
     stack_get_exc, call, external_call, io_stdout, io_stderr, intrinsic,
@@ -237,7 +237,7 @@ Section Denotation.
   Proof. unfold convert. ns_auto. Qed.
   Hint Resolve ns_convert : nostuck.
 
-  Lemma ns_lookup_id i : ns (lookup_id i).
+  Lemma ns_lookup_id top i : ns (lookup_id top i).
   Proof. unfold lookup_id. ns_auto. Qed.
   Hint Resolve ns_lookup_id : nostuck.
 

@@ -94,7 +94,7 @@ Section withParams.
   Arguments assoc : simpl never.
   Lemma denote_phi_hd : forall bid e id fm τ tl,
       ⟦ (id, Phi fm τ ((bid,e)::tl), []) ⟧Φ bid
-     ≅ uv <- ⟦ e at τ ⟧e';; Ret (id,uv).
+     ≅ uv <- ⟦ e at τ ⟧e';; Ret (id, (τ, uv)).
   Proof with solve.
     intros; cbn.
     rewrite assoc_hd...

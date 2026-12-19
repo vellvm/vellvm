@@ -157,11 +157,12 @@ Section Denotation.
       Look-ups depend on the nature of the [ident], that may be local or global.
       In each case, we simply trigger the corresponding read event.
    *)
-  Definition lookup_id (i:ident) : MCFGtop dvalue :=
-    match i with
-    | ID_Global x => gread x
-    | ID_Local x  => lread x
-    end.
+  Definition lookup_id (top : option dtyp) (i:ident) : MCFGtop dvalue :=
+    v <- match i with
+         | ID_Global x => gread x
+         | ID_Local x  => lread x top
+         end ;;
+    lift (assert_typed top v).
 
   (** ** Block addresses
       The address of block [b] of function [f] is a pointer to a 1-byte
@@ -266,6 +267,54 @@ Section Denotation.
        | [] => DTYPE_Base DTYPE_Void
        end).
   
+  (** ** The type of what an operation defines
+
+      [%x = op] names no type for [%x], and the environment keeps one
+      with each local (see [LocalE]). *)
+  Definition cmp_dtyp (dt : dtyp) : dtyp :=
+    match dt with
+    | DTYPE_Array true n _ => DTYPE_Array true n (DTYPE_Base (DTYPE_I 1))
+    | _ => DTYPE_Base (DTYPE_I 1)
+    end.
+
+  (* the type that [extractvalue] reaches by the indices *)
+  Fixpoint field_dtyp (dt : dtyp) (idxs : list Z) : option dtyp :=
+    match idxs with
+    | [] => Some dt
+    | i :: idxs' =>
+        match dt with
+        | DTYPE_Struct _ ts =>
+            match nth_error ts (Z.to_nat i) with
+            | Some t => field_dtyp t idxs'
+            | None => None
+            end
+        | DTYPE_Array false _ t => field_dtyp t idxs'
+        | _ => None
+        end
+    end.
+
+  Definition op_dtyp (o : exp dtyp) : option dtyp :=
+    match o with
+    | OP_IBinop _ dt _ _ | OP_FBinop _ _ dt _ _ | OP_Fneg _ (dt, _) | OP_Freeze (dt, _) => Some dt
+    | OP_ICmp _ _ dt _ _ | OP_FCmp _ _ dt _ _ => Some (cmp_dtyp dt)
+    | OP_Conversion _ _ _ dt_to => Some dt_to
+    | OP_GetElementPtr _ _ _ _ => Some (DTYPE_Base DTYPE_Pointer)
+    | OP_ExtractElement (dt_vec, _) _ => Some (lane_dtyp dt_vec)
+    | OP_InsertElement (dt_vec, _) _ _ => Some dt_vec
+    | OP_ShuffleVector (dt_vec, _) _ (dt_mask, _) =>
+        match dt_mask with
+        | DTYPE_Array true n _ => Some (DTYPE_Array true n (lane_dtyp dt_vec))
+        | _ => None
+        end
+    | OP_ExtractValue (dt_str, _) idxs => field_dtyp dt_str (List.map denote_int_syntax idxs)
+    | OP_InsertValue (dt_str, _) _ _ => Some dt_str
+    | OP_Select _ _ (dt1, _) _ => Some dt1
+    | _ => None
+    end.
+
+  Definition cmpxchg_dtyp (t : dtyp) : dtyp :=
+    DTYPE_Struct false [t; DTYPE_Base (DTYPE_I 1)].
+
   Fixpoint denote_exp (top:option dtyp) (o:exp dtyp) {struct o} : MCFGtop dvalue :=
     let denote_exp_base top o :=
       x <- denote_exp top o ;;
@@ -279,9 +328,11 @@ Section Denotation.
       lift (dvalue_to_dvalue_base x)
     in
     match o with
-    | EXP_Ident i => lookup_id i
+    | EXP_Ident i => lookup_id top i
 
-    | EXP_BlockAddress f b => gread (blockaddress_id f b)
+    | EXP_BlockAddress f b =>
+        v <- gread (blockaddress_id f b) ;;
+        lift (assert_typed top v)
                 
     | EXP_Integer x =>
         match top with
@@ -381,7 +432,10 @@ Section Denotation.
         vs <- map_monad (fun '(dt, index) => denote_exp (Some dt) index) idxs ;;
         r <- lift (eval_gep flags dt1 dt2 vptr (List.map fst idxs) vs) ;;
         (* being in bounds of the object depends on the memory *)
-        if gep_inbounds flags then in_bounds dt1 vptr vs r else ret r
+        if gep_inbounds flags
+        then r <- in_bounds dt1 vptr vs r ;;
+             lift (assert_typed (Some (DTYPE_Base DTYPE_Pointer)) r)
+        else ret r
 
      | OP_ExtractElement (dt_vec, vecop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;
@@ -485,12 +539,12 @@ Section Denotation.
             store cmp_ty ptr_v new_v ;;
             (* return a struct with the loaded value and "true" *)
             let ret_v := DVALUE_Struct false [loaded_v; DVALUE_Base (DVALUE_I 1 one)] in
-            lwrite id ret_v
+            lwrite id (cmpxchg_dtyp cmp_ty) ret_v
           else
             (* They compared as distinct: do not perform the write to memory *)
             (* return a struct with the loaded value and "false" *)
             let ret_v := DVALUE_Struct false [loaded_v; DVALUE_Base (DVALUE_I 1 zero)] in
-            lwrite id ret_v
+            lwrite id (cmpxchg_dtyp cmp_ty) ret_v
       | DVALUE_Base DVALUE_Poison => raiseUB ("comparing poison in atomiccmpxchg.")
       | _ => raise FK_unclassified ("Br got non-bool value")
       end
@@ -575,7 +629,7 @@ Section Denotation.
     store a_ty ptr_v stored_v ;;
 
     (* The result is the original value loaded from ptr before the modification *)
-    lwrite id loaded_v;;
+    lwrite id a_ty loaded_v;;
     ret tt.
 
   (** Evaluate a call's arguments, passing each through its call-site
@@ -633,9 +687,13 @@ Section Denotation.
       
     (* Pure operations *)
     | (IId id, INSTR_Op op) =>
-        uv <- denote_exp' None op ;;
-        lwrite id uv ;;
-        ret tt
+        match op_dtyp op with
+        | Some dt =>
+            uv <- denote_exp' None op ;;
+            lwrite id dt uv ;;
+            ret tt
+        | None => raise FK_unclassified (err_loc tt ++ ": the instruction defines a value of no type")
+        end
             
     (* Allocation *)
     | (IId id, INSTR_Alloca dt annotations) =>
@@ -643,7 +701,7 @@ Section Denotation.
         match find_option ann_num_elements annotations with
         | None =>
             v <- alloca AK_Stack dt 1 align;;
-            lwrite id v
+            lwrite id (DTYPE_Base DTYPE_Pointer) v
         | Some (t, num_exp) =>
             n <- denote_exp' (Some t) num_exp;;
             (* LangRef (alloca): "If the element count is undef or poison,
@@ -653,7 +711,7 @@ Section Denotation.
             else
             n' <- (lift (dvalue_to_dvalue_base n)) ;;
             v <- alloca AK_Stack dt (Z.to_N (dvalue_base_int_unsigned n')) align;;
-            lwrite id v
+            lwrite id (DTYPE_Base DTYPE_Pointer) v
         end;;
         ret tt
 
@@ -670,7 +728,7 @@ Section Denotation.
                    dt (value_metadata_range (metadata_range md) dt v));;
       assert_load_dereferenceable md v
         (err_loc tt ++ ": Loaded value violates !dereferenceable.");;
-      lwrite id v
+      lwrite id dt v
 
     (* Store *)
     | (IVoid _, INSTR_Store (dt, val) (du, ptr) anns) =>
@@ -710,7 +768,7 @@ Section Denotation.
         | IVoid _ =>
             ret tt
         | IId id  =>
-            lwrite id returned_value
+            lwrite id dt returned_value
         end
 
     | (IVoid _, INSTR_Comment _) => ret tt
@@ -725,7 +783,7 @@ Section Denotation.
         store DTYPE_Pointer ptr_to_args args';;
         match pt with
         | IVoid _ => ret tt
-        | IId id  => lwrite id retv
+        | IId id  => lwrite id argty retv
         end
 
     | (IId id, INSTR_AtomicCmpXchg cpx) =>
@@ -746,7 +804,8 @@ Section Denotation.
     | (IId id, INSTR_LandingPad _ _ _) =>
         oe <- stack_get_exc ;;
         match oe with
-        | Some e => lwrite id e
+        (* the payload is opaque: see [LocalE] *)
+        | Some e => lwrite_opaque id e
         | None   => raise FK_unclassified (err_loc tt ++ ": landingpad reached with no in-flight exception")
         end
     | (IVoid _, INSTR_LandingPad _ _ _) =>
@@ -849,13 +908,14 @@ Section Denotation.
       | inr returned_value =>
           match iid with
           | IVoid _ => ret tt
-          | IId id  => lwrite id returned_value
+          | IId id  => lwrite id dt returned_value
           end;;
           ret (inl to_label)
       end
           
-    | TERM_Resume (t, expr) =>
-      exn <- denote_exp' (Some t) expr;;
+    | TERM_Resume (_, expr) =>
+      (* the payload is opaque: it is read at no type (see [LocalE]) *)
+      exn <- denote_exp' None expr;;
       raiseLLVM exn
 
     | TERM_IndirectBr (t, addr) brs fn =>
@@ -890,7 +950,7 @@ Section Denotation.
   Definition denote_code (c: code dtyp) (varargs : option ptr) : CFGtop unit :=
     loop_monad (fun i => denote_instr i varargs) c.
 
-  Definition denote_phi (bid_from : block_id) (id_p : local_id * phi dtyp * (list (metadata dtyp))) : CFGtop (local_id * dvalue) :=
+  Definition denote_phi (bid_from : block_id) (id_p : local_id * phi dtyp * (list (metadata dtyp))) : CFGtop (local_id * (dtyp * dvalue)) :=
     let '(id, Phi _ dt args, md) := id_p in
     (* Same lazy-location scheme as [denote_instr]. *)
     let bogus := set_loc (get_file_info md) in
@@ -898,7 +958,7 @@ Section Denotation.
     match assoc bid_from args with
     | Some op =>
         uv <- denote_exp' (Some dt) op ;;
-        ret (id,uv)
+        ret (id, (dt, uv))
     | None => raise FK_unclassified (err_loc tt ++ ": jump: phi node doesn't include block ")
     end.
 
@@ -906,7 +966,7 @@ Section Denotation.
     dvs <- map_monad
              (denote_phi bid_from)
              phis;;
-    map_monad (fun '(id,dv) => lwrite id dv) dvs;;
+    map_monad (fun '(id, (dt, dv)) => lwrite id dt dv) dvs;;
     ret tt.
 
   (* A block ends with a terminator, it either jumps to another block,
@@ -1042,7 +1102,7 @@ Section Denotation.
     let dt := DTYPE_Struct true (List.map fst vs) in
     (* generate the corresponding writes to the local stack frame *)
     mem_push ;;
-    stack_push (List.map (fun '(x, (_, v)) => (x, v)) bs) ;;
+    stack_push bs ;;
     varargs <- alloca AK_Stack dt 1 None;;
     store dt varargs (canonicalize_agg dt (List.map snd vs));;
     match varargs with

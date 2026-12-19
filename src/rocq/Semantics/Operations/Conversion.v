@@ -414,7 +414,10 @@ Section Convert.
              else raise FK_unclassified "unequal bitsize in cast"
     | CONV_Pure ct =>
         EOU_to_ctree (convert_pure ct t_from dv t_to)
-    | CONV_Impure ct => conv ct t_from dv t_to
+    | CONV_Impure ct =>
+        (* the memory answers: see [assert_typed] *)
+        v <- conv ct t_from dv t_to ;;
+        EOU_to_ctree (assert_typed (Some t_to) v)
     end.
 
   

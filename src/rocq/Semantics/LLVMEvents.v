@@ -63,16 +63,28 @@ Section withParams.
   Definition gwrite {E B} `{GlobalE -< E} id dv : ctree E B _ := trigger (GlobalWrite id dv).
   Definition gread  {E B} `{GlobalE -< E} id    : ctree E B _ := trigger (GlobalRead id).
   
-  (* Interactions with local variables for the LLVM IR *)
+  (* Interactions with local variables for the LLVM IR.
+
+     A [dvalue] does not determine its type (poison, empty aggregates), so
+     a local is written with the type of its definition, and read with
+     the type of the use when the use has one.  A use at a type other than
+     that of the definition fails, whatever the value is: otherwise it
+     would fail for a number and not for poison in its place.
+
+     One definition has no type: the payload that a [landingpad] binds,
+     which is opaque.  It can be used only where no type is asked, by
+     [resume]. *)
   Variant LocalE : Type -> Type :=
-    | LocalWrite (id: raw_id) (dv: dvalue) : LocalE unit
-    | LocalRead  (id: raw_id)              : LocalE dvalue.
-  Definition lwrite {E B} `{LocalE -< E} id dv : ctree E B _ := trigger (LocalWrite id dv).
-  Definition lread  {E B} `{LocalE -< E} id    : ctree E B _ := trigger (LocalRead id).
+    | LocalWrite (id: raw_id) (t : option dtyp) (dv: dvalue) : LocalE unit
+    | LocalRead  (id: raw_id) (t : option dtyp)              : LocalE dvalue.
+  Definition lwrite {E B} `{LocalE -< E} id t dv : ctree E B _ := trigger (LocalWrite id (Some t) dv).
+  Definition lwrite_opaque {E B} `{LocalE -< E} id dv : ctree E B _ := trigger (LocalWrite id None dv).
+  Definition lread  {E B} `{LocalE -< E} id t    : ctree E B _ := trigger (LocalRead id t).
 
   Variant StackE : Type -> Type :=
-    | StackPush (args : list (raw_id * dvalue))
-                      : StackE unit                   (* Pushes a fresh environment during a call *)
+    | StackPush (args : list (raw_id * (dtyp * dvalue)))
+                      : StackE unit                   (* Pushes a fresh environment during a call: each
+                                                         parameter with the type it is passed at *)
     | StackPop        : StackE unit                   (* Pops it back during a ret *)
     | StackRaise      : exc -> StackE unit             (* Place exception onto the stack, does not pop *)
     | StackGetExc     : StackE (option exc).          (* Fetches and clears the currently raised exception if there is one *)

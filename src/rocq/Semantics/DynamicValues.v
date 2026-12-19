@@ -1024,6 +1024,21 @@ Section DValue.
     | _ => None
     end.
 
+  (** ** A value is of the type it is used at
+
+      A value that an event answers with (a read of a local or of a
+      global, a conversion through the memory, the bounds check of an
+      address) is tested against the type it is used at before an
+      operation sees it.  The operations test the type of the
+      instruction, not that their operands have it. *)
+  Definition assert_typed (top : option dtyp) (v : dvalue) : EOU dvalue :=
+    match top with
+    | Some t =>
+        if dvalue_is_canonical t v then ret v
+        else raise_error "a value is not of the type it is used at"
+    | None => ret v
+    end.
+
   (* The type of one lane: the element type of a vector type, and the
      type itself otherwise. *)
   Definition lane_dtyp (dt : dtyp) : dtyp :=

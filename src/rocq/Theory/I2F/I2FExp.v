@@ -36,7 +36,8 @@ From Vellvm Require Import
   Theory.Refinement.InterpRefinement
   Theory.I2F.I2FRelations
   Theory.I2F.I2FBasics
-  Theory.I2F.I2FValues.
+  Theory.I2F.I2FValues
+  Theory.I2F.I2FCanonical.
 
 Import ListNotations.
 
@@ -132,6 +133,24 @@ Section I2F.
 
   (** ** Expressions *)
 
+  (* a value is tested against the type it is used at: related values
+     are of the same types *)
+  Lemma I2F_assert_typed top (v : @dvalue PF) (w : @dvalue PI) :
+    I2F_dvalue (dl := dl) v w ->
+    eou_rel (@I2F_dvalue dl) (assert_typed (Pa := PF) top v) (assert_typed (Pa := PI) top w).
+  Proof.
+    intros H. unfold assert_typed. destruct top as [t |]; [| now constructor].
+    rewrite (I2F_dvalue_is_canonical H t).
+    destruct (dvalue_is_canonical t v); now constructor.
+  Qed.
+
+  #[local] Arguments assert_typed : simpl never.
+
+  (* an event that answers with a value, and the test of the answer *)
+  Ltac tchecked :=
+    eapply F2I_top_bind with (SS := @F2I_dvalue dl);
+    [| intros ? ? ?; tlift (@I2F_dvalue dl); now apply I2F_assert_typed].
+
   (** Conversions: a bitcast goes through the bytes, the pure ones are
       computed, and the others are events of the memory. *)
   Lemma F2I_convert ct t_from t_to v w :
@@ -145,7 +164,7 @@ Section I2F.
       + tlift (@I2F_dvalue dl). apply I2F_bitcast_bytes. exact HV.
       + apply F2I_top_raise.
     - tlift (@I2F_dvalue dl). apply I2F_convert_pure. exact HV.
-    - unfold conv, CTree.trigger. tevent.
+    - tchecked. unfold conv, CTree.trigger. tevent.
   Qed.
 
   (** [freeze] branches: for a value that the target draws, the source
@@ -164,7 +183,7 @@ Section I2F.
         (denote_exp (Pa := PF) τ e) (denote_exp (Pa := PI) τ e).
   Proof.
     intros HFR. induction e.
-    - destruct id; intros; cbn; unfold gread, lread, CTree.trigger; tevent.
+    - destruct id; intros; cbn -[assert_typed]; tchecked; unfold gread, lread, CTree.trigger; tevent.
     - intros [d |]; cbn; [| apply F2I_top_raise].
       tlift (@I2F_dvalue dl). apply I2F_denote_int_syntax_as_int.
     - intros [d |]; cbn; [| apply F2I_top_raise].
@@ -226,7 +245,7 @@ Section I2F.
       + intros vs ws HF. tbind.
         { tlift (@I2F_dvalue dl). apply I2F_eval_gep; [assumption | apply F2I_Forall2, HF]. }
         intros r r' HR. destruct (gep_inbounds flags); [| tret; exact HR].
-        unfold in_bounds, CTree.trigger. tevent.
+        tchecked. unfold in_bounds, CTree.trigger. tevent.
     - destruct vec, idx; cbn; intros _.
       tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
       tlift (@I2F_dvalue dl). apply I2F_extract_element; assumption.
@@ -262,7 +281,7 @@ Section I2F.
       tbind; [apply IHe |].
       intros ? ? HR. tret. apply I2F_canonicalize_agg, Forall2_repeat. exact HR.
     - (* the address of a block *)
-      intros; cbn; unfold gread, CTree.trigger; tevent.
+      intros; cbn; tchecked; unfold gread, CTree.trigger; tevent.
   Qed.
 
 End I2F.

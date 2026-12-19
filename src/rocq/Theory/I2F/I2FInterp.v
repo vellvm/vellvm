@@ -118,7 +118,14 @@ Section I2F.
 
   (** ** The states of the interpreter *)
 
+  (* the locals: each with the type of its definition, if it has one *)
+  Definition I2F_tv : option dtyp * @dvalue PF -> option dtyp * @dvalue PI -> Prop :=
+    fun a b => fst a = fst b /\ @I2F_dvalue dl (snd a) (snd b).
+
   Definition I2F_env : @local_env PF -> @local_env PI -> Prop :=
+    RM_Refine I2F_tv.
+
+  Definition I2F_genv : @global_env PF -> @global_env PI -> Prop :=
     RM_Refine (@I2F_dvalue dl).
 
   Record I2F_stack_frame (f2 : @stack_frame PF) (f1 : @stack_frame PI) : Prop :=
@@ -130,7 +137,7 @@ Section I2F.
     { i2f_fs_mem : @I2F_State dl (fst s2) (fst s1);
       i2f_fs_frame : I2F_stack_frame (fst (fst (snd s2))) (fst (fst (snd s1)));
       i2f_fs_stack : Forall2 I2F_stack_frame (snd (fst (snd s2))) (snd (fst (snd s1)));
-      i2f_fs_genv : I2F_env (snd (snd s2)) (snd (snd s1)) }.
+      i2f_fs_genv : I2F_genv (snd (snd s2)) (snd (snd s1)) }.
 
   (* the name the statements below use *)
   Definition F2I_FusedS : @FusedS PF -> @FusedS PI -> Prop := I2F_FusedS.
@@ -186,32 +193,40 @@ Section I2F.
     intros H HS. destruct σ as [m [[fr stk] g]], σ' as [m' [[fr' stk'] g']].
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
     destruct Hframe as [Hvars Hexc Hloc].
-    destruct e as [x dv | x]; destruct f as [x' dv' | x']; cbn in H; try contradiction.
-    - destruct H as [-> Hdv].
+    destruct e as [x t dv | x t]; destruct f as [x' t' dv' | x' t']; cbn in H; try contradiction.
+    - destruct H as (-> & -> & Hdv).
       unfold fused_local, on_ls, handle_local_stack, handle_local_debug, handle_local,
         update_locals_ref, F2I_bot. cbn.
       norm_l. norm_r. apply wsim_ret.
       split; [| exact I].
       constructor; cbn; auto. constructor; cbn; auto. apply RM_Refine_add; auto.
-    - subst.
+      split; auto.
+    - destruct H as [-> ->].
       unfold fused_local, on_ls, handle_local_stack, handle_local_debug, handle_local,
         update_locals_ref, F2I_bot. cbn.
       pose proof (RM_Refine_lookup _ _ _ Hvars x') as Hlk.
-      unfold rid_lookup in Hlk. inversion Hlk as [| v' v Hv E1 E2]; norm_l; norm_r.
+      unfold rid_lookup in Hlk.
+      inversion Hlk as [| [t0 v'] [t0' v] [Et Hv] E1 E2]; norm_l; norm_r.
       + raise_both.
-      + apply wsim_ret. split; [| exact Hv].
-        constructor; cbn; auto. constructor; cbn; auto.
+      + cbn in Et, Hv. subst t0.
+        destruct t' as [t |]; [destruct t0' as [t0' |]; [destruct (dtyp_eqb t t0') |] |];
+          norm_l; norm_r;
+          first [ raise_both
+                | apply wsim_ret; split; [| exact Hv];
+                  constructor; cbn; auto; constructor; cbn; auto ].
   Qed.
 
-  Lemma I2F_env_args (args1 : list (raw_id * @dvalue PF)) (args2 : list (raw_id * @dvalue PI)) :
-    Forall2 (fun a b => fst a = fst b /\ @F2I_dvalue dl (snd a) (snd b)) args1 args2 ->
+  Lemma I2F_env_args (args1 : list (raw_id * (dtyp * @dvalue PF)))
+    (args2 : list (raw_id * (dtyp * @dvalue PI))) :
+    Forall2 (fun a b => fst a = fst b /\ fst (snd a) = fst (snd b)
+                        /\ @F2I_dvalue dl (snd (snd a)) (snd (snd b))) args1 args2 ->
     I2F_env
-      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args1)
-      (List.fold_right (fun '(x, dv) => Maps.add x dv) Maps.empty args2).
+      (List.fold_right (fun '(x, (t, dv)) => Maps.add x (Some t, dv)) Maps.empty args1)
+      (List.fold_right (fun '(x, (t, dv)) => Maps.add x (Some t, dv)) Maps.empty args2).
   Proof.
-    induction 1 as [| [x v] [y w] l l' [E Hv] _ IH]; cbn in *.
+    induction 1 as [| [x [t v]] [y [t' w]] l l' (E & Et & Hv) _ IH]; cbn in *.
     - apply RM_Refine_empty.
-    - subst. apply RM_Refine_add; auto.
+    - subst. apply RM_Refine_add; auto. split; auto.
   Qed.
 
   Lemma F2I_fused_stack A B (e : @StackE PF A) (f : @StackE PI B) σ σ' :

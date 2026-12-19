@@ -215,12 +215,19 @@ Section I2F.
 
   Ltac cside := first [assumption | exact I | repeat split; assumption | reflexivity].
 
-  Lemma F2I_lwrite id v w :
+  Lemma F2I_lwrite id t v w :
     F2I_dvalue (dl := dl) v w ->
     F2I_cfg (dl := dl) unit_rel
-      (lwrite (E := @CFGEtop PF) (B := @DrawB PF) id v)
-      (lwrite (E := @CFGEtop PI) (B := @DrawB PI) id w).
+      (lwrite (E := @CFGEtop PF) (B := @DrawB PF) id t v)
+      (lwrite (E := @CFGEtop PI) (B := @DrawB PI) id t w).
   Proof. intros H. unfold lwrite. cevent. Qed.
+
+  Lemma F2I_lwrite_opaque id v w :
+    F2I_dvalue (dl := dl) v w ->
+    F2I_cfg (dl := dl) unit_rel
+      (lwrite_opaque (E := @CFGEtop PF) (B := @DrawB PF) id v)
+      (lwrite_opaque (E := @CFGEtop PI) (B := @DrawB PI) id w).
+  Proof. intros H. unfold lwrite_opaque. cevent. Qed.
 
   Lemma F2I_load dt a a' :
     F2I_dvalue (dl := dl) a a' ->
@@ -462,7 +469,7 @@ Section I2F.
     intros HR. destruct i as [[x i] md]. destruct i.
     - destruct x; cbn; cgo.
     - (* an operation *)
-      destruct x; cbn; cgo.
+      destruct x; cbn; try cfin. destruct (op_dtyp op); cgo.
     - (* a call *)
       destruct x, fn; cbn;
         (cbind; [apply F2I_denote_call_args | intros vs vs' HVS];
@@ -555,7 +562,7 @@ Section I2F.
       destruct x; cbn; try cfin.
       cbind; [apply F2I_stack_get_exc | intros oe oe' HO].
       destruct oe, oe'; cbn in HO; try contradiction;
-        [apply F2I_lwrite; exact HO | cfin].
+        [apply F2I_lwrite_opaque; exact HO | cfin].
   Qed.
 
   (** ** Terminators *)
@@ -622,13 +629,15 @@ Section I2F.
   (** ** Phi nodes *)
 
   Lemma F2I_denote_phi from phi :
-    F2I_cfg (dl := dl) (fun p q => fst p = fst q /\ F2I_dvalue (dl := dl) (snd p) (snd q))
+    F2I_cfg (dl := dl)
+      (fun p q => fst p = fst q /\ fst (snd p) = fst (snd q)
+                  /\ F2I_dvalue (dl := dl) (snd (snd p)) (snd (snd q)))
       (denote_phi (Pa := PF) from phi) (denote_phi (Pa := PI) from phi).
   Proof.
     destruct phi as [[id []] md]; cbn.
     destruct (assoc from args); [| cfin].
     cbind; [apply F2I_denote_exp' | intros v v' HV].
-    cret. split; [reflexivity | exact HV].
+    cret. repeat split; exact HV.
   Qed.
 
   Lemma F2I_denote_phis from phis :
@@ -638,9 +647,9 @@ Section I2F.
     unfold denote_phis.
     cbind; [apply F2I_cfg_map_monad; intros; apply F2I_denote_phi | intros dvs dvs' HD].
     eapply F2I_cfg_bind with (SS := Forall2 unit_rel); [| intros; cret; exact I].
-    induction HD as [| [id v] [id' v'] l l' [E HV] _ IH]; cbn.
+    induction HD as [| [id [t v]] [id' [t' v']] l l' (E & ET & HV) _ IH]; cbn.
     - cret. constructor.
-    - cbn in E, HV. subst.
+    - cbn in E, ET, HV. subst.
       cubind; [apply F2I_lwrite; exact HV | intros u u' _].
       cbind; [exact IH | intros xs ys HX].
       cret. constructor; [exact I | exact HX].

@@ -29,16 +29,26 @@ Import ITree.Basics.Basics.Monads.
 
 Section Locals.
   Context {Pa : Params}.
-  Definition local_env := rmap dvalue.
+  (* each local with the type of its definition, if it has one *)
+  Definition local_env := rmap (option dtyp * dvalue).
   #[local] Abbreviation map := (local_env).
 
   Definition handle_local {E B} `{FailureE -< E} : LocalE ~> stateT map (ctree E B) :=
     fun _ e env =>
       match e with
-      | LocalWrite k v => ret (Maps.add k v env, tt)
-      | LocalRead k =>
+      | LocalWrite k t v => ret (Maps.add k (t, v) env, tt)
+      | LocalRead k top =>
         match Maps.lookup k env with
-        | Some v => ret (env, v)
+        | Some (t0, v) =>
+            match top, t0 with
+            | Some t, Some t0 =>
+                if dtyp_eqb t t0 then ret (env, v)
+                else raise FK_unclassified
+                       ("Local " ++ show k ++ " is used at a type other than that of its definition")
+            | Some _, None =>
+                raise FK_unclassified ("Local " ++ show k ++ " has no type and is used at one")
+            | None, _ => ret (env, v)
+            end
         | None => raise FK_unclassified ("Could not look up id " ++ show k)
         end
       end.

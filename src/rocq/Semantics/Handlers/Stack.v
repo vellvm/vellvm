@@ -53,7 +53,7 @@ Section StackMap.
     fun _ e '(env, stk) =>
       match e with
       | StackPush args =>
-          let init := List.fold_right (fun '(x,dv) => Maps.add x dv) Maps.empty args in
+          let init := List.fold_right (fun '(x, (t, dv)) => Maps.add x (Some t, dv)) Maps.empty args in
           let frame := Build_stack_frame init None (Some (printer_object.(printer_get_loc) tt)) in
           ret (local_stack_object.(local_stack_push) frame);;
           ret ((frame, env::stk), tt)
