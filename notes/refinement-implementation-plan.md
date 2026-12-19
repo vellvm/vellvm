@@ -845,7 +845,95 @@ length at `iN` but not at `iptr`, where `memcpy` takes both; and
 `malloc` of a poison size is a failure, where a poison length of
 `memcpy` is undefined behaviour.
 
-The later stage is that of the branch: the denotation, with C26.
+*The denotation: a gap of typing, and its repair* (2026-12-19). The
+denotation was read for the last stage (expressions, instructions,
+calls, `freeze`, the handler of the locals; not yet the terminators, the
+phis, `cmpxchg` and `atomicrmw`, the attribute checks, or the
+initialization in `TopLevel.v`). Its first statement, that
+`denote_exp` is monotone, was false. The operation lemmas need the
+target's operand at the type the instruction names; a value read from a
+local carried no type; and poison is a value of every type. So a use at
+another type than the definition's failed for a number and returned for
+poison in its place:
+
+    %a = add i32 poison, 0      ; against  add i32 5, 0
+    %y = fadd float %a, 1.0
+
+The first returned, the second failed, and a failure of the target is
+no refinement. The same happened across a call whose argument types do
+not match the parameters. This is the question "definition against use"
+that the branch `value-refinement` had left open.
+
+It cannot be settled in the label relation. A simulation asks for a
+related answer of the source for *every* answer of the target, so the
+relation on the answers of an event has to be total on the target's
+side, and "the answer to a read has its type" is not. What can be said,
+and is total, is "the target's answer refines the source's, and has the
+type if the source's does"; the pairs where the source's answer is
+ill typed remain, and for those the source has to fail.
+
+Two ways were put to Steve: a typing judgment on programs as a
+hypothesis (series W), with the proof done after the state is
+interpreted, for which there is no template; or the semantics records
+types and tests them, so that the failure is the same on both sides.
+Steve chose the second, as for every earlier case of this pattern.
+
+The repair, as built:
+
+- A local is written with the type of its definition and read with the
+  type of the use (`LocalE`); the environment keeps the type
+  (`local_env`), and a read at another type fails. A parameter is
+  recorded at the type the call site passes it at (`StackPush`).
+- A value that an event answers with is tested against the type it is
+  used at before an operation sees it (`assert_typed`, by
+  `dvalue_is_canonical`): after a read of a local or a global, after
+  `blockaddress`, after a conversion through the memory, after the
+  bounds check of `getelementptr inbounds`. The test on a read is not
+  made redundant by the recorded type: the recorded type makes a
+  mismatched use fail alike on both sides, and the test is for the
+  pairs the label relation cannot exclude, since the operations test the
+  type of the instruction and not that an operand has it.
+- `%x = op` names no type, so the type of what an operation defines is
+  computed (`op_dtyp`, with `cmp_dtyp` and `field_dtyp`); an operation
+  with none fails. `getelementptr` is scalar only (`gep_supported`), so
+  its result is a `ptr`, and the condition that the memory stage put on
+  the `inbounds` check has no vector case.
+
+Two things were not in the definitions first shown to Steve.
+
+- A write may have no type. The payload that a `landingpad` binds is
+  the placeholder of the internal throw (`DVALUE_None`), a value of no
+  type, and `resume { ptr, i64 } %lp` failed the test. The payload is
+  now written without a type (`lwrite_opaque`) and `resume` reads it at
+  none; a typed read of it fails. Recording it at `void` would not do:
+  poison is a value of `void` as `dvalue_has_dtyp` stands. If
+  exceptions are to carry values that are inspected, they will need
+  types of their own.
+- A call that names the type of the function, `call i64 (i64) %f(...)`,
+  reached the semantics with the type `ptr`, since a function type is
+  converted to a pointer. Nothing had noticed, the type being used for
+  attributes only. The parser now gives such a call the type of its
+  result (`call_result_typ`).
+
+A parameter is recorded at the call site's type and not compared with
+the declared one, so a mismatched argument that the callee never uses
+goes unnoticed; to compare at entry would fail at the call. The cost of
+the tests at run time was not measured: one comparison of types and one
+`dvalue_is_canonical` at each read of a local.
+
+What the stage still needs, whichever way: that the result of each
+operation has the type `op_dtyp` gives when its operands have theirs,
+on the target when on the source. This is the typed conclusion logged
+above as a variant; it is now an obligation, since what is written to a
+local has to be "of the type if the source's is". The label relations
+and the statements are drafted (not in the tree): the relations of
+`I2FRelations.v` with `dvalue_refine`, the memory's as proved in the
+memory stage, external calls by C26 (arguments by refinement, answers
+by equality), and `freeze` with its operand at its type.
+
+Next: the typed conclusions of the operations; then the denotation
+after `Theory/I2F/I2FExp.v`, `I2FInstr.v` and `I2FDenotation.v`; then
+the handlers and the top level, with C26.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
