@@ -332,12 +332,21 @@ Section Typed.
       they make a poison lane, or poison at the vector type, the type
       has to have poison: a vector type has lanes, of a type that is
       not empty.  The types of LLVM are so (a vector has one lane at
-      least, of a primitive type); nothing in the semantics says it. *)
+      least, of a primitive type), and the support tests of these
+      operations ask for it ([vector_dtyp_ok]). *)
   Definition vector_wf (dt : dtyp) : Prop :=
     match dt with
     | DTYPE_Array true sz t => sz <> 0%N /\ NO_VOID t /\ dtyp_is_empty t = false
     | _ => True
     end.
+
+  (* what the support tests of these operations ask of a vector type *)
+  Lemma vector_dtyp_ok_wf dt : vector_dtyp_ok dt = true -> vector_wf dt.
+  Proof.
+    destruct dt as [| | [|] sz [t | |]]; try discriminate; cbn. intros H.
+    apply andb_true_iff in H as [Z NV]. apply negb_true_iff, N.eqb_neq in Z.
+    destruct (NO_VOID_base_dec t); [auto | discriminate].
+  Qed.
 
   Lemma has_poison t : dtyp_is_empty t = false -> dvalue_has_dtyp (DVALUE_Base DVALUE_Poison) t.
   Proof. apply DVALUE_Poison_typ_agg. Qed.
@@ -387,11 +396,10 @@ Section Typed.
   Qed.
 
   Lemma eval_select_typed ct dt1 dt2 c v1 v2 :
-    vector_wf dt1 ->
     dvalue_has_dtyp c ct -> dvalue_has_dtyp v1 dt1 -> dvalue_has_dtyp v2 dt2 ->
     rets (fun r => dvalue_has_dtyp r dt1) (eval_select ct c dt1 dt2 v1 v2).
   Proof.
-    intros W Hc H1 H2. unfold eval_select.
+    intros Hc H1 H2. unfold eval_select.
     destruct (select_supported ct dt1 dt2) eqn:S; [| apply rets_err].
     unfold select_supported in S. apply andb_true_iff in S as [E S].
     apply dtyp_eqb_eq in E. subst dt2.
@@ -403,8 +411,9 @@ Section Typed.
         repeat first [ apply rets_err | apply rets_ret; assumption | break_match_goal ].
     - (* a vector of them *)
       destruct sz; try discriminate S.
-      destruct dt1 as [| | [|] m t]; try discriminate S. apply N.eqb_eq in S. subst m.
-      destruct W as (_ & NV & E).
+      destruct dt1 as [| | [|] m t]; try discriminate S.
+      apply andb_prop in S as [S VO]. apply N.eqb_eq in S. subst m.
+      destruct (vector_dtyp_ok_wf _ VO) as (_ & NV & E).
       apply has_lanes in Hc as (cs & -> & _ & Lc).
       destruct (has_elts E H1) as (l1 & -> & F1 & L1).
       destruct (has_elts E H2) as (l2 & -> & F2 & L2).
@@ -466,12 +475,14 @@ Section Typed.
   (** ** The elements of a vector *)
 
   Lemma extract_element_typed vt it v i :
-    vector_wf vt -> dvalue_has_dtyp v vt ->
+    dvalue_has_dtyp v vt ->
     rets (fun r => dvalue_has_dtyp r (lane_dtyp vt)) (extract_element vt it v i).
   Proof.
-    intros W H. unfold extract_element.
+    intros H. unfold extract_element.
     destruct (vector_index_supported vt it) eqn:S; cbn [negb]; [| apply rets_err].
-    destruct vt as [| | [|] sz t]; try discriminate S. cbn [lane_dtyp]. destruct W as (_ & _ & E).
+    unfold vector_index_supported in S. apply andb_true_iff in S as [VO _].
+    pose proof (vector_dtyp_ok_wf _ VO) as W.
+    destruct vt as [| | [|] sz t]; try discriminate VO. cbn [lane_dtyp]. destruct W as (_ & _ & E).
     inversion H as [| | | vf xs sz0 dt0 _ _ F _]; subst.
     - apply rets_ret. now apply has_poison.
     - destruct xs as [| x xs]; [apply rets_ret; now apply has_poison |].
@@ -484,12 +495,14 @@ Section Typed.
   Qed.
 
   Lemma insert_element_typed vt it v e i :
-    vector_wf vt -> dvalue_has_dtyp v vt -> dvalue_has_dtyp e (lane_dtyp vt) ->
+    dvalue_has_dtyp v vt -> dvalue_has_dtyp e (lane_dtyp vt) ->
     rets (fun r => dvalue_has_dtyp r vt) (insert_element vt it v e i).
   Proof.
-    intros W H He. unfold insert_element.
+    intros H He. unfold insert_element.
     destruct (vector_index_supported vt it) eqn:S; cbn [negb]; [| apply rets_err].
-    destruct vt as [| | [|] sz t]; try discriminate S. cbn [lane_dtyp] in He.
+    unfold vector_index_supported in S. apply andb_true_iff in S as [VO _].
+    pose proof (vector_dtyp_ok_wf _ VO) as W.
+    destruct vt as [| | [|] sz t]; try discriminate VO. cbn [lane_dtyp] in He.
     pose proof (vector_wf_nonempty W) as NE. destruct W as (_ & NV & E).
     destruct (has_elts E H) as (l & El & F & L).
     assert (G : rets (fun r => dvalue_has_dtyp r (DTYPE_Array true sz t))
@@ -518,16 +531,16 @@ Section Typed.
   Qed.
 
   Lemma shuffle_vector_typed vt vt2 n mt v1 v2 m :
-    vector_wf vt ->
     dvalue_has_dtyp v1 vt -> dvalue_has_dtyp v2 vt2 -> dvalue_has_dtyp m (DTYPE_Array true n mt) ->
     rets (fun r => dvalue_has_dtyp r (DTYPE_Array true n (lane_dtyp vt)))
       (shuffle_vector vt vt2 (DTYPE_Array true n mt) v1 v2 m).
   Proof.
-    intros W H1 H2 Hm. unfold shuffle_vector.
+    intros H1 H2 Hm. unfold shuffle_vector.
     destruct (shuffle_supported vt vt2 _) eqn:S; cbn [negb]; [| apply rets_err].
     unfold shuffle_supported in S. apply andb_true_iff in S as [E S].
-    apply dtyp_eqb_eq in E. subst vt2.
-    destruct vt as [| | [|] sz t]; try discriminate S. cbn [lane_dtyp].
+    apply andb_true_iff in E as [E VO].
+    apply dtyp_eqb_eq in E. subst vt2. pose proof (vector_dtyp_ok_wf _ VO) as W.
+    destruct vt as [| | [|] sz t]; try discriminate VO. cbn [lane_dtyp].
     destruct W as (_ & NV & E).
     destruct (has_elts E H1) as (l1 & -> & F1 & L1).
     destruct (has_elts E H2) as (l2 & -> & F2 & L2).
@@ -667,6 +680,25 @@ Section Typed.
           intros m Hm. apply rets_ret, canonicalize_array_typed; auto.
           -- apply Forall_app. split; [assumption | constructor; assumption].
           -- rewrite <- L, !length_app. reflexivity.
+  Qed.
+
+  (* the two walks as the instructions run them *)
+  Lemma eval_extract_value_typed idxs dt v rt :
+    field_dtyp dt idxs = Some rt -> dvalue_has_dtyp v dt ->
+    rets (fun r => dvalue_has_dtyp r rt) (eval_extract_value dt v idxs).
+  Proof.
+    intros FT H. unfold eval_extract_value, agg_supported.
+    destruct (NO_VOID_dec dt); cbn [negb]; [| apply rets_err].
+    now apply extract_value_typed.
+  Qed.
+
+  Lemma eval_insert_value_typed idxs dt v e et :
+    field_dtyp dt idxs = Some et -> dvalue_has_dtyp v dt -> dvalue_has_dtyp e et ->
+    rets (fun r => dvalue_has_dtyp r dt) (eval_insert_value dt v e idxs).
+  Proof.
+    intros FT H He. unfold eval_insert_value, agg_supported.
+    destruct (NO_VOID_dec dt); cbn [negb]; [| apply rets_err].
+    now apply insert_value_typed with (et := et).
   Qed.
 
   (** ** The address of an element *)

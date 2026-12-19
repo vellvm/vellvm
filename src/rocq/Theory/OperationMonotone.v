@@ -682,7 +682,7 @@ Section Monotone.
         destruct (_ =? _)%Z; constructor; assumption.
     - (* a vector of [i1], with the lanes of the arms *)
       destruct dt1 as [| | [|] m t]; try discriminate S.
-      apply N.eqb_eq in S. subst m.
+      apply andb_prop in S as [S VO]. apply N.eqb_eq in S. subst m.
       apply refine_at_lanes in Hc as (cs' & cs & -> & -> & Fc).
       apply refine_at_elts in H1 as (e1' & e1 & -> & -> & F1).
       apply refine_at_elts in H2 as (e2' & e2 & -> & -> & F2).

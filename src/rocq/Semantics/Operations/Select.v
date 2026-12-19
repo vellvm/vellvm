@@ -46,7 +46,7 @@ Section Select.
     | DTYPE_Base (DTYPE_I 1) => true
     | DTYPE_Array true n (DTYPE_Base (DTYPE_I 1)) =>
         match v_t1 with
-        | DTYPE_Array true m _ => N.eqb n m
+        | DTYPE_Array true m _ => N.eqb n m && vector_dtyp_ok v_t1
         | _ => false
         end
     | _ => false

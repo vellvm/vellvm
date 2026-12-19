@@ -43,7 +43,8 @@ Section Aggregates.
     (is_err (extract_element vt it v i) <-> vector_index_supported vt it = false).
   Proof.
     intros Tv Ti. unfold extract_element. apply err_iff_unsupported. intros S.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    unfold vector_index_supported in S. apply andb_prop in S as [VO S].
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct it as [[] | |]; try discriminate S.
     apply has_dtyp_base_inv in Ti as (b & -> & Hb). unfold base_typed in Hb.
     destruct b; try discriminate Hb;
@@ -55,7 +56,8 @@ Section Aggregates.
     (is_err (insert_element vt it v e i) <-> vector_index_supported vt it = false).
   Proof.
     intros Tv Ti. unfold insert_element. apply err_iff_unsupported. intros S.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    unfold vector_index_supported in S. apply andb_prop in S as [VO S].
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct it as [[] | |]; try discriminate S.
     apply has_dtyp_base_inv in Ti as (b & -> & Hb). unfold base_typed in Hb.
     destruct b; try discriminate Hb;
@@ -68,8 +70,9 @@ Section Aggregates.
   Proof.
     intros T1 T2 Tm. unfold shuffle_vector. apply err_iff_unsupported. intros S.
     unfold shuffle_supported in S. apply andb_prop in S as [EQ S].
+    apply andb_prop in EQ as [EQ VO].
     apply dtyp_eqb_eq in EQ. subst vt2.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct mt as [| | [|] n mt]; try discriminate S.
     apply vector_elts_typed in T1 as (l1 & ->), T2 as (l2 & ->).
     inversion Tm; subst; cbn; intros [].
@@ -109,7 +112,9 @@ Section Aggregates.
     { destruct Hv as (_ & T & _), Hi as (_ & Ti & _).
       rewrite (extract_element_err T Ti), S. discriminate. }
     pose proof (extract_element_no_ub vt it v' i') as NU.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    unfold extract_element in *. rewrite S in *. cbn [negb] in *.
+    unfold vector_index_supported in S. apply andb_prop in S as [VO S].
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct it as [[] | |]; try discriminate S.
     destruct Hv as (R & T' & T).
     inversion T as [| | | ? xs ? ? _ _ _ _]; subst.
@@ -118,12 +123,8 @@ Section Aggregates.
     - inversion R as [| | | a xs' xs0 FS]; subst.
       destruct (refine_at_index Hi) as [-> | (x & -> & ->)].
       + (* the index is poison in the source *)
-        replace (extract_element _ _ (DVALUE_Array true xs) _)
-          with (raise_ret (DVALUE_Base DVALUE_Poison) : EOU dvalue)
-          by (destruct xs; reflexivity).
-        apply eou_rel_top; auto. constructor.
+        destruct xs; cbn [vector_index]; apply eou_rel_top; auto; constructor.
       + (* the index is a number: the lanes are related, one by one *)
-        unfold extract_element. cbn [vector_index_supported negb].
         destruct FS as [| y' y xs' xs Hy FS]; [repeat constructor |].
         cbn [vector_index]. rewrite !split_acc_eq.
         pose proof (Forall2_split (Integers.unsigned x) (Forall2_cons _ _ Hy FS)) as SP.
@@ -134,6 +135,7 @@ Section Aggregates.
 
   (* [insert_element] in terms of the lanes *)
   Lemma insert_element_elts sz t w v e i l :
+    vector_dtyp_ok (DTYPE_Array true sz t) = true ->
     dvalue_has_dtyp v (DTYPE_Array true sz t) -> vector_elts sz v = Some l ->
     insert_element (DTYPE_Array true sz t) (DTYPE_Base (DTYPE_I w)) v e i =
       match vector_index i with
@@ -149,7 +151,10 @@ Section Aggregates.
           | _ => raise_error "insertelement: non-integer index"
           end
       end.
-  Proof. intros T E. inversion T; subst; cbn in E; inversion E; subst; reflexivity. Qed.
+  Proof.
+    intros VO T E. unfold insert_element, vector_index_supported. rewrite VO. cbn [andb negb].
+    inversion T; subst; cbn in E; inversion E; subst; reflexivity.
+  Qed.
 
   Lemma insert_element_mono vt it v' v e' e i' i :
     dvalue_refine_at vt v' v -> dvalue_refine e' e -> dvalue_refine_at it i' i ->
@@ -162,12 +167,13 @@ Section Aggregates.
     { destruct Hv as (_ & T & _), Hi as (_ & Ti & _).
       rewrite (insert_element_err _ T Ti), S. discriminate. }
     pose proof (insert_element_no_ub vt it v' e' i') as NU.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    unfold vector_index_supported in S. apply andb_prop in S as [VO S].
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct it as [[] | |]; try discriminate S.
     pose proof Hv as (R & T' & T).
     apply (refine_at_elts (RP := RP)) in Hv as (l' & l & E' & E & F).
-    rewrite (insert_element_elts sz0 e i T E).
-    rewrite (insert_element_elts sz0 e' i' T' E') in *.
+    rewrite (insert_element_elts sz0 e i VO T E).
+    rewrite (insert_element_elts sz0 e' i' VO T' E') in *.
     destruct (refine_at_index Hi) as [-> | (x & -> & ->)].
     - (* the index is poison in the source *)
       apply eou_rel_top; auto. constructor.
@@ -194,8 +200,9 @@ Section Aggregates.
     pose proof (shuffle_vector_no_ub vt vt2 mt v1' v2' m') as NU.
     unfold shuffle_vector in *. rewrite S in *. cbn [negb] in *.
     unfold shuffle_supported in S. apply andb_prop in S as [EQ S].
+    apply andb_prop in EQ as [EQ VO].
     apply dtyp_eqb_eq in EQ. subst vt2.
-    destruct vt as [| | [|] sz t]; try discriminate S.
+    destruct vt as [| | [|] sz t]; try discriminate VO.
     destruct mt as [| | [|] n mt]; try discriminate S.
     apply (refine_at_elts (RP := RP)) in H1 as (l1' & l1 & E1' & E1 & F1).
     apply (refine_at_elts (RP := RP)) in H2 as (l2' & l2 & E2' & E2 & F2).
@@ -509,6 +516,23 @@ Section Aggregates.
     dvalue_refine_at dt v' v -> dvalue_refine e' e ->
     eou_rel dvalue_refine (insert_value dt v' e' idxs) (insert_value dt v e idxs).
   Proof. intros H He. now apply insert_value_agree; [apply refine_at_agree |]. Qed.
+
+  (* the two walks as the instructions run them: the type is tested first *)
+  Lemma eval_extract_value_mono dt v' v idxs :
+    dvalue_refine_at dt v' v ->
+    eou_rel dvalue_refine (eval_extract_value dt v' idxs) (eval_extract_value dt v idxs).
+  Proof.
+    intros H. unfold eval_extract_value.
+    destruct (agg_supported dt); cbn [negb]; [now apply extract_value_mono | apply ER_err].
+  Qed.
+
+  Lemma eval_insert_value_mono dt v' v e' e idxs :
+    dvalue_refine_at dt v' v -> dvalue_refine e' e ->
+    eou_rel dvalue_refine (eval_insert_value dt v' e' idxs) (eval_insert_value dt v e idxs).
+  Proof.
+    intros H He. unfold eval_insert_value.
+    destruct (agg_supported dt); cbn [negb]; [now apply insert_value_mono | apply ER_err].
+  Qed.
 
   (** ** getelementptr
 

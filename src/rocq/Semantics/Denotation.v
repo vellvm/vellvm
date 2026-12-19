@@ -464,12 +464,12 @@ Section Denotation.
 
     | OP_ExtractValue (dt_str, strop) idxs =>
         str <- denote_exp (Some dt_str) strop ;;
-        lift (extract_value dt_str str (List.map denote_int_syntax idxs))
+        lift (eval_extract_value dt_str str (List.map denote_int_syntax idxs))
 
     | OP_InsertValue (dt_str, strop) (dt_elt, eltop) idxs =>
         str <- denote_exp (Some dt_str) strop ;;
         elt <- denote_exp (Some dt_elt) eltop ;;
-        lift (insert_value dt_str str elt (List.map denote_int_syntax idxs))
+        lift (eval_insert_value dt_str str elt (List.map denote_int_syntax idxs))
 
     | OP_Select _ (dt, cnd) (dt1, op1) (dt2, op2) =>
         dcond <- denote_exp (Some dt) cnd ;;

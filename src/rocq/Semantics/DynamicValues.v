@@ -1057,6 +1057,24 @@ Section DValue.
       there, a value that refines the poison would fail where the poison
       did not. *)
 
+  (* A vector type has a lane at least, of a base type that is not
+     [void] (LangRef: "Vector of N elements of a primitive type; N must
+     be greater than 0").  The operations that make a poison lane, or
+     poison at the vector type, ask for it: [<0 x i32>] and [<2 x {}>]
+     have no poison. *)
+  Definition vector_dtyp_ok (dt : dtyp) : bool :=
+    match dt with
+    | DTYPE_Array true sz (DTYPE_Base t) =>
+        negb (N.eqb sz 0) && (if NO_VOID_base_dec t then true else false)
+    | _ => false
+    end.
+
+  (* An aggregate type that [extractvalue] and [insertvalue] walk has no
+     [void] in it: on a poison aggregate they go on with [poison_of_dtyp]
+     of the field, which is a value of the field's type only then. *)
+  Definition agg_supported (dt : dtyp) : bool :=
+    if NO_VOID_dec dt then true else false.
+
   (* Integer arithmetic applies to the integer types and to vectors of
      them.  [iptr] has no sign in the infinite model, so the operations
      that read a sign are not supported there. *)
@@ -1515,6 +1533,18 @@ Section DValue.
         end
     end.
 
+  (* The two walks as the instructions run them: the type is tested
+     first, before the operands are looked at. *)
+  Definition eval_extract_value (str_t : dtyp) (str : dvalue) (idxs : list Z) : EOU dvalue :=
+    if negb (agg_supported str_t)
+    then raise_error ("extractvalue is not supported at type " ++ (show str_t))
+    else extract_value str_t str idxs.
+
+  Definition eval_insert_value (str_t : dtyp) (str elt : dvalue) (idxs : list Z) : EOU dvalue :=
+    if negb (agg_supported str_t)
+    then raise_error ("insertvalue is not supported at type " ++ (show str_t))
+    else insert_value str_t str elt idxs.
+
   (* An index into a vector, for extractelement, insertelement, and the
      shufflevector mask.  LangRef (extractelement, insertelement): "The index
      may be a variable of any integer type, and will be treated as an
@@ -1532,9 +1562,10 @@ Section DValue.
      looked at: at other types the instruction fails on every operand, a
      poison one included. *)
   Definition vector_index_supported (vec_t idx_t : dtyp) : bool :=
-    match vec_t, idx_t with
-    | DTYPE_Array true _ _, DTYPE_Base (DTYPE_I _) => true
-    | _, _ => false
+    vector_dtyp_ok vec_t &&
+    match idx_t with
+    | DTYPE_Base (DTYPE_I _) => true
+    | _ => false
     end.
 
   (* get the idx'th element of a vector, return [poison] if not in bounds. *)
@@ -1618,10 +1649,10 @@ Section DValue.
      elements have type i32").  This is decided by the types, before the
      operands are looked at. *)
   Definition shuffle_supported (vec_t1 vec_t2 mask_t : dtyp) : bool :=
-    dtyp_eqb vec_t1 vec_t2 &&
-    match vec_t1, mask_t with
-    | DTYPE_Array true _ _, DTYPE_Array true _ (DTYPE_Base (DTYPE_I 32)) => true
-    | _, _ => false
+    dtyp_eqb vec_t1 vec_t2 && vector_dtyp_ok vec_t1 &&
+    match mask_t with
+    | DTYPE_Array true _ (DTYPE_Base (DTYPE_I 32)) => true
+    | _ => false
     end.
 
   (* [vec_t] and [vec_t2] are the types of [vec1] and [vec2], and [mask_t]

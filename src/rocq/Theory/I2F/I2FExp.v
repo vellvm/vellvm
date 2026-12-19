@@ -265,10 +265,12 @@ Section I2F.
       tlift (@I2F_dvalue dl). apply I2F_shuffle_vector; assumption.
     - destruct vec; cbn; intros _.
       tbind; [apply IHe | intros].
-      tlift (@I2F_dvalue dl). apply I2F_extract_value; assumption.
+      tlift (@I2F_dvalue dl). unfold eval_extract_value.
+      destruct (agg_supported _); cbn [negb]; [apply I2F_extract_value; assumption | apply ER_err].
     - destruct vec, elt; cbn; intros _.
       tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
-      tlift (@I2F_dvalue dl). apply I2F_insert_value; assumption.
+      tlift (@I2F_dvalue dl). unfold eval_insert_value.
+      destruct (agg_supported _); cbn [negb]; [apply I2F_insert_value; assumption | apply ER_err].
     - destruct cnd, v1, v2; cbn; intros _.
       tbind; [apply IHe | intros]. tbind; [apply IHe0 | intros].
       tbind; [apply IHe1 | intros].

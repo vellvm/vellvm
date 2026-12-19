@@ -393,7 +393,7 @@ Section Failure.
       apply eval_select_base_dvalue_not_err. exact Hb.
     - (* a vector of [i1], with the lanes of the arms *)
       destruct dt1 as [| | [|] m t]; try discriminate S.
-      apply N.eqb_eq in S. subst m.
+      apply andb_prop in S as [S VO]. apply N.eqb_eq in S. subst m.
       apply vector_lanes_typed in Tc as (cs & -> & Hcs).
       apply vector_elts_typed in T1 as (e1 & ->).
       apply vector_elts_typed in T2 as (e2 & ->).
