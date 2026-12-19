@@ -772,8 +772,80 @@ and what the provenance clause of C36 must say about a join. The
 hypothesis is kept until then. `RP_nil` (the pointer at an address
 without provenance is related to itself) is taken with it.
 
-The later stages are those of the branch: bytes; memory; the
-denotation, with C26.
+*Memory* (2026-12-19; `Theory/MemoryMonotone.v`). Proved, with nothing
+admitted: the operations of the memory model are monotone. Two states
+are related (`SR`, target first) when they are equal but for two things:
+each byte of the target refines the byte of the source at its address,
+and an object that the source has exposed the target has exposed too.
+The bytes of the source have eight bits each, which the read of the
+bytes stage asks for. The statements are triples of `mem_rel` from `SR`
+to `SR`, with `angel_sem` on both sides and pointers related by
+equality; `RP_bytes` is the one hypothesis.
+
+Most operations do the same thing on the two sides, step by step. Those
+are proved with the lockstep relation of the two-model proof
+(`I2F_memS`, here between two states of one model), one lemma per
+primitive after `Theory/I2F/I2FMemory.v`, and one theorem
+(`lockstep_triple`) brings lockstep to a triple. That theorem is where
+the two sides of the state relation are used: a demonic answer of the
+target is one the source may give because the two memories have the same
+addresses, and an answer to the source's angel is one the target's may
+give because the target has exposed what the source has.
+
+The memory events are covered by `handle_memoryM_mono`, over a relation
+on events (`memE_refine`): the same operation on operands that refine,
+with the operand of a store and of a conversion taken at the type of the
+event. Besides it: `memcpy`, `memmove`, `memset` on bytes that refine,
+`malloc`, `free` on arguments that refine, and the lifetime markers.
+
+Five things the stage found.
+
+- The target may change the state where the source does not. `ptrtoint`
+  of a pointer that refines poison exposes the pointer's object, and the
+  source, at poison, touches nothing. This is why "exposed" is one-sided
+  in `SR`, and it is sound because exposure only widens the angel's
+  choices.
+- `inttoptr` is monotone at the angel's level only. For a number that
+  refines poison the target asks its angel for a provenance and the
+  source asks nothing; the proof answers "none". Under late binding the
+  target would draw a fresh provenance variable and the states would
+  differ, so the interpreter's level waits for C36.
+- The lifetime markers are not monotone in their argument: a marker at a
+  pointer resets the object's bytes to poison, and at poison it does
+  nothing, so a target with a pointer where the source has poison ends
+  with *less* defined bytes. They are stated for equal arguments; C51
+  is to supply that the argument is the `alloca` itself.
+- The check of an `inbounds` address is not monotone by itself: it gives
+  back the address it is handed, or poison, and it checks nothing where
+  an operand is poison. The event relation therefore asks that where the
+  operands differ the source's address is poison already. The
+  denotation has to supply this: the address computed from a poison
+  operand is poison. For a vector of addresses with one poison lane
+  this needs a look.
+- `alloca` at `void` was undefined behaviour, decided by the type. It
+  is a failure now, like every instruction at a type it does not apply
+  to. The parser rejects `alloca void`, so no test reaches it.
+
+The conversions need the operand at its type. Untyped, a target with an
+integer where the source has poison fails at `ptrtoint`, and the source
+returns poison. The conclusion of every statement is still untyped; the
+denotation will want the typed variant for what a load returns, and
+that is where `iptr` not being `serializable` will have to be faced.
+
+Not done in this stage. The handlers that take the arguments of
+`memcpy`, `memmove`, `memset` and `malloc` as values
+(`handle_memtransfer`, `handle_memset`, `handle_malloc` on arguments
+that differ, and `handle_intrinsicM` over them) are not proved for
+arguments that refine. They need typed arguments, for the reason
+`ptrtoint` does, and one more fact: a copy of length zero between any
+two pointers returns without touching the memory, which is what the
+target does where the source, at a poison pointer and length zero,
+returns. Two things read on the way and only recorded: `memset` takes a
+length at `iN` but not at `iptr`, where `memcpy` takes both; and
+`malloc` of a poison size is a failure, where a poison length of
+`memcpy` is undefined behaviour.
+
+The later stage is that of the branch: the denotation, with C26.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
