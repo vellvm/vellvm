@@ -109,10 +109,14 @@ Section MemoryModel.
      1) large allocation this reduces to [poison_bytes ++ []] under the
      hood — [++]/[app] is non-tail, blowing the native stack (see
      perf/global-init.ll). [concat_acc_eq] shows it is a faithful
-     replacement. *)
+     replacement.
+
+     An allocation at [void] fails: the type decides it, so it is a
+     failure, as for every instruction at a type it does not apply to, and
+     not undefined behaviour. *)
   Definition allocate_dtyp (kind : alloc_kind) (dt : dtyp) (num_elements : N) (align : N) : memM ptr :=
     if dtyp_eqb dt DTYPE_Void
-    then mub "allocating void type"
+    then merr "allocating void type"
     else let element_bytes := repeatN num_elements (generate_poison_bytes dt) in
          let bytes := concat_acc element_bytes in
          allocate_bytes kind bytes align.
