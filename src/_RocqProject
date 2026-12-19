@@ -110,6 +110,7 @@
 ./rocq/Theory/OperationFailure.v
 ./rocq/Theory/OperationMonotone.v
 ./rocq/Theory/AggregateMonotone.v
+./rocq/Theory/BytesMonotone.v
 ./rocq/Theory/MemRel/MemRel.v
 ./rocq/Theory/MemRel/MemRelModel.v
 ./rocq/Theory/MemRel/MemRelI2F.v
