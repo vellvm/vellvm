@@ -509,4 +509,200 @@ Section Aggregates.
     dvalue_refine_at dt v' v -> dvalue_refine e' e ->
     eou_rel dvalue_refine (insert_value dt v' e' idxs) (insert_value dt v e idxs).
   Proof. intros H He. now apply insert_value_agree; [apply refine_at_agree |]. Qed.
+
+  (** ** getelementptr
+
+      The steps are found by walking the type.  Where an index of the
+      source is a number, the target has the same number; where it is
+      poison, the walk of the source goes on to the end and answers
+      poison or fails, and the walk of the target fails only where that
+      of the source does. *)
+
+  (* an index: a value of an integer type *)
+  Definition is_idx (v : dvalue) : Prop :=
+    match v with
+    | DVALUE_Base (DVALUE_I _ _ | DVALUE_Iptr _ | DVALUE_Poison) => True
+    | _ => False
+    end.
+
+  Definition idx_refine (v' v : dvalue) : Prop :=
+    is_idx v' /\ (v = DVALUE_Base DVALUE_Poison \/ v' = v).
+
+  Lemma refine_idxs its : forall vs' vs,
+      forallb gep_index_type its = true ->
+      Forall2 dvalue_refine vs' vs ->
+      Forall2 dvalue_has_dtyp vs' its -> Forall2 dvalue_has_dtyp vs its ->
+      Forall2 idx_refine vs' vs.
+  Proof.
+    induction its as [| it its IH]; intros vs' vs S R T' T;
+      inversion T'; inversion T; subst; inversion R; subst; constructor.
+    - cbn in S. apply andb_prop in S as [S _].
+      destruct it as [[] | |]; try discriminate S;
+        match goal with
+        | H' : dvalue_has_dtyp ?v' _, H : dvalue_has_dtyp ?v _ |- idx_refine ?v' ?v =>
+            apply has_dtyp_base_inv in H' as (b' & -> & Hb'), H as (b & -> & Hb)
+        end;
+        unfold base_typed in *;
+        (split; [destruct b'; try discriminate Hb'; exact I |]);
+        (destruct b; try discriminate Hb; [right | now left]);
+        eapply dvalue_refine_rigid; eauto.
+    - cbn in S. apply andb_prop in S as [_ S]. now apply IH.
+  Qed.
+
+  (* how the walk of the target stands to that of the source *)
+  Definition steps_rel {A} (c' c : EOUP A) : Prop :=
+    match c with
+    | raise_ret (NoPois _) => c' = c
+    | raise_ret Pois => exists r, c' = raise_ret r
+    | raise_oom _ => False
+    | _ => True
+    end.
+
+  Lemma steps_rel_then_pois {A} (c' c : EOUP A) :
+    steps_rel c' c -> steps_rel (then_pois c') (then_pois c).
+  Proof.
+    destruct c as [| | | []]; cbn; try tauto; [intros -> | intros [[] ->]]; cbn; eauto.
+  Qed.
+
+  Lemma steps_rel_fmap {A B} (f : A -> B) (c' c : EOUP A) :
+    steps_rel c' c -> steps_rel (f <$> c') (f <$> c).
+  Proof.
+    destruct c as [| | | []]; cbn; try tauto; [intros -> | intros [[] ->]]; cbn; eauto.
+  Qed.
+
+  Lemma steps_rel_fmap_pois {A} (f : A -> A) (c' c : EOUP A) :
+    steps_rel c' c -> steps_rel (f <$> c') (then_pois c).
+  Proof.
+    destruct c as [| | | []]; cbn; try tauto; [intros -> | intros [[] ->]]; cbn; eauto.
+  Qed.
+
+  Lemma then_pois_not_nopois {A} (c : EOUP A) s : then_pois c <> raise_ret (NoPois s).
+  Proof. destruct c as [| | | []]; discriminate. Qed.
+
+  Lemma fmap_nopois_inv {A B} (f : A -> B) (c : EOUP A) s :
+    f <$> c = raise_ret (NoPois s) -> exists s0, c = raise_ret (NoPois s0).
+  Proof. destruct c as [| | | []]; cbn; intros H; try discriminate H; eauto. Qed.
+
+  Lemma gep_steps_h_mono : forall vs' vs,
+      Forall2 idx_refine vs' vs ->
+      forall t,
+        steps_rel (gep_steps_h t vs') (gep_steps_h t vs)
+        /\ (forall s, gep_steps_h t vs = raise_ret (NoPois s) -> vs' = vs).
+  Proof.
+    induction 1 as [| v' v vs' vs (I' & Hv) _ IH]; intros t; [cbn; auto |].
+    cbn [gep_steps_h]. destruct (negb (gep_indexable t)); [cbn; split; [exact I | discriminate] |].
+    destruct t as [b | packed ts | vec sz ta]; [cbn; split; [exact I | discriminate] | |].
+    - (* a struct: the index is a constant of the source *)
+      destruct Hv as [-> | ->]; [cbn; split; [exact I | discriminate] |].
+      destruct v as [[] | |]; try (cbn; split; [exact I | discriminate]).
+      match goal with |- context [DVALUE_I ?w0 _] => rename w0 into w end.
+      destruct (Pos.eq_dec w 32) as [-> | N];
+        [| do 6 (destruct w as [w | w |]; try (cbn; split; [exact I | discriminate]));
+           exfalso; apply N; reflexivity].
+      destruct (gep_struct_field packed ts _) as [[off t'] |]; [| cbn; split; [exact I | discriminate]].
+      destruct (IH t') as [R E]. split; [now apply steps_rel_fmap |].
+      intros s Hs. apply fmap_nopois_inv in Hs as [s0 Hs]. now rewrite (E _ Hs).
+    - (* an array or a vector *)
+      destruct (IH ta) as [R E].
+      destruct Hv as [-> | ->].
+      + (* poison in the source *)
+        split; [| intros s Hs; now apply then_pois_not_nopois in Hs].
+        destruct v' as [[] | |]; try contradiction;
+          (now apply steps_rel_then_pois) || (cbn [gep_index]; now apply steps_rel_fmap_pois).
+      + destruct v as [[] | |]; try contradiction; cbn [gep_index].
+        * split; [now apply steps_rel_fmap |].
+          intros s Hs. apply fmap_nopois_inv in Hs as [s0 Hs]. now rewrite (E _ Hs).
+        * split; [now apply steps_rel_fmap |].
+          intros s Hs. apply fmap_nopois_inv in Hs as [s0 Hs]. now rewrite (E _ Hs).
+        * split; [now apply steps_rel_then_pois |].
+          intros s Hs; now apply then_pois_not_nopois in Hs.
+  Qed.
+
+  Lemma gep_steps_mono t vs' vs :
+    Forall2 idx_refine vs' vs ->
+    steps_rel (gep_steps t vs') (gep_steps t vs)
+    /\ (forall s, gep_steps t vs = raise_ret (NoPois s) -> vs' = vs).
+  Proof.
+    intros F. destruct F as [| v' v vs' vs (I' & Hv) F]; [cbn; split; [exact I | discriminate] |].
+    destruct (gep_steps_h_mono F t) as [R E]. unfold gep_steps.
+    destruct Hv as [-> | ->].
+    - split; [| intros s Hs; now apply then_pois_not_nopois in Hs].
+      destruct v' as [[] | |]; try contradiction;
+        (now apply steps_rel_then_pois) || (cbn [gep_index]; now apply steps_rel_fmap_pois).
+    - destruct v as [[] | |]; try contradiction; cbn [gep_index].
+      + split; [now apply steps_rel_fmap |].
+        intros s Hs. apply fmap_nopois_inv in Hs as [s0 Hs]. now rewrite (E _ Hs).
+      + split; [now apply steps_rel_fmap |].
+        intros s Hs. apply fmap_nopois_inv in Hs as [s0 Hs]. now rewrite (E _ Hs).
+      + split; [now apply steps_rel_then_pois |].
+        intros s Hs; now apply then_pois_not_nopois in Hs.
+  Qed.
+
+  Section Gep.
+    (* related pointers have one address *)
+    Hypothesis RP_addr : forall p' p, RP p' p -> ptr_to_int p' = ptr_to_int p.
+    (* and the pointers at one address with their provenances are related *)
+    Hypothesis RP_int_to_ptr : forall p' p z,
+        RP p' p ->
+        eou_rel RP (int_to_ptr z (ptr_provenance p')) (int_to_ptr z (ptr_provenance p)).
+
+    (* with a pointer, a walk that returns gives poison, a pointer, or
+       runs out of memory *)
+    Lemma gep_ptr_of_steps flags t a vs r :
+      gep_steps t vs = raise_ret r ->
+      let c := catch_pois (DVALUE_Base DVALUE_Poison)
+                 ((fun x => DVALUE_Base (DVALUE_Pointer x)) <$> handle_gep_ptr flags t a vs) ret in
+      ~ is_err c /\ no_ub c.
+    Proof.
+      intros E. unfold handle_gep_ptr. cbn. rewrite E. destruct r as [steps |]; cbn; [| auto].
+      destruct (_ || _); cbn; [auto |].
+      destruct (int_to_ptr_no_ub_err (ptr_to_int a + gep_offset steps) (ptr_provenance a)) as [U N].
+      destruct (int_to_ptr _ _); cbn in *; auto.
+    Qed.
+
+    Lemma eval_gep_mono flags t pt p' p its vs' vs :
+      dvalue_refine_at pt p' p ->
+      Forall2 dvalue_refine vs' vs ->
+      Forall2 dvalue_has_dtyp vs' its -> Forall2 dvalue_has_dtyp vs its ->
+      eou_rel dvalue_refine (eval_gep flags t pt p' its vs') (eval_gep flags t pt p its vs).
+    Proof.
+      intros Hp R T' T. unfold eval_gep.
+      destruct (gep_supported pt its) eqn:S; cbn [negb]; [| apply ER_err].
+      unfold gep_supported in S. destruct pt as [[] | |]; try discriminate S.
+      destruct (gep_steps_mono t (refine_idxs S R T' T)) as [SR EQ].
+      apply (refine_at_base_inv (RP := RP)) in Hp as (b' & b & -> & -> & Rb & Tb' & Tb).
+      unfold base_typed in Tb, Tb'.
+      destruct b; try discriminate Tb.
+      - (* the source has a pointer, and so has the target *)
+        inversion Rb as [| a' a0 Ha | | | | | |]; subst. match type of Ha with RP ?x ?y => rename x into a1; rename y into a2 end.
+        destruct (gep_steps t vs) as [| | | [steps |]] eqn:Es; cbn in SR;
+          try (unfold handle_gep_ptr; cbn; rewrite Es; cbn; constructor); try contradiction.
+        + (* the walk of the source gives the steps: that of the target is the same *)
+          rewrite (EQ _ eq_refl). unfold handle_gep_ptr. cbn. rewrite Es. cbn.
+          rewrite (RP_addr Ha).
+          destruct (_ || _); cbn; [repeat constructor |].
+          pose proof (RP_int_to_ptr (ptr_to_int a2 + gep_offset steps) Ha) as IP.
+          destruct IP; cbn; constructor. now repeat constructor.
+        + (* the walk of the source gives poison *)
+          destruct SR as [r Er].
+          replace (catch_pois _ (_ <$> handle_gep_ptr flags t a2 vs) _)
+            with (raise_ret (DVALUE_Base DVALUE_Poison) : EOU dvalue)
+            by (unfold handle_gep_ptr; cbn; now rewrite Es).
+          destruct (gep_ptr_of_steps flags t a1 vs' Er). apply eou_rel_top; auto. constructor.
+      - (* the source has poison *)
+        destruct (gep_steps t vs) as [| | | r0] eqn:Es; cbn in SR; try (cbn; constructor);
+          try contradiction.
+        assert (exists r, gep_steps t vs' = raise_ret r) as [r Er]
+            by (destruct r0; [eauto | exact SR]).
+        replace (catch_pois _ (raise_ret r0) _)
+          with (raise_ret (DVALUE_Base DVALUE_Poison) : EOU dvalue) by (destruct r0; reflexivity).
+        apply eou_rel_top; [constructor | |].
+        + destruct b'; try discriminate Tb'.
+          * match goal with |- context [handle_gep_ptr _ _ ?q _] => exact (proj1 (gep_ptr_of_steps flags t q vs' Er)) end.
+          * rewrite Er. destruct r; cbn; intros [].
+        + destruct b'; try discriminate Tb'.
+          * match goal with |- context [handle_gep_ptr _ _ ?q _] => exact (proj2 (gep_ptr_of_steps flags t q vs' Er)) end.
+          * rewrite Er. destruct r; exact I.
+    Qed.
+  End Gep.
 End Aggregates.
