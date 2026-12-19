@@ -694,8 +694,41 @@ only; this is the question of exposure already recorded. `bitcast` of a
 pointer to an integer goes through the bytes and reads the address
 without exposing.
 
-The later stages are those of the branch: aggregates and
-`getelementptr`; bytes; memory; the denotation, with C26.
+*The aggregate operations and `getelementptr` are monotone*
+(2026-12-19; `Theory/AggregateMonotone.v`: `4c1ed5ae` failure,
+`74440843` vectors, `916cf068` values, `be02c34e` `getelementptr`). The
+statements are those of the scalar operations: operands related at
+their types, the conclusion untyped. For `extractelement`,
+`insertelement` and `shufflevector` failure is also shown exact,
+`is_err (op ...) <-> supported = false`, against the predicates the
+repairs added. `extractvalue`, `insertvalue` and `getelementptr` have
+no such lemma: their failure depends on the constant indices as well as
+on the type, and monotonicity is proved by walking the type on both
+sides.
+
+Three things the proofs needed, none of them in the statements.
+
+- Where the aggregate is poison, `extractvalue` and `insertvalue` go on
+  with `poison_of_dtyp` of the field, and that is not always a value of
+  the field's type: at an empty type with a `void` in it nothing is.
+  So the induction is over values that *fit* the type (`fits`: of the
+  type, or its `poison_of_dtyp`), with `agree` the relation between two
+  such. The inserted element is related without a type.
+- `getelementptr` compares the walks, not the results. `steps_rel`
+  says: where the walk of the source gives steps, that of the target is
+  the same walk and the indices are equal; where it gives poison, that
+  of the target returns. The second is where the repair of the walk
+  (`then_pois`) is used, and the laws for `int_to_ptr`: a target with a
+  number where the source has a poison index computes a pointer, and
+  that must not fail.
+- `getelementptr` takes two hypotheses on `RP`: related pointers have
+  one address (`RP_addr`, as for `icmp`), and `int_to_ptr` at one
+  address with the provenances of related pointers gives related
+  results (`RP_int_to_ptr`). Both hold at `eq`. They are obligations on
+  the provenance clause of C36.
+
+The later stages are those of the branch: bytes; memory; the
+denotation, with C26.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
