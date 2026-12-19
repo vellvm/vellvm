@@ -97,6 +97,11 @@ Class IPtrTheory {IP : IPtr} :=
       /\ ~ is_err (@mmul iptr VMemInt_iptr x y)
       /\ ~ is_err (@mshl iptr VMemInt_iptr x y)
       /\ ~ is_err (@mnegative iptr VMemInt_iptr x);
+
+    (* Nor is the [iptr] of an integer undefined or a failure: there is
+       one, or the integer is out of range and it runs out of memory. *)
+    from_Z_no_ub_err :
+    forall z : Z, no_ub (from_Z z) /\ ~ is_err (from_Z z);
   }.
 
 From Stdlib Require Import Basics.

@@ -160,6 +160,7 @@ Proof.
     apply B in E; rewrite E; eexists; reflexivity.
   - intros x y; cbn; repeat split; repeat break_match; exact I.
   - intros x y; cbn; repeat split; repeat break_match; intros [].
+  - intros z; cbn; unfold from_Z_bits; break_match; split; auto; intros [].
 Qed.
 
 (* The 64-bit instance, by name *)

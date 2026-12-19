@@ -64,6 +64,8 @@ Section withIPtr.
       destruct (from_Z x2) eqn:F2; cbn in H2; try discriminate.
       edestruct from_Z_between as [i Hi]; [exact F1 | exact F2 | exact R |].
       rewrite Hi; eexists; reflexivity.
+    - intros x p; cbn. destruct (from_Z_no_ub_err x) as [U E].
+      destruct (from_Z x); cbn; auto.
   Qed.
   
   Existing Instance overlaps_ptoi.

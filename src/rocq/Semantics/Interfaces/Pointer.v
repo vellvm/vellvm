@@ -89,6 +89,14 @@ Class PITheory {P : Provenance} {A : @Pointer P} {P2I : @PI P A} :=
       int_to_ptr x2 p2 = ret a2 ->
       (x1 <= x <= x2)%Z ->
       exists a, int_to_ptr x p = ret a;
+
+    (* A pointer at an address is never undefined or a failure: there is
+       one, or the address is out of range and it runs out of memory.
+       Used for "anything refines poison": [getelementptr] and [inttoptr]
+       give poison for a poison operand, so they must not be undefined
+       or fail for a number in its place. *)
+    int_to_ptr_no_ub_err :
+    forall (x : Z) (p : prov), no_ub (int_to_ptr x p) /\ ~ is_err (int_to_ptr x p);
   }.
 
 Open Scope Z.
