@@ -492,8 +492,11 @@ from `extcall-state` after the change of order below; not merged).
 | `fe361ad5` | tests for it: `tests/ll/select-typed.ll` |
 | `55dcec8e` | the scalar operations test the type of their operands first |
 | `4e6e37bb` | tests for it: `tests/ll/ill-typed-poison.ll` |
+| `84555ac0` | `convert_pure` tests the conversion and its two types first |
+| `9eb7ca56` | a third law of `IPtrTheory`: arithmetic at `iptr` does not fail; `is_err` |
+| `556fe672` | failure of a scalar operation is decided by its type: `Theory/OperationFailure.v` |
 
-The suite passes 4075 of 4102, with the 27 failures it had.
+The suite passes 4090 of 4117, with the 27 failures it had.
 
 *What the scalar operations need, and why the semantics changed.* The
 list first proposed had a lemma "well-typed operands do not fail". It
@@ -541,6 +544,20 @@ later, the tests become redundant, not wrong. With them the lemma of
 commit 5 can be exact: on well-typed operands an operation fails
 exactly when its predicate is false.
 
+The conversions got the same (`84555ac0`): `conv_supported` says for
+which conversion and which two types `convert_pure` is defined, and
+`convert_pure` tests it first. One more case fails by it where it gave
+poison: `fptoui` or `fptosi` of poison from a floating-point type other
+than `float` and `double`. Its cost was not timed, and the cases of the
+predicate have no tests of their own yet.
+
+The lemmas are proved (`556fe672`), all seven in the exact form, for
+instance `is_err (eval_iop iop dt v1 v2) <-> iop_supported iop dt =
+false` for `v1` and `v2` of type `dt`. The proof for integers needed a
+law the interface did not have (`9eb7ca56`): `IPtrTheory` said that
+arithmetic at `iptr` is not undefined, and nothing said that it does
+not fail. No further hole in the semantics turned up in the proofs.
+
 *Where it will come up again.* The pattern is a failure that depends on
 a value which may be poison in the source. Of the roughly 130 places
 where `Semantics/` fails, most are dynamic type errors, which typing
@@ -559,7 +576,6 @@ place.
 
 | # | Commit | Content |
 |---|---|---|
-| 5 | Proof: failure of a scalar operation is decided by its type | for `eval_iop`, `eval_icmp`, `eval_fop`, `eval_fcmp`, `eval_fneg`, `eval_select`: on well-typed operands it fails exactly when its predicate is false. For `convert_pure`, which has no predicate yet: if it fails on a well-typed operand it fails on all of that type. Statements to show to Steve before the proofs |
 | 6 | Proof: floating point is monotone | `eval_fop`, `eval_fcmp`, `eval_fneg`, with the lemma on vectors |
 | 7 | Proof: integer arithmetic is monotone | `eval_iop`, with the lemmas that a division is not undefined |
 | 8 | Proof: comparison, select and conversion are monotone | `eval_icmp`, `eval_select`, `convert_pure` |
@@ -567,14 +583,14 @@ place.
 Commits 6 to 8 conclude `eou_rel (dvalue_refine RP)` from
 `dvalue_refine_at` of the operands. Under `eou_rel` a target whose
 source is poison may run out of memory, but must be neither undefined
-nor a failure: the first is `no_ub`, the second is commit 5. What the
+nor a failure: the first is `no_ub`, the second is `556fe672`. What the
 lemmas need of `RP` (that it preserves the address, for the comparison
 of pointers) is a hypothesis of the section where it is first needed.
 That the result has the type is a separate group of lemmas, for the
 stage of the denotation. Two things are not yet tested: that typing
 makes the branch's changes to `vector_elts` and `eval_select`
-unnecessary, as assumed when they were dropped; and the size of
-commit 5.
+unnecessary, as assumed when they were dropped; and the statements of
+commits 6 to 8, which are to be shown to Steve first.
 
 The later stages are those of the branch: aggregates and
 `getelementptr`; bytes; memory; the denotation, with C26.
