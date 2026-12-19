@@ -30,6 +30,14 @@ open ParserHelper
 open Parse_util
 
 (* Compute a METADATA_File_info value from the current parser state. *)
+(* The type a call names is that of its result.  A call may also name the
+   type of the function, [call i32 (i32, ...) @f(...)], as it must for a
+   variadic callee; its result type is the one the semantics is given.  *)
+let call_result_typ (t, e) =
+  match t with
+  | TYPE_Function (r, _, _) | TYPE_Pointer (Some (TYPE_Function (r, _, _))) -> (r, e)
+  | _ -> (t, e)
+
 let pos_of_lexpos (p : position) =
   (p.pos_lnum,  (p.pos_cnum - p.pos_bol))
 
@@ -1745,7 +1753,7 @@ instr:
 		| Some ops -> ops
 		end
       in
-      (INSTR_Call (f, a, atts, ops), f_info::md) }
+      (INSTR_Call (call_result_typ f, a, atts, ops), f_info::md) }
 
   | KW_ALLOCA ia=KW_INALLOCA? t=typ am=alloca_anns
     {
@@ -1944,7 +1952,7 @@ terminator:
 		| Some ops -> ops
 		end
       in
-      (TERM_Invoke(f, a, l1, l2, atts, ops), f_info::md)  }
+      (TERM_Invoke(call_result_typ f, a, l1, l2, atts, ops), f_info::md)  }
 
   | KW_UNREACHABLE md=instr_metadata
     { let f_info = metadata_file_info $startpos $endpos in
@@ -2009,4 +2017,4 @@ test_call:
         @ (opt_list addr)
         @ (List.map (fun f -> ANN_fun_attribute f) fa)
       in
-      INSTR_Call (f, a, atts, []) }
+      INSTR_Call (call_result_typ f, a, atts, []) }
