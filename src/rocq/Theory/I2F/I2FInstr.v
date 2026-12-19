@@ -540,7 +540,7 @@ Section I2F.
       cubind; [apply F2I_lwrite; assumption | intros _ _ _].
       cret. exact I.
     - (* va_arg *)
-      destruct x, va_list_and_arg_list; cbn;
+      destruct x, va_list_and_arg_list; cbn -[eval_gep];
         (cbind; [apply F2I_denote_exp' | intros p p' HP];
          cbind; [apply F2I_load; exact HP | intros args args' HA];
          cbind; [apply F2I_load; exact HA | intros rv rv' HRv];

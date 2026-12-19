@@ -2761,22 +2761,26 @@ Proof.
     apply I2F_EOUP_fmap_NoPois, I2F_int_to_ptr.
 Qed.
 
-Lemma I2F_eval_gep flags t a1 a2 b1 b2 :
+Lemma I2F_eval_gep flags t pt its a1 a2 b1 b2 :
   I2F_dvalue b1 a1 ->
   Forall2 I2F_dvalue b2 a2 ->
-  eou_rel I2F_dvalue (eval_gep flags t b1 b2) (eval_gep flags t a1 a2).
+  eou_rel I2F_dvalue (eval_gep flags t pt b1 its b2) (eval_gep flags t pt a1 its a2).
 Proof.
-  intros R F.
-  inversion R; subst; cbn -[handle_gep_ptr]; try (repeat constructor).
+  intros R F. unfold eval_gep.
+  destruct (gep_supported pt its); [| apply ER_err]; cbn [negb].
+  inversion R; subst; cbn -[handle_gep_ptr gep_steps]; try (repeat constructor).
   match goal with
   | HB : I2F_dvalue_base _ _ |- _ =>
-      inversion HB; subst; cbn -[handle_gep_ptr]; try (repeat constructor)
+      inversion HB; subst; cbn -[handle_gep_ptr gep_steps]; try (repeat constructor)
   end.
-  (* Pointer: [catch_pois] turns a poisoned result into a poison value *)
-  match goal with
-  | HA : I2F_Addr _ _ |- _ =>
-      destruct (I2F_handle_gep_ptr flags t _ _ HA F); cbn; repeat constructor; auto
-  end.
+  - (* Pointer: [catch_pois] turns a poisoned result into a poison value *)
+    match goal with
+    | HA : I2F_Addr _ _ |- _ =>
+        destruct (I2F_handle_gep_ptr flags t _ _ HA F); cbn; repeat constructor; auto
+    end.
+  - (* Poison: the steps are checked all the same, and are the same *)
+    erewrite I2F_gep_steps by exact F.
+    destruct (@gep_steps PFin t b2) as [| | | [|]]; cbn; repeat constructor.
 Qed.
 
 (** * extract_element *)
@@ -2817,12 +2821,14 @@ Ltac i2f_poison_index R :=
   | HB : I2F_dvalue_base _ _ |- _ => inversion HB; subst; cbn; repeat constructor
   end.
 
-Lemma I2F_extract_element a1 a2 b1 b2 :
+Lemma I2F_extract_element vt it a1 a2 b1 b2 :
   I2F_dvalue b1 a1 ->
   I2F_dvalue b2 a2 ->
-  eou_rel I2F_dvalue (extract_element b1 b2) (extract_element a1 a2).
+  eou_rel I2F_dvalue (extract_element vt it b1 b2) (extract_element vt it a1 a2).
 Proof.
   intros R1 R2.
+  unfold extract_element.
+  destruct (vector_index_supported vt it); [| apply ER_err]; cbn [negb].
   inversion R1; subst; cbn; try (repeat constructor).
   - (* Base. [extract_element] now dispatches on the value rather than on
        a vector type, so this case no longer vanishes: [DVALUE_Poison] is
@@ -2848,13 +2854,15 @@ Proof.
 Qed.
 
 (** * insert_element *)
-Lemma I2F_insert_element dt a1 a2 a3 b1 b2 b3 :
+Lemma I2F_insert_element dt it a1 a2 a3 b1 b2 b3 :
   I2F_dvalue b1 a1 ->
   I2F_dvalue b2 a2 ->
   I2F_dvalue b3 a3 ->
-  eou_rel I2F_dvalue (insert_element dt b1 b2 b3) (insert_element dt a1 a2 a3).
+  eou_rel I2F_dvalue (insert_element dt it b1 b2 b3) (insert_element dt it a1 a2 a3).
 Proof.
   intros R1 R2 R3.
+  unfold insert_element.
+  destruct (vector_index_supported dt it); [| apply ER_err]; cbn [negb].
   (* The vector type is now an explicit argument, so the dispatch on it
      comes first; every non-vector type is a diagonal error. *)
   destruct dt as [ ? | ? ? | [|] sz t ]; cbn; try (repeat constructor).
@@ -2891,13 +2899,15 @@ Qed.
 (** * shufflevector *)
 
 
-Lemma I2F_shuffle_vector dt a1 a2 a3 b1 b2 b3 :
+Lemma I2F_shuffle_vector dt dt2 mt a1 a2 a3 b1 b2 b3 :
   I2F_dvalue b1 a1 ->
   I2F_dvalue b2 a2 ->
   I2F_dvalue b3 a3 ->
-  eou_rel I2F_dvalue (shuffle_vector dt b1 b2 b3) (shuffle_vector dt a1 a2 a3).
+  eou_rel I2F_dvalue (shuffle_vector dt dt2 mt b1 b2 b3) (shuffle_vector dt dt2 mt a1 a2 a3).
 Proof.
   intros R1 R2 R3.
+  unfold shuffle_vector.
+  destruct (shuffle_supported dt dt2 mt); [| apply ER_err]; cbn [negb].
   destruct dt as [ ? | ? ? | [|] sz t ]; cbn; try (repeat constructor).
   pose proof (I2F_vector_elts sz R1) as V1.
   pose proof (I2F_vector_elts sz R2) as V2.
@@ -2956,6 +2966,8 @@ Proof.
       | HB : I2F_dvalue_base _ _ |- _ =>
           inversion HB; subst; cbn -[poison_of_dtyp canonicalize_agg]; try (repeat constructor)
       end.
+      destruct (split_indices i sz) as [[? ?] |]; cbn -[poison_of_dtyp canonicalize_agg];
+        try (repeat constructor).
       apply IH, I2F_poison_of_dtyp.
     + match goal with v : bool |- _ => destruct v end; cbn -[poison_of_dtyp canonicalize_agg];
         try (repeat constructor).

@@ -379,26 +379,26 @@ Section Denotation.
     | OP_GetElementPtr flags dt1 (dt2, ptrval) idxs =>
         vptr <- denote_exp (Some dt2) ptrval ;;
         vs <- map_monad (fun '(dt, index) => denote_exp (Some dt) index) idxs ;;
-        r <- lift (eval_gep flags dt1 vptr vs) ;;
+        r <- lift (eval_gep flags dt1 dt2 vptr (List.map fst idxs) vs) ;;
         (* being in bounds of the object depends on the memory *)
         if gep_inbounds flags then in_bounds dt1 vptr vs r else ret r
 
      | OP_ExtractElement (dt_vec, vecop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;
         idx <- denote_exp (Some dt_idx) idx ;;
-        lift (extract_element vec idx)
+        lift (extract_element dt_vec dt_idx vec idx)
 
     | OP_InsertElement (dt_vec, vecop) (dt_elt, eltop) (dt_idx, idx) =>
         vec <- denote_exp (Some dt_vec) vecop ;;
         elt <- denote_exp_base (Some dt_elt) eltop ;;
         idx <- denote_exp (Some dt_idx) idx ;;
-        lift (insert_element dt_vec vec elt idx)
+        lift (insert_element dt_vec dt_idx vec elt idx)
 
     | OP_ShuffleVector (dt_vec1, vecop1) (dt_vec2, vecop2) (dt_mask, idxmask) =>
         vec1 <- denote_exp (Some dt_vec1) vecop1 ;;
         vec2 <- denote_exp (Some dt_vec2) vecop2 ;;
         idxmask <- denote_exp (Some dt_mask) idxmask;;
-        lift (shuffle_vector dt_vec1 vec1 vec2 idxmask)
+        lift (shuffle_vector dt_vec1 dt_vec2 dt_mask vec1 vec2 idxmask)
 
     | OP_ExtractValue (dt_str, strop) idxs =>
         str <- denote_exp (Some dt_str) strop ;;
@@ -720,7 +720,8 @@ Section Denotation.
         args <- load DTYPE_Pointer ptr_to_args;;
         retv <- load argty args;;
         ix <- lift (from_Z 1);;
-        args' <- lift (eval_gep gep_no_flags argty args [DVALUE_Base (DVALUE_Iptr ix)]);;
+        args' <- lift (eval_gep gep_no_flags argty (DTYPE_Base DTYPE_Pointer) args
+                        [DTYPE_Base DTYPE_Iptr] [DVALUE_Base (DVALUE_Iptr ix)]);;
         store DTYPE_Pointer ptr_to_args args';;
         match pt with
         | IVoid _ => ret tt

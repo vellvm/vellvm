@@ -95,26 +95,47 @@ Section GEP.
               t')
     end.
 
+  (* A poison index makes the result poison, but only once the remaining
+     steps are found to be well formed: an error or undefined behaviour
+     in them comes first, as it would if the index were a number. *)
+  Definition then_pois {A} (c : EOUP A) : EOUP A :=
+    match c with
+    | raise_ret _ => raise_ret Pois
+    | c => c
+    end.
+
+  (* The steps are found by walking the type, so whether the walk fails is
+     decided by the type and by the struct indices, which are constants;
+     the other indices are only read for their values.  A struct index
+     selects the type that the walk continues in, so it must be a number:
+     a poison struct index is an error.  (LangRef: "only i32 integer
+     constants are allowed" there.) *)
   Fixpoint gep_steps_h (t:dtyp) (vs:list dvalue): EOUP (list (Z * Z)) :=
     match vs with
     | v :: vs' =>
         if negb (gep_indexable t)
         then raise_ub "getelementptr into a vector with non-byte-addressable element type"
         else
-        match v, t with
-        | DVALUE_Base DVALUE_Poison, _ => ret Pois
-        | _, DTYPE_Array vec _ ta =>
-            match gep_index v with
-            | Some k => cons (k, Z.of_N (sequential_stride vec ta)) <$> gep_steps_h ta vs'
-            | None => raise_error "gep_steps_h: index is not an integer"
+        match t with
+        | DTYPE_Array vec _ ta =>
+            match v with
+            | DVALUE_Base DVALUE_Poison => then_pois (gep_steps_h ta vs')
+            | _ =>
+                match gep_index v with
+                | Some k => cons (k, Z.of_N (sequential_stride vec ta)) <$> gep_steps_h ta vs'
+                | None => raise_error "gep_steps_h: index is not an integer"
+                end
             end
-        | DVALUE_Base (DVALUE_I 32 i), DTYPE_Struct packed ts =>
-            match gep_struct_field packed ts (BinIntDef.Z.to_nat (unsigned i)) with
-            | Some (offset, t') => cons (Z.of_N offset, 1) <$> gep_steps_h t' vs'
-            | None => raise_error "gep_steps_h: no such struct field"
+        | DTYPE_Struct packed ts =>
+            match v with
+            | DVALUE_Base (DVALUE_I 32 i) =>
+                match gep_struct_field packed ts (BinIntDef.Z.to_nat (unsigned i)) with
+                | Some (offset, t') => cons (Z.of_N offset, 1) <$> gep_steps_h t' vs'
+                | None => raise_error "gep_steps_h: no such struct field"
+                end
+            | _ => raise_error "gep_steps_h: a struct index must be an i32 constant"
             end
-        | _, DTYPE_Struct _ _ => raise_error "gep_steps_h: a struct index must be an i32"
-        | _, _ => raise_error "gep_steps_h: indexing into a non-aggregate type"
+        | _ => raise_error "gep_steps_h: indexing into a non-aggregate type"
         end
     | [] => ret (NoPois [])
     end.
@@ -122,7 +143,7 @@ Section GEP.
   Definition gep_steps (t:dtyp) (vs:list dvalue) : EOUP (list (Z * Z)) :=
     match vs with
     | [] => raise_error "gep_steps: no indices"
-    | DVALUE_Base DVALUE_Poison :: _ => ret Pois
+    | DVALUE_Base DVALUE_Poison :: vs' => then_pois (gep_steps_h t vs')
     | v :: vs' =>
         match gep_index v with
         | Some k => cons (k, Z.of_N (alloc_size_dtyp t)) <$> gep_steps_h t vs'
@@ -331,13 +352,37 @@ Section GEP.
       eapply int_to_ptr_provenance; eauto.
   Qed.
 
-  Definition eval_gep (flags : gep_flags) (t:dtyp) (dv:dvalue) (vs:list dvalue) : EOU dvalue :=
+  (* [getelementptr] takes a pointer and indices of integer types.  (A
+     vector of pointers is not supported.)  As for [iop_supported], this is
+     decided by the types, before the operands are looked at. *)
+  Definition gep_index_type (dt : dtyp) : bool :=
+    match dt with
+    | DTYPE_Base (DTYPE_I _ | DTYPE_Iptr) => true
+    | _ => false
+    end.
+
+  Definition gep_supported (ptr_t : dtyp) (idx_ts : list dtyp) : bool :=
+    match ptr_t with
+    | DTYPE_Base DTYPE_Pointer => forallb gep_index_type idx_ts
+    | _ => false
+    end.
+
+  (* [ptr_t] is the type of [dv], and [idx_ts] are the types of the indices
+     [vs].  A poison pointer gives poison, once the steps are found to be
+     well formed: [gep_steps] runs for it as it does for a pointer. *)
+  Definition eval_gep (flags : gep_flags) (t:dtyp) (ptr_t : dtyp) (dv:dvalue)
+    (idx_ts : list dtyp) (vs:list dvalue) : EOU dvalue :=
+    if negb (gep_supported ptr_t idx_ts)
+    then raise_error "getelementptr: the base is not a pointer or an index is not an integer"%string
+    else
     match dv with
     | DVALUE_Base (DVALUE_Pointer a) =>
         catch_pois (DVALUE_Base DVALUE_Poison)
           ((fun x => DVALUE_Base (DVALUE_Pointer x)) <$> handle_gep_ptr flags t a vs)
           ret
-    | DVALUE_Base DVALUE_Poison => ret (DVALUE_Base DVALUE_Poison)
+    | DVALUE_Base DVALUE_Poison =>
+        catch_pois (DVALUE_Base DVALUE_Poison) (gep_steps t vs)
+          (fun _ => ret (DVALUE_Base DVALUE_Poison))
     | _ => raise_error "non-ptr"%string
     end.
 End GEP.

@@ -1488,6 +1488,9 @@ Section DValue.
                 extract_value t sub tl
                 
             | DVALUE_Base DVALUE_Poison =>
+                (* the index is checked against the type, as [insert_value]
+                   does: out of bounds is undefined for poison too *)
+                _ <- option_ub "extractvalue array index out of bounds" (split_indices i sz) ;;
                 extract_value t (poison_of_dtyp t) tl
                 
             | _ => raise_error "extractvalue: type mismatch, found non-array value"            
@@ -1508,14 +1511,29 @@ Section DValue.
     | _ => None
     end.
   
+  (* [extractelement] and [insertelement] take a vector and an index of an
+     integer type [iN].  ([vector_index] reads no [iptr].)  As for
+     [iop_supported], this is decided by the types, before the operands are
+     looked at: at other types the instruction fails on every operand, a
+     poison one included. *)
+  Definition vector_index_supported (vec_t idx_t : dtyp) : bool :=
+    match vec_t, idx_t with
+    | DTYPE_Array true _ _, DTYPE_Base (DTYPE_I _) => true
+    | _, _ => false
+    end.
+
   (* get the idx'th element of a vector, return [poison] if not in bounds. *)
   (* LANGREF? : What is the behavior if [vec] is poison?  UB or return poison?
      For now we return poison if the [vec] is poison.
      A poison index gives poison, as an out-of-range one does (LangRef:
      "If idx exceeds the length of val ... the result is a poison value";
      a poison index may be any value, out of range included).
+     [vec_t] and [idx_t] are the types of [vec] and [idx].
    *)
-  Definition extract_element (vec:dvalue) (idx:dvalue) : EOU dvalue :=
+  Definition extract_element (vec_t idx_t : dtyp) (vec:dvalue) (idx:dvalue) : EOU dvalue :=
+    if negb (vector_index_supported vec_t idx_t)
+    then raise_error ("extractelement is not supported at types " ++ (show vec_t) ++ ", " ++ (show idx_t))
+    else
     match vec with
     | DVALUE_Array true [] =>
         ret (DVALUE_Base DVALUE_Poison)
@@ -1540,8 +1558,11 @@ Section DValue.
 
   (* Insert element needs to know the type of the vector do determine its size when the value is poison.
      An out-of-range or poison index makes the whole result poison (see
-     [extract_element]). *)
-  Definition insert_element (vec_t:dtyp) (vec : dvalue) (elt : dvalue) (idx : dvalue) : EOU dvalue :=
+     [extract_element]).  [idx_t] is the type of [idx]. *)
+  Definition insert_element (vec_t idx_t:dtyp) (vec : dvalue) (elt : dvalue) (idx : dvalue) : EOU dvalue :=
+    if negb (vector_index_supported vec_t idx_t)
+    then raise_error ("insertelement is not supported at types " ++ (show vec_t) ++ ", " ++ (show idx_t))
+    else
     match vec_t with
     | DTYPE_Array true sz t =>
         match vec with
@@ -1577,10 +1598,26 @@ Section DValue.
     | _ => raise_error ("insertelemnt: non-vector type" ++ (show vec_t))%string
     end.
 
-  (* vec_t is the (common) type of [vec1] and [vec2] 
+  (* [shufflevector] takes two vectors of one type and a mask that is a
+     vector of [i32] (LangRef: "a shuffle mask vector constant whose
+     elements have type i32").  This is decided by the types, before the
+     operands are looked at. *)
+  Definition shuffle_supported (vec_t1 vec_t2 mask_t : dtyp) : bool :=
+    dtyp_eqb vec_t1 vec_t2 &&
+    match vec_t1, mask_t with
+    | DTYPE_Array true _ _, DTYPE_Array true _ (DTYPE_Base (DTYPE_I 32)) => true
+    | _, _ => false
+    end.
+
+  (* [vec_t] and [vec_t2] are the types of [vec1] and [vec2], and [mask_t]
+     that of [mask].
      A mask element that isn't a resolvable integer or is out of range of
      [elts1 ++ elts2] yields poison *)
-  Definition shuffle_vector (vec_t:dtyp) (vec1 vec2 mask : dvalue) : EOU dvalue :=
+  Definition shuffle_vector (vec_t vec_t2 mask_t:dtyp) (vec1 vec2 mask : dvalue) : EOU dvalue :=
+    if negb (shuffle_supported vec_t vec_t2 mask_t)
+    then raise_error ("shufflevector is not supported at types " ++ (show vec_t) ++ ", "
+                        ++ (show vec_t2) ++ ", " ++ (show mask_t))
+    else
     match vec_t with
       (* only vector types are allowed *)
     | DTYPE_Array true sz t =>
