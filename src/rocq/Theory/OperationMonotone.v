@@ -506,4 +506,270 @@ Section Monotone.
     unfold iop_supported in S.
     binop_mono S ltac:(eapply eval_iop_integer_base_mono; eauto).
   Qed.
+
+  (** ** Comparison *)
+
+  Lemma eval_int_icmp_rets {Int} `{VMI : VMemInt Int} s c (x y : Int) :
+    rets (fun r => base_refine r r) (eval_int_icmp s c x y).
+  Proof. unfold eval_int_icmp. destruct c; rets_go. Qed.
+
+  Lemma eval_int_icmp_no_ub {Int} `{VMI : VMemInt Int} s c (x y : Int) :
+    no_ub (eval_int_icmp s c x y).
+  Proof.
+    unfold eval_int_icmp. destruct c; cbn; try exact I;
+      destruct (dtyp_base_eq_dec _ _); exact I.
+  Qed.
+
+  Lemma eval_icmp_int_base_rets s c a b :
+    rets (fun r => base_refine r r) (eval_icmp_int_base s c a b).
+  Proof.
+    unfold eval_icmp_int_base. destruct a, b; try solve [rets_go | apply eval_int_icmp_rets].
+    destruct (Pos.eq_dec _ _); [subst; apply eval_int_icmp_rets | rets_go].
+  Qed.
+
+  Lemma eval_icmp_int_base_no_ub s c a b : no_ub (eval_icmp_int_base s c a b).
+  Proof.
+    unfold eval_icmp_int_base. destruct a, b; try solve [no_ub_go | apply eval_int_icmp_no_ub].
+    destruct (Pos.eq_dec _ _); [subst; apply eval_int_icmp_no_ub | exact I].
+  Qed.
+
+  Lemma ptr_to_addr_no_ub p : no_ub (ptr_to_addr p).
+  Proof. unfold ptr_to_addr. destruct (bit_sizeof_dtyp _); exact I. Qed.
+
+  Lemma eval_icmp_base_rets s c a b :
+    rets (fun r => base_refine r r) (eval_icmp_base s c a b).
+  Proof.
+    unfold eval_icmp_base. destruct a, b; try apply eval_icmp_int_base_rets.
+    apply rets_bind; intros. apply rets_bind; intros. apply eval_icmp_int_base_rets.
+  Qed.
+
+  Lemma eval_icmp_base_no_ub s c a b : no_ub (eval_icmp_base s c a b).
+  Proof.
+    unfold eval_icmp_base. destruct a, b; try apply eval_icmp_int_base_no_ub.
+    apply no_ub_bind; [apply ptr_to_addr_no_ub | intros ? _].
+    apply no_ub_bind; [apply ptr_to_addr_no_ub | intros ? _].
+    apply eval_icmp_int_base_no_ub.
+  Qed.
+
+  Section Compare.
+    (* Pointers are compared by their addresses: related pointers have
+       one address. *)
+    Hypothesis RP_addr : forall p' p, RP p' p -> ptr_to_int p' = ptr_to_int p.
+
+    Lemma eval_icmp_base_mono s c t a' a b' b :
+      icmp_base c t = true -> base_refine_at t a' a -> base_refine_at t b' b ->
+      eou_rel base_refine (eval_icmp_base s c a' b') (eval_icmp_base s c a b).
+    Proof.
+      intros Ht (Ra & Ta' & Ta) (Rb & Tb' & Tb).
+      assert (NE : ~ is_err (eval_icmp_base s c a' b'))
+        by (eapply eval_icmp_base_not_err; eauto).
+      pose proof (eval_icmp_base_no_ub s c a' b') as NU.
+      unfold base_typed in Ta, Tb.
+      destruct t; try discriminate Ht;
+        destruct a; try discriminate Ta; destruct b; try discriminate Tb;
+        first
+          [ (* the two operands of the source are numbers: so are the target's *)
+            rewrite (base_refine_rigid Ra eq_refl), (base_refine_rigid Rb eq_refl);
+            apply eou_rel_diag, eval_icmp_base_rets
+          | (* they are pointers: the target's have their addresses *)
+            inversion Ra as [| p1' p1 R1 | | | | | |]; inversion Rb as [| p2' p2 R2 | | | | | |]; subst;
+            unfold eval_icmp_base, ptr_to_addr;
+            rewrite (RP_addr R1), (RP_addr R2);
+            apply eou_rel_diag;
+            apply rets_bind; intros; apply rets_bind; intros; apply eval_icmp_int_base_rets
+          | (* one is poison, and so is the result *)
+            cbn; apply eou_rel_top; [constructor | exact NE | exact NU] ].
+    Qed.
+
+    Lemma eval_icmp_mono s c dt v1' v1 v2' v2 :
+      dvalue_refine_at dt v1' v1 -> dvalue_refine_at dt v2' v2 ->
+      eou_rel dvalue_refine (eval_icmp s c dt v1' v2') (eval_icmp s c dt v1 v2).
+    Proof.
+      intros H1 H2. unfold eval_icmp.
+      destruct (icmp_supported c dt) eqn:S; cbn [negb]; [| apply ER_err].
+      unfold icmp_supported in S.
+      binop_mono S ltac:(eapply eval_icmp_base_mono; eauto).
+    Qed.
+  End Compare.
+
+  (** ** Select *)
+
+  (* An empty type has one value. *)
+  Lemma empty_dtyp_unique dt :
+    forall v, dvalue_has_dtyp v dt -> dtyp_is_empty dt = true -> v = empty_dvalue_of_dtyp dt.
+  Proof.
+    induction dt as [t | p fields IH | vf sz t IH]; intros v T E; cbn in E.
+    - discriminate E.
+    - inversion T as [| t0 E0 | p0 fs dts _ F |]; subst; [cbn in E0; congruence |].
+      cbn. f_equal. clear T. induction F as [| x d fs dts Hx _ IHF]; [reflexivity |].
+      cbn in E. apply andb_prop in E as [E1 E2]. cbn. f_equal.
+      + apply IH; [now left | assumption..].
+      + apply IHF; [intros; apply IH; auto; now right | assumption].
+    - inversion T as [| t0 E0 | | vf0 xs sz0 dt0 _ _ F L]; subst; [cbn in E0; congruence |].
+      cbn. f_equal. rewrite <- L.
+      destruct xs as [| x xs]; [reflexivity |].
+      assert (Et : dtyp_is_empty t = true).
+      { destruct sz; [discriminate L |]. exact E. }
+      clear - IH F Et. induction F as [| y ys Hy _ IHF]; [reflexivity |].
+      cbn. f_equal; auto.
+  Qed.
+
+  (* What a select gives at a poison condition: it is refined by every
+     value of the type, and by itself. *)
+  Lemma poison_of_dtyp_top dt v' v :
+    dvalue_refine_at dt v' v ->
+    dvalue_refine v' (poison_of_dtyp dt) /\ dvalue_refine (poison_of_dtyp dt) (poison_of_dtyp dt).
+  Proof.
+    intros (R & T' & T). unfold poison_of_dtyp.
+    destruct (dtyp_is_empty dt) eqn:E; [| split; constructor].
+    pose proof R as R0. rewrite (empty_dtyp_unique T E) in R, R0.
+    rewrite (empty_dtyp_unique T' E) in R0. split; assumption.
+  Qed.
+
+  (* Related values of a vector type have related lanes, whatever the
+     type of a lane. *)
+  Lemma refine_at_elts sz t v' v :
+    dvalue_refine_at (DTYPE_Array true sz t) v' v ->
+    exists l' l,
+      vector_elts sz v' = Some l' /\ vector_elts sz v = Some l /\ Forall2 dvalue_refine l' l.
+  Proof.
+    intros (R & T' & T).
+    destruct (vector_elts_typed T') as (l' & E').
+    pose proof (vector_elts_length T' E') as L'.
+    exists l'. inversion T as [| | | vf xs sz0 dt0 _ _ _ _]; subst; cbn.
+    - eexists. repeat split; [exact E' |].
+      rewrite <- L'. clear. induction l'; cbn; constructor; [constructor | assumption].
+    - inversion R as [| | | a s' s FS]; subst. cbn in E'. inversion E'; subst.
+      eexists. repeat split. exact FS.
+  Qed.
+
+  Lemma eval_select_base_dvalue_mono c' c x' x y' y :
+    base_refine_at (DTYPE_I 1) c' c -> dvalue_refine x' x -> dvalue_refine y' y ->
+    eou_rel dvalue_refine (eval_select_base_dvalue c' x' y') (eval_select_base_dvalue c x y).
+  Proof.
+    intros (R & T' & T) Hx Hy. unfold base_typed in *.
+    destruct c; try discriminate T.
+    - (* the condition is a number: the target has it *)
+      rewrite (base_refine_rigid R eq_refl).
+      cbn in T. destruct sz; try discriminate T. cbn. destruct (_ =? _)%Z; constructor; assumption.
+    - (* the condition is poison, and so is the result *)
+      destruct c'; try discriminate T'; cbn; [| repeat constructor].
+      cbn in T'. destruct sz; try discriminate T'. cbn. destruct (_ =? _)%Z; repeat constructor.
+  Qed.
+
+  Lemma eval_select_mono ct dt1 dt2 c' c v1' v1 v2' v2 :
+    dvalue_refine_at ct c' c ->
+    dvalue_refine_at dt1 v1' v1 -> dvalue_refine_at dt2 v2' v2 ->
+    eou_rel dvalue_refine
+      (eval_select ct c' dt1 dt2 v1' v2') (eval_select ct c dt1 dt2 v1 v2).
+  Proof.
+    intros Hc H1 H2. unfold eval_select.
+    destruct (select_supported ct dt1 dt2) eqn:S; [| apply ER_err].
+    unfold select_supported in S. apply andb_prop in S as [EQ S].
+    apply dtyp_eqb_eq in EQ. subst dt2.
+    destruct ct as [[[| |] | | | | | | | | | |] | ? ? | [|] n [[[| |] | | | | | | | | | |] | ? ? | ? ? ?]];
+      try discriminate S.
+    - (* an [i1] *)
+      apply refine_at_base_inv in Hc as (b' & b & -> & -> & Hb).
+      destruct (poison_of_dtyp_top H1) as [P1 PP]. destruct (poison_of_dtyp_top H2) as [P2 _].
+      destruct H1 as (R1 & _), H2 as (R2 & _).
+      pose proof (eval_select_base_dvalue_mono Hb R1 R2) as M.
+      destruct Hb as (Rb & Tb' & Tb). unfold base_typed in *.
+      destruct b; try discriminate Tb.
+      + rewrite (base_refine_rigid Rb eq_refl) in *. exact M.
+      + destruct b'; try discriminate Tb'; [| now constructor].
+        cbn in Tb'. destruct sz; try discriminate Tb'. cbn.
+        destruct (_ =? _)%Z; constructor; assumption.
+    - (* a vector of [i1], with the lanes of the arms *)
+      destruct dt1 as [| | [|] m t]; try discriminate S.
+      apply N.eqb_eq in S. subst m.
+      apply refine_at_lanes in Hc as (cs' & cs & -> & -> & Fc).
+      apply refine_at_elts in H1 as (e1' & e1 & -> & -> & F1).
+      apply refine_at_elts in H2 as (e2' & e2 & -> & -> & F2).
+      rewrite !map_monad_to_base.
+      refine (eou_rel_fmap (RA := Forall2 dvalue_refine) _ _ _ _ _);
+        [| intros; now apply canonicalize_array_mono].
+      eapply eou_rel_vec_loop with (RA := base_refine_at (DTYPE_I 1))
+                                   (RB := prod_rel dvalue_refine dvalue_refine).
+      + clear - Fc F1 F2. revert e1' e1 e2' e2 F1 F2.
+        induction Fc; intros e1' e1 e2' e2 F1 F2; cbn; [constructor |].
+        destruct F1; cbn; [constructor |]. destruct F2; cbn; [constructor |].
+        constructor; [| apply IHFc; auto].
+        constructor; cbn; [assumption | constructor; cbn; assumption].
+      + intros c0' [x' y'] c0 [x y] Hc0 [Hx Hy]. cbn in Hx, Hy.
+        now apply eval_select_base_dvalue_mono.
+  Qed.
+
+  (** ** Conversions *)
+
+  Lemma convert_pure_base_rets conv t1 t2 x :
+    conv_supported_base conv t1 t2 = true -> base_typed t1 x ->
+    rets (fun r => base_refine r r) (convert_pure_base conv t1 x t2).
+  Proof.
+    unfold base_typed. intros S Hx.
+    destruct conv, t1 as [| | | | [] | | | | | |], t2 as [| | | | [] | | | | | |];
+      try discriminate S;
+      destruct x; try discriminate Hx; cbn in S, Hx |- *;
+      try (apply Pos.eqb_eq in Hx; subst; rewrite ?Pos.eqb_refl, ?S; cbn);
+      rets_go.
+  Qed.
+
+  Lemma convert_pure_base_no_ub conv t1 t2 x :
+    conv_supported_base conv t1 t2 = true -> base_typed t1 x ->
+    no_ub (convert_pure_base conv t1 x t2).
+  Proof.
+    unfold base_typed. intros S Hx.
+    destruct conv, t1 as [| | | | [] | | | | | |], t2 as [| | | | [] | | | | | |];
+      try discriminate S;
+      destruct x; try discriminate Hx; cbn in S, Hx |- *;
+      try (apply Pos.eqb_eq in Hx; subst; rewrite ?Pos.eqb_refl, ?S; cbn);
+      no_ub_go.
+  Qed.
+
+  Lemma convert_pure_base_mono conv t1 t2 x' x :
+    conv_supported_base conv t1 t2 = true -> base_refine_at t1 x' x ->
+    eou_rel base_refine (convert_pure_base conv t1 x' t2) (convert_pure_base conv t1 x t2).
+  Proof.
+    intros S (R & T' & T).
+    assert (NE : ~ is_err (convert_pure_base conv t1 x' t2))
+      by (now apply convert_pure_base_not_err).
+    pose proof (convert_pure_base_no_ub conv t2 S T') as NU.
+    destruct (base_rigid x) eqn:G.
+    - rewrite (base_refine_rigid R G). now apply eou_rel_diag, convert_pure_base_rets.
+    - (* the operand is poison, and so is the result *)
+      replace (convert_pure_base conv t1 x t2) with (raise_ret DVALUE_Poison : EOU dvalue_base);
+        [apply eou_rel_top; auto; constructor |].
+      clear - S T G. unfold base_typed in T.
+      destruct conv, t1 as [| | | | [] | | | | | |], t2 as [| | | | [] | | | | | |];
+        try discriminate S;
+        destruct x; try discriminate T; try discriminate G; cbn in S |- *;
+        rewrite ?S; reflexivity.
+  Qed.
+
+  Lemma convert_pure_mono conv t1 t2 v' v :
+    dvalue_refine_at t1 v' v ->
+    eou_rel dvalue_refine (convert_pure conv t1 v' t2) (convert_pure conv t1 v t2).
+  Proof.
+    intros H. unfold convert_pure.
+    destruct (conv_supported conv t1 t2) eqn:S; cbn [negb]; [| apply ER_err].
+    unfold conv_supported in S.
+    destruct t1 as [a | ? ? | [|] sz t1].
+    - destruct t2 as [b | |]; try discriminate S. cbn in S |- *.
+      apply refine_at_base_inv in H as (x' & x & -> & -> & Hx).
+      eapply eou_rel_fmap; [now apply convert_pure_base_mono | intros; now apply dvalue_refine_Base].
+    - discriminate S.
+    - destruct (get_vector_conversion_type _ t2) as [[a b] |] eqn:G; [| discriminate S].
+      assert (exists n, t1 = DTYPE_Base a /\ t2 = DTYPE_Array true n (DTYPE_Base b)) as (n & -> & ->).
+      { cbn in G. destruct t1; try discriminate G. destruct t2 as [| | [|] n []]; try discriminate G.
+        destruct (N.eqb _ _); inversion G. eauto. }
+      apply refine_at_lanes in H as (xs' & xs & -> & -> & F).
+      rewrite !map_monad_to_base.
+      refine (eou_rel_bind (RA := fun l' l => l' = xs' /\ l = xs) _ _ _ _);
+        [constructor; auto | intros ? ? [-> ->]].
+      refine (eou_rel_bind (RA := Forall2 base_refine) _ _ _ _).
+      + eapply eou_rel_map_monad2 with (RA := base_refine_at a); [exact F |].
+        intros; now apply convert_pure_base_mono.
+      + intros r' r Fr. constructor. now apply canonicalize_lanes_mono.
+    - discriminate S.
+  Qed.
 End Monotone.
