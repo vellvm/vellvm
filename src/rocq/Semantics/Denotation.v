@@ -315,6 +315,10 @@ Section Denotation.
   Definition cmpxchg_dtyp (t : dtyp) : dtyp :=
     DTYPE_Struct false [t; DTYPE_Base (DTYPE_I 1)].
 
+  (* the value of a literal, tested against the type it is used at *)
+  Definition literal (top : option dtyp) (v : dvalue) : MCFGtop dvalue :=
+    lift (assert_typed top v).
+
   Fixpoint denote_exp (top:option dtyp) (o:exp dtyp) {struct o} : MCFGtop dvalue :=
     let denote_exp_base top o :=
       x <- denote_exp top o ;;
@@ -346,23 +350,27 @@ Section Denotation.
         | Some t => lift (denote_float_syntax_as_float t x)
         end
 
+    (* A literal that is not built from the type it is used at is tested
+       against it ([literal]): [null] is a pointer whatever the type
+       says.  The integer and floating-point literals are built from the
+       type. *)
     | EXP_Bool b =>
       match b with
-      | true  => ret (DVALUE_Base (DVALUE_I 1 VellvmIntegers.one))
-      | false => ret (DVALUE_Base (DVALUE_I 1 VellvmIntegers.zero))
+      | true  => literal top (DVALUE_Base (DVALUE_I 1 VellvmIntegers.one))
+      | false => literal top (DVALUE_Base (DVALUE_I 1 VellvmIntegers.zero))
       end
  
-    | EXP_Null => ret (DVALUE_Base (DVALUE_Pointer null))
+    | EXP_Null => literal top (DVALUE_Base (DVALUE_Pointer null))
                      
     | EXP_Zero_initializer =>
       match top with
       | None   => raise FK_unclassified ("denote_exp given untyped EXP_Zero_initializer")
-      | Some t => lift (default_dvalue_of_dtyp t)
+      | Some t => v <- lift (default_dvalue_of_dtyp t) ;; literal top v
       end
 
     | EXP_Cstring es =>
       vs <- map_monad eval_texp es ;;
-      ret (DVALUE_Array false vs)
+      literal top (DVALUE_Array false vs)
 
     (* [undef] is denoted as [poison] (see [EXP_Undef] in LLVMAst.v).
        Poison is taken at the literal's type ([poison_of_dtyp]): at an empty
@@ -370,7 +378,7 @@ Section Denotation.
        does not arise as an operand; it is left as [DVALUE_Poison]. *)
     | EXP_Undef | EXP_Poison =>
         match top with
-        | Some t => ret (poison_of_dtyp t)
+        | Some t => literal top (poison_of_dtyp t)
         | None => ret (DVALUE_Base DVALUE_Poison)
         end
 
@@ -381,21 +389,21 @@ Section Denotation.
     (* Option 1: do no typechecking: *)
     | EXP_Struct es =>
         vs <- map_monad eval_texp es ;;
-        ret (canonicalize_agg (DTYPE_Struct false (List.map fst es)) vs)
+        literal top (canonicalize_agg (DTYPE_Struct false (List.map fst es)) vs)
 
     (* Option 2: do a little bit of typechecking *)
     | EXP_Packed_struct es =>
         lift (assert_packed_struct_typ top) ;;
         vs <- map_monad eval_texp es ;;
-        ret (canonicalize_agg (DTYPE_Struct true (List.map fst es)) vs)
+        literal top (canonicalize_agg (DTYPE_Struct true (List.map fst es)) vs)
 
     | EXP_Array es =>
       vs <- map_monad eval_texp es ;;
-      ret (canonicalize_agg (array_typ_of_texps false es) vs)
+      literal top (canonicalize_agg (array_typ_of_texps false es) vs)
 
     | EXP_Vector es =>
       vs <- map_monad eval_texp es ;;
-      ret (canonicalize_agg (array_typ_of_texps true es) vs)
+      literal top (canonicalize_agg (array_typ_of_texps true es) vs)
 
     | OP_IBinop iop dt op1 op2 =>
       v1 <- denote_exp (Some dt) op1 ;;
@@ -490,7 +498,7 @@ Section Denotation.
         (* use the type from the splat elt *)
         v <- eval_texp elt ;;
         (* this could be very expensive if the vector is big *)
-        ret (canonicalize_agg (DTYPE_Array true sz t) (List.repeat v (N.to_nat sz)))
+        literal top (canonicalize_agg (DTYPE_Array true sz t) (List.repeat v (N.to_nat sz)))
           
     | OP_Freeze (dt, e) =>
         dv <- denote_exp (Some dt) e ;;

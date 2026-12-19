@@ -151,6 +151,9 @@ Section I2F.
     eapply F2I_top_bind with (SS := @F2I_dvalue dl);
     [| intros ? ? ?; tlift (@I2F_dvalue dl); now apply I2F_assert_typed].
 
+  (* a literal: related values pass the test alike *)
+  Ltac tlit := unfold literal; tlift (@I2F_dvalue dl); apply I2F_assert_typed.
+
   (** Conversions: a bitcast goes through the bytes, the pure ones are
       computed, and the others are events of the memory. *)
   Lemma F2I_convert ct t_from t_to v w :
@@ -188,39 +191,40 @@ Section I2F.
       tlift (@I2F_dvalue dl). apply I2F_denote_int_syntax_as_int.
     - intros [d |]; cbn; [| apply F2I_top_raise].
       tlift (@I2F_dvalue dl). apply I2F_denote_float_syntax_as_float.
-    - destruct b; intros ?; cbn; tret; repeat constructor.
-    - intros; cbn; tret; repeat constructor.
+    - destruct b; intros ?; cbn; tlit; repeat constructor.
+    - intros; cbn; tlit; repeat constructor.
     - (* zero initializer *)
       intros [d |]; cbn; [| apply F2I_top_raise].
-      tlift (@I2F_dvalue dl). apply I2F_default_dvalue_of_dtyp.
+      tbind; [tlift (@I2F_dvalue dl); apply I2F_default_dvalue_of_dtyp |].
+      intros ? ? HR. tlit. exact HR.
     - (* a string *)
       cbn; intros. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
-      + intros xs ys HF. tret. constructor. apply F2I_Forall2, HF.
+      + intros xs ys HF. tlit. constructor. apply F2I_Forall2, HF.
     - (* undef *)
-      intros [d |]; cbn -[poison_of_dtyp]; tret;
-        [apply I2F_poison_of_dtyp | repeat constructor].
+      intros [d |]; cbn -[poison_of_dtyp];
+        [tlit; apply I2F_poison_of_dtyp | tret; repeat constructor].
     - (* poison *)
-      intros [d |]; cbn -[poison_of_dtyp]; tret;
-        [apply I2F_poison_of_dtyp | repeat constructor].
+      intros [d |]; cbn -[poison_of_dtyp];
+        [tlit; apply I2F_poison_of_dtyp | tret; repeat constructor].
     - (* a struct *)
       cbn -[canonicalize_agg]; intros. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
-      + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
+      + intros xs ys HF. tlit. apply I2F_canonicalize_agg, F2I_Forall2, HF.
     - (* a packed struct *)
       cbn -[canonicalize_agg]; intros. tbind.
       { tlift (@Logic.eq unit). apply eou_rel_refl. }
       intros [] [] _. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
-      + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
+      + intros xs ys HF. tlit. apply I2F_canonicalize_agg, F2I_Forall2, HF.
     - (* an array *)
       cbn -[canonicalize_agg]; intros. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
-      + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
+      + intros xs ys HF. tlit. apply I2F_canonicalize_agg, F2I_Forall2, HF.
     - (* a vector *)
       cbn -[canonicalize_agg]; intros. tbind.
       + apply F2I_top_map_monad. intros [d e] HIN. now apply (H (d, e)).
-      + intros xs ys HF. tret. apply I2F_canonicalize_agg, F2I_Forall2, HF.
+      + intros xs ys HF. tlit. apply I2F_canonicalize_agg, F2I_Forall2, HF.
     - cbn; intros.
       tbind; [apply IHe1 | intros]. tbind; [apply IHe2 | intros].
       tlift (@I2F_dvalue dl). apply I2F_eval_iop; assumption.
@@ -279,7 +283,7 @@ Section I2F.
       { tlift (@Logic.eq (N * dtyp)). apply eou_rel_refl. }
       intros [sz t'] ? E; subst; cbn -[canonicalize_agg].
       tbind; [apply IHe |].
-      intros ? ? HR. tret. apply I2F_canonicalize_agg, Forall2_repeat. exact HR.
+      intros ? ? HR. tlit. apply I2F_canonicalize_agg, Forall2_repeat. exact HR.
     - (* the address of a block *)
       intros; cbn; tchecked; unfold gread, CTree.trigger; tevent.
   Qed.
