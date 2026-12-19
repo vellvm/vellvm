@@ -974,9 +974,37 @@ type are `null`, `true` and `false`, the struct, array and vector
 literals, and C strings. The repair proposed is the one of the locals:
 test them with `assert_typed`.
 
-Next: these two repairs; then the denotation after
-`Theory/I2F/I2FExp.v`, `I2FInstr.v` and `I2FDenotation.v`; then the
-handlers and the top level, with C26.
+*The two repairs, as built* (2026-12-19).
+
+- Literals. The literals that are not built from the type they are used
+  at are tested against it (`literal` in `Denotation.v`, by
+  `assert_typed`): `null`, the booleans, the struct, array and vector
+  literals, strings, splat, `zeroinitializer`, and `poison` at a type
+  (it is not a value of a type with a `void` in it). The integer and
+  floating-point literals are built from the type and are on the hot
+  path, so they are not tested. Metadata operands are the placeholder
+  `DVALUE_None`, of no type, and are left alone. A nested aggregate
+  literal is tested once at each level of nesting; the cost was not
+  measured.
+- Types. `vector_dtyp_ok`: a vector type has a lane at least, of a base
+  type that is not `void` (LangRef: "N elements of a primitive type; N
+  must be greater than 0"); it is stricter than the `vector_wf` of the
+  lemmas and gives it (`vector_dtyp_ok_wf`). `vector_index_supported`,
+  `shuffle_supported` and the vector case of `select_supported` ask for
+  it. `extractvalue` and `insertvalue` had no test: the denotation now
+  runs `eval_extract_value` and `eval_insert_value`, which test
+  `agg_supported` (no `void` in the type) and then walk as before, so
+  the lemmas about the walks stand.
+
+With them the typed conclusions the denotation uses have no side
+condition (`eval_select_typed`, the three element operations,
+`eval_extract_value_typed`, `eval_insert_value_typed`).
+`tests/ll/typed-literals.ll` has the cases; `[0 x void]` and `<2 x {}>`
+cannot be written (the parser refuses them), so `agg_supported` and the
+base-element half of `vector_dtyp_ok` are exercised by no test.
+
+Next: the denotation after `Theory/I2F/I2FExp.v`, `I2FInstr.v` and
+`I2FDenotation.v`; then the handlers and the top level, with C26.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
