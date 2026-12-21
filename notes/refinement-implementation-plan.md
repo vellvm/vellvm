@@ -1721,12 +1721,46 @@ is `ref_to` exactly.
 The tree builds in full (`make -f RocqMakefile`). No definition of
 the semantics changed in this stage, and the suite was not run again.
 
+*The top level* (2026-12-21; `9a782ba4` to `07b4d064`).
+`Theory/TopLevelMonotone.v` is new and has nothing admitted.
+`denote_vellvm_mono`: a whole program, on arguments that refine, at
+the signature of the denotation; with it the initialization of the
+globals, the table of functions, `putchar`, `puts` and the intrinsics
+that are not supported. `model_angel_mono`: the model with the angel,
+from states related by `fused_ref` and a generator of arguments that
+refines. `model_angel_main`: from `main` with the arguments of the
+command line and the initial state, with no hypothesis but `ObsOK`.
+
+The two sides are two runs of one program, and the proof uses it
+twice. An allocation answers them with one address. And the tables of
+their functions are one table: a global is read at `gref`, so the
+target's address of a function refines the source's, and then the two
+have one provenance and one key, or the source's has none and the
+source fails (`function_entry_mono`).
+
+Three definitions changed, all seen by Steve first. They have one
+cause: at the signature of the denotation nothing says that what an
+allocation answers is a pointer, and the initial value of a global at
+a type with `void` in it is not at its type.
+
+- *An allocation is answered the same on both sides* (`ans_Memory`,
+  where it had `ref_to` at the type of pointers). The handler proved
+  that already. It holds of this series, where the two memories have
+  the same objects at the same addresses; a refinement that removes
+  an allocation, as `mem2reg` does, relates neither the events nor
+  the states this way, and replaces it.
+- *A store is asked on values at the type, or on one value*
+  (`ask_Memory` has `ref_to` where it had `vat`; `memE_refine` has a
+  second case, `ME_Store_same`, by `write_dvalue_same`).
+- *`build_main_args` tests that `argv` is a pointer*, in the
+  semantics. A call takes its arguments at their types (`targs`), and
+  `argv` is what an allocation answered. The test does not fail in a
+  run; the suite is as before, 4200 of 4227.
+
 What is owed, in the order to take it.
 
-1. The top level: the initialization in `TopLevel.v`, from related
-   initial states, and the statement for a whole program. Not read
-   yet. The statement is about `interp_mcfg_angel`; that
-   `interp_mcfg` refines it is C36.
+1. That `interp_mcfg` refines `interp_mcfg_angel` (C36), which makes
+   the statements of this stage ones about the model.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
