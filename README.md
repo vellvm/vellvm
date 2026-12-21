@@ -49,14 +49,26 @@ Then:
 4. Install Rocq:
    `opam pin add rocq-core 9.3.0`
 
-5. Pin the Interaction Trees library. Vellvm depends on the `rocq-itree`
-   package, the version of Interaction Trees built on `rocq-coinduction`
-   (rather than `coq-paco`). It has not been released yet, so pin it to a
-   checkout of its development branch:
-   `opam pin add rocq-itree <path or git URL of the InteractionTrees checkout>`
+5. Pin the two libraries of trees. Neither is released yet, so each is
+   pinned to a development branch.
+
+   - Interaction Trees. Vellvm depends on the `rocq-itree` package, the
+     version of Interaction Trees built on `rocq-coinduction` (rather
+     than `coq-paco`):
+     `opam pin add rocq-itree git+https://github.com/DeepSpec/InteractionTrees.git#new-coinduction-opam`
+   - Choice Trees, the `rocq-ctree` package, which is built on
+     `rocq-itree`, so it is pinned second:
+     `opam pin add rocq-ctree git+https://github.com/vellvm/ctrees.git#rocq9.3`
+
+   A local checkout works as well: give its path in place of the URL.
+   The development was last built against these commits: `90a19f6e` of
+   Interaction Trees and `7d72335` of Choice Trees. To pin a commit and
+   not the tip of a branch, write it after the `#`.
 
 6. Install opam dependencies (run in the root directory of the project):
    `opam install -y --verbose --deps-only .`
+   The opam file of Vellvm does not list `rocq-ctree` yet, so this step
+   does not install it: the pin of step 5 does.
 
 Note: the dependency constraints in the opam file should be sufficient
 for installing `vellvm`, however if you are having compilation
