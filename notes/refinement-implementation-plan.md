@@ -1480,60 +1480,76 @@ only, so poison is undefined and a value that is not a pointer is a
 failure. Both programs of the pair are undefined now, and the suite
 passes 4171 of 4198 as before. It has no test of its own.
 
-*Where the instructions stand* (2026-12-21, at `299ce16b`; the place
-to resume from). Every definition change that the stage is known to
+*Where the instructions stand* (2026-12-21, at `616e8f34`; the place
+to resume from). Every definition change that the stage was known to
 need is committed; the tree builds in full and the suite passes 4171
-of 4198. What is left is proof, in the draft, which compiles against
-the tree with nothing admitted and three hypotheses of its section.
-When the proof is whole it moves into `Theory/`, the rules of
-`mono_cfg` to `DenotationRules.v` and the rest to a new
+of 4198. The proof is in two drafts of `notes/denotation-draft/`,
+`AttributesMonotone.v` and `InstrMonotone.v`. They compile against the
+tree with nothing admitted, and with no hypothesis but the five on the
+relation on pointers; from `src/`, the first and then the second, with
+`rocq compile -R rocq Vellvm -Q ../notes/denotation-draft Draft
+../notes/denotation-draft/<file>.v`. One more definition change was
+needed, the question of an intrinsic below; it is made in the tree
+(Steve, 2026-12-21) and not committed. When the proof is whole it moves into
+`Theory/`: the rules of `mono_cfg` to `DenotationRules.v`,
+`AttributesMonotone.v` as it is, and the rest to a new
 `InstrMonotone.v`, as the drafts for expressions did.
 
-What the draft has: the rules of `mono_cfg` and `mono_withCall`;
-`denote_exp'_mono`; one lemma for each event of an instruction;
-`denote_call_args_mono`; the alignment tests on an address of the
-source that is not poison (`assert_aligned_to_mono`,
-`assert_access_alignment_mono`); `denote_instr_mono` for the
-instructions that `instr_ok` accepts; `denote_terminator_mono` for
-those that `term_ok` accepts; the phi nodes; and, from a hypothesis for
-every instruction and terminator, code, blocks, `denote_ocfg_map_mono`
-and `denote_cfg_map_mono`. A block's result is related by `blk_rel`,
-which is equality of the blocks or `tv_rel`: the same type, and
-`ref_to` at it.
+What the drafts have. `AttributesMonotone.v` is the pure part of the
+attributes, and asks of the relation on pointers only that related
+pointers have one address: `nonnull`, `align`, `range` and `nofpclass`
+keep the refinement and keep the type (`value_attrs_poison_vat`), so
+does `!range` (`value_metadata_range_vat`), a value that refines a
+well-defined one is well defined (`vref_wd`), and so
+`apply_value_attrs` is monotone at the type
+(`apply_value_attrs_mono`). `InstrMonotone.v` has the rules of
+`mono_cfg`, with `mono_cfg_weaken`; one lemma for each event; the
+checks that read memory (`assert_dereferenceable_mono`), `apply_attrs`
+at the type, and `check_call_return` at `ret_to`, where the two
+answers are related at the type or are the same value and the two
+sides are then the same tree (`apply_attrs_same`); the operand bundles
+of `llvm.assume`, check by check; `denote_instr_mono` and
+`denote_terminator_mono` for every instruction and every terminator,
+the five that were left out among them; the phi nodes, code, blocks,
+`denote_ocfg_map_mono` and `denote_cfg_map_mono`; the call frame
+(`push_call_frame_mono`, which returns addresses related by the
+relation on pointers); `run_exc`; `denote_function_mono`; and the
+knot, `denote_mcfg_mono`, for a table
+of functions each of which is monotone. The three hypotheses of the
+earlier draft (`H_apply_attrs`, `H_bundles`, `H_call_return`) are
+lemmas now.
+
+*The question of an intrinsic* (decided by Steve and made,
+2026-12-21). `push_call_frame` returns the address of the variadic
+arguments, which is what an allocation answers, and the two answers
+are related at the type of pointers: they need not be the same
+pointer. The body of the function then runs at two addresses, and the
+one place that uses the address is the call of an intrinsic, which is
+asked with it. `ask_Intrinsic` said `va1 = va2`, so the body was
+monotone at one address only. It relates the two addresses by the
+relation on pointers now (`optp`, in `DenotationRelations.v`), as
+`F2I_denote_function` does with `opt_rel F2I_Addr`. The tree builds in
+full with the change; nothing else in it mentions `ask_Intrinsic`. In
+the draft the instructions, code, blocks and the body are stated at
+`va'` and `va` with `optp va' va`, and `denote_function_mono` has no
+hypothesis. The handlers of the intrinsics will have to answer on
+related addresses.
 
 What is owed, in the order to take it.
 
-1. *The attributes on values.* `value_attrs_poison` and
-   `value_metadata_range` keep `vref` (after `I2FAttributes.v`, with
-   `RP_addr` where an address is compared) and keep the type; then
-   `apply_value_attrs` at `vat`, which needs that a value that refines
-   a well-defined one is well defined. `canonicalize_array_mono`,
-   `canonicalize_struct_mono` and the two `_typed` lemmas of
-   `OperationTyped.v` serve `nofpclass` and the vector case of
-   `!range`.
-2. *The checks that read memory.* `assert_dereferenceable` on values
-   that refine (poison of the source is undefined, a pointer has the
-   address of the target's, anything else fails on both sides); then
-   `apply_attrs` at `vat`, which is `H_apply_attrs`, and the operand
-   bundles, which is `H_bundles`, after `F2I_denote_operand_bundles`.
-3. *`check_call_return` at `ref_to`,* which replaces `H_call_return`:
-   from `ret_to dt r' r`, the result is `ret_to dt`. Where the answers
-   are related at the type, it is 1 and 2. Where they are the same
-   value the pure part is the same computation on both sides, and the
-   memory part is `assert_dereferenceable` on one value. The same
-   split serves the metadata of a `load`.
-4. *The five cases left out:* `load`, `cmpxchg`, `atomicrmw`, `va_arg`
-   and `indirectbr`. Each begins with the source's poison address
-   undefined; the three that compute go through `assert_typed_mono`
-   and `ref_to_test`, then the lemmas of `OperationMonotone.v` and
-   `OperationTyped.v`; `va_arg` needs `eval_gep_mono` and
-   `eval_gep_typed`; `indirectbr` reads its block addresses at `gref`,
-   and where the source's is a pointer the target's has its address.
-5. *The function and the knot,* after `I2FDenotation.v`:
-   `push_call_frame`, `run_exc` (`wsim_catch_ev`), the comparison of
-   the returned type, which is the same test on both sides, and
-   `mrecS` (`wsim_interp_mrecS_sum`). Then the handlers and the top
-   level, with C26.
+1. *The handlers and the top level,* with C26.
+2. *The move into `Theory/`,* which is to be shown first: it brings
+   the definitions `unit_rel`, `tv_rel`, `blk_rel`, `ocfg_rel`,
+   `bundle_check_mono`, `bs_rel`, `fd_mono` and `table_mono`.
+
+Two things the proofs of this round found. `value_nofpclass` is a
+fixpoint on the type and not on the value (Rocq chose the first
+argument that works), so it computes only once the head of the type
+is known; the lemmas take the type apart first. And `va_arg` has no
+test for a poison address, unlike `load`: it is monotone as it is,
+since the load is asked on addresses that refine, and whether poison
+there should be undefined before the memory is asked, as for a
+`load`, was not looked at.
 
 Three things the draft's proofs taught. A source that is undefined
 under a continuation is `mono_cfg_ub_bind`, and a source that returns
