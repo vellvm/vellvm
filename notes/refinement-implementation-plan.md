@@ -1592,9 +1592,7 @@ suite was not run again with it.
 Seen and left: the three floating-point intrinsics on vectors are not
 implemented (they fail, by the signature); a signature compares the
 types of the call and not the declaration of the intrinsic, which is
-for C51. The first draft of the proof, against definitions it stated
-itself, is still in `notes/denotation-draft/` (untracked) and is
-superseded by the file in `Theory/`.
+for C51.
 
 What is owed, in the order to take it.
 
