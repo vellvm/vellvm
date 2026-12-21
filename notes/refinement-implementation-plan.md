@@ -1368,8 +1368,130 @@ the failing `Seal` have no tests of their own.
 Still stated for equal arguments, as before this stage: the lifetime
 markers, `memcpy`, `memmove`, `memset` and `malloc`.
 
-Next: instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
-handlers and the top level, with C26. The answers the memory gives are
+*Instructions: begun, and five places where the statement fails*
+(2026-12-21; a draft, `notes/denotation-draft/InstrMonotone.v`,
+untracked, compiled from `src/` with
+`rocq compile -R rocq Vellvm ../notes/denotation-draft/InstrMonotone.v`;
+nothing in the tree is changed). The draft has the rules of `mono_cfg`
+(those of `mono_top`, and `mono_withCall`), the events of
+instructions, and the cases that hold as the semantics stands: every
+instruction but `load`, `cmpxchg`, `atomicrmw` and `va_arg`, every
+terminator but `indirectbr`, the phi nodes, code, blocks and the body
+of a function (`denote_cfg_map_mono`). It takes three hypotheses:
+`H_apply_attrs` and `H_bundles`, believed and not proved, and
+`H_call_return`, which is false. A value that a block returns is
+related with no type (`blk_rel`), which is too weak for the knot.
+
+The statement was read against the semantics and run where a run can
+show it, as for expressions. What was found:
+
+1. *A returned value has no type.* A call at one type of a function
+   that returns at another, and a `ret` at another type than the
+   function's: with poison the caller goes on, with a number in its
+   place a later use fails (`ret_poison.ll`, `ret_7.ll`,
+   `retin_poison.ll`, `retin_7.ll` in `notes/hand-run-pairs/`: the
+   first of each returns 0, the second fails with "a value is not of
+   the type it is used at"). It is the gap of the locals, at the
+   return. The repair after the locals: `ret` returns the value with
+   its type, and the function fails where that is not the type the
+   call names.
+2. *`nocreateundeforpoison` is not monotone,* in the LangRef as in
+   Vellvm. A function that returns poison, called with the attribute:
+   on a poison argument the call returns, on `5` it is undefined
+   (`ncp_poison.ll`, `ncp_5.ll`; run). No test on the values can make
+   this monotone; either the attribute is not checked, or the theorem
+   excludes it.
+3. *The alignment check comes before the access.* `load`, `cmpxchg`
+   and `atomicrmw` test the alignment and then ask the memory. Where
+   the source's address is poison the test does nothing and the source
+   asks its question; a target with a misaligned pointer is undefined
+   before it asks. Both are undefined in the end, so no run shows it,
+   but the two trees are not related event by event. `store` has the
+   repair already: a poison address is undefined before the memory is
+   asked.
+4. *An answer of the memory or of a call is used with no test.* The
+   metadata of a `load` and the attributes of a call's result rewrite
+   the answer, and `cmpxchg`, `atomicrmw` and `va_arg` compute with
+   it; the answer relation (`ref_to`) says nothing of the target where
+   the source's answer is ill typed, and the rewriting does not keep
+   "of the type if the source's is" (a vector of the wrong length
+   under `!range`; a struct under `nofpclass`). Two ways: test the
+   answer (`assert_typed`), which costs a canonicity test at each
+   load and call; or make the answer relation "related at the type,
+   or the same value", which is total too, costs nothing at run time,
+   and asks more of the handlers.
+5. *`indirectbr` reads the block addresses as they are.* A block
+   whose address is poison in the source is skipped there and may be
+   taken by the target, which then jumps to another block than the
+   source. No run reaches it (a block address is written once, by an
+   allocation). The repair: a listed block whose address is not a
+   pointer is a failure.
+
+*The five, decided and built* (Steve, 2026-12-21; `0a38fb48` item 2,
+`2f222fa6` item 3, `0a0d268a` item 5, `172178de` item 1, `3028837f`
+item 4).
+
+- 1, the returned value. `denote_terminator` returns the value with
+  the type of the `ret` (`void` and the placeholder for `ret void`),
+  so a block returns `block_id + dtyp * dvalue`, and `denote_function`
+  fails where the type is not the one the call names. The test
+  harness called every function at `void` for the assertions that
+  name no result (`SUCCEEDS`, `FAILS`, `UB`, `STUCK`, `OOM`); it calls
+  at the type the assertion's call names now (`ml/assertion.ml`).
+- 2, `nocreateundeforpoison` is not checked. Entry 7 of
+  `langref-questions.md` has the programs and the decision; the two
+  assertions of `tests/ub/call-fn-attrs.ll` that expected undefined
+  behaviour expect poison.
+- 3, a poison address is undefined before the alignment is tested, in
+  `load`, `cmpxchg` and `atomicrmw`.
+- 4, the answer relation. `ref_to t v' v` is `vat t v' v \/ v' = v`:
+  related at the type, or the same value. What the test of a value
+  against a type needs is less, and keeps the old shape under a name
+  of its own, `test_at` (the target's refines the source's and is of
+  the type if the source's is), with `ref_to_test`; a string literal,
+  which is not built in canonical form, has `test_at` and not
+  `ref_to`. `assert_typed_mono`, `literal_mono` and
+  `array_literal_ref` are stated with it. `cmpxchg`, `atomicrmw` and
+  `va_arg` still compute with an answer that is not tested; they are
+  to get `assert_typed`, which is not done.
+- 5, `indirectbr` fails where the address of a listed block is not a
+  pointer; `indirectbr_target` takes addresses, not options.
+
+The tree builds in full (`make rocq`); the suite passes 4171 of 4198,
+the count of the baseline. The repairs of 1, 3 and 5 have no tests of
+their own yet. `check_call_result` and `check_call_return` still take
+the arguments of the call, which nothing reads now; to drop the
+parameter is a mechanical change through the two-model proofs.
+
+The draft follows: a block's result is related with its type
+(`tv_rel`), and it compiles against the tree.
+
+*A sixth: `dereferenceable_or_null` on poison* (2026-12-21; run, and
+repaired on Steve's word; in the working tree, not committed). `dereferenceable` counts as `noundef`, so poison under it
+is undefined; `dereferenceable_or_null` does not, and
+`assert_attrs_dereferenceable` checks pointers only. So a call that
+passes poison under `dereferenceable_or_null(8)` returns, and with a
+pointer out of bounds in its place it is undefined (`don_poison.ll`,
+`don_ptr.ll` in `notes/hand-run-pairs/`). The LangRef says of
+`dereferenceable` that the pointer "should be well defined" and says
+nothing of the kind for `dereferenceable_or_null`. The load metadata
+and the `llvm.assume` bundle of the same name are undefined on poison
+already. The repair: the attribute is too.
+`assert_attrs_dereferenceable` checks every value and not pointers
+only, so poison is undefined and a value that is not a pointer is a
+failure. Both programs of the pair are undefined now, and the suite
+passes 4171 of 4198 as before. It has no test of its own.
+
+Seen for the stage of the handlers: the answer of a bounds check is
+asked at `ref_to` of the type of pointers, and the question gives the
+two results related with no type (`vref r1 r2`), so a handler that
+answers with them cannot supply it.
+
+Next: the attributes
+(`H_apply_attrs`, `H_bundles`, and `check_call_return` at the new
+`ref_to`), the five cases left out, and the
+function and the knot after `I2FDenotation.v`; then the handlers and
+the top level, with C26. The answers the memory gives are
 asked at their type (`ref_to`), for a load, an allocation, a conversion
 and a bounds check: the handlers will have to supply it.
 
