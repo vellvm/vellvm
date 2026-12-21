@@ -960,7 +960,8 @@ Section State.
   Proof.
     intros H. cbn. destruct a as [[] | |]; try apply H.
     unfold Object_bounds, get_allocs. cbn. apply MR_get_l.
-    destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn; [| apply H].
+    destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn;
+      [| destruct (ptr_no_provenance _ && _); apply H].
     destruct (gep_in_bounds _ _ _ _ _); apply H.
   Qed.
 
@@ -970,7 +971,8 @@ Section State.
   Proof.
     intros H. cbn. destruct a as [[] | |]; try apply H.
     unfold Object_bounds, get_allocs. cbn. apply MR_get_r.
-    destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn; [| apply H].
+    destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn;
+      [| destruct (ptr_no_provenance _ && _); apply H].
     destruct (gep_in_bounds _ _ _ _ _); apply H.
   Qed.
 
@@ -992,7 +994,8 @@ Section State.
     - destruct Hs as [[-> ->] | ->].
       + apply lockstep_triple. cbn. destruct a as [[] | |]; try (constructor; assumption).
         mbind; [apply ls_Object_bounds |]. intros ob' ob ->.
-        destruct ob as [[base size] |]; [| constructor; assumption].
+        destruct ob as [[base size] |];
+          [| destruct (ptr_no_provenance _ && _); constructor; [constructor | assumption]].
         destruct (gep_in_bounds _ _ _ _ _); constructor; [assumption | constructor].
       + intros σ' σ Hσ. apply src_inbounds_poison, tgt_inbounds. intros x.
         apply MR_ret. split; [assumption | constructor].

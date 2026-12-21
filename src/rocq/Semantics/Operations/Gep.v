@@ -220,12 +220,24 @@ Section GEP.
        | (k, size) :: steps' => gep_inbounds_obj_ok lo hi addr (off + k * size) steps'
        end.
 
-  Definition gep_in_bounds (t : dtyp) (a : ptr) (vs : list dvalue) (base : Z) (size : N) : bool :=
+  (* No step moves the pointer.  LangRef: "getelementptr with all-zero
+     indices is always considered to be inbounds, even if the base pointer
+     does not point to an allocated object."  The test is on the offsets,
+     as it is for a null base: an index that is not zero at a type of size
+     zero does not move the pointer either. *)
+  Definition gep_stays (t : dtyp) (vs : list dvalue) : bool :=
     match gep_steps t vs with
-    | raise_ret (NoPois steps) =>
-        gep_inbounds_obj_ok base (base + Z.of_N size) (ptr_to_int a) 0 steps
+    | raise_ret (NoPois steps) => gep_inbounds_null_ok 0 steps
     | _ => true
     end.
+
+  Definition gep_in_bounds (t : dtyp) (a : ptr) (vs : list dvalue) (base : Z) (size : N) : bool :=
+    gep_stays t vs
+    || match gep_steps t vs with
+       | raise_ret (NoPois steps) =>
+           gep_inbounds_obj_ok base (base + Z.of_N size) (ptr_to_int a) 0 steps
+       | _ => true
+       end.
 
   (* The rules about truncating an index wider than the index type, which
      [gep_steps] has already done.  LangRef [nusw]: "the truncation to the

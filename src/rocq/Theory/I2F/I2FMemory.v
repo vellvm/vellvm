@@ -43,7 +43,8 @@ From Vellvm Require Import
   Handlers.Memory
   Theory.I2F.I2FRelations
   Theory.I2F.I2FValues
-  Theory.I2F.I2FMemS.
+  Theory.I2F.I2FMemS
+  Theory.I2F.I2FFreeze.
 
 Import MonadNotation.
 
@@ -1125,8 +1126,14 @@ Lemma I2F_gep_in_bounds t (p1 : @ptr (@PROV PInf) (@PTR PInf)) (p2 : @ptr (@PROV
   @gep_in_bounds PInf t p1 vs1 base size = @gep_in_bounds PFin t p2 vs2 base size.
 Proof.
   destruct p1 as [z pr], p2 as [i pr']. intros [HI ->] Hv; red in HI; subst.
-  unfold gep_in_bounds. erewrite I2F_gep_steps by exact Hv.
+  unfold gep_in_bounds, gep_stays. erewrite I2F_gep_steps by exact Hv.
   destruct (gep_steps t vs2) as [| | | []]; reflexivity.
+Qed.
+
+Lemma I2F_gep_stays t vs1 vs2 :
+  Forall2 I2F_dvalue vs2 vs1 -> @gep_stays PInf t vs1 = @gep_stays PFin t vs2.
+Proof.
+  intros Hv. unfold gep_stays. erewrite I2F_gep_steps by exact Hv. reflexivity.
 Qed.
 
 Lemma F2I_Forall2_flip (xs : list (@dvalue PFin)) (ys : list (@dvalue PInf)) :
@@ -1182,7 +1189,9 @@ Proof.
     destruct Hb as [p1 p2 Hp | | | | | | | ]; try (apply I2F_Mret; exact Hr).
     mbind; [apply (I2F_Object_bounds _ _ Hp) |].
     intros ob1 ob2 ->.
-    destruct ob2 as [[base size] |]; [| apply I2F_Mret; exact Hr].
+    destruct ob2 as [[base size] |].
+    2: { rewrite (I2F_ptr_no_provenance_eq _ _ Hp), (I2F_gep_stays t1 Hvs).
+         if2; apply I2F_Mret; [repeat constructor | exact Hr]. }
     rewrite (I2F_gep_in_bounds _ _ _ base size Hp Hvs).
     if2; apply I2F_Mret;
       [exact Hr | repeat constructor].

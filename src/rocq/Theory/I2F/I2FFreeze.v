@@ -73,6 +73,26 @@ Section I2F.
       [reflexivity | exfalso; apply NE; reflexivity].
   Qed.
 
+  (* and the other way: the two models agree on it *)
+  Lemma I2F_ptr_no_provenance_eq p p' :
+    I2F_Addr p' p ->
+    @ptr_no_provenance PInf p = @ptr_no_provenance PFin p'.
+  Proof.
+    intros H. destruct (@ptr_no_provenance PFin p') eqn:E.
+    - exact (I2F_ptr_no_provenance _ _ H E).
+    - destruct (@ptr_no_provenance PInf p) eqn:E2; [| reflexivity].
+      rewrite <- E. symmetry.
+      destruct p as [z pr], p' as [i pr']. destruct H as [HI ->].
+      unfold ptr_no_provenance in E2 |- *. cbn in E2.
+      match type of E2 with context [if ?c then _ else _] => destruct c as [EQ |] end;
+        [| discriminate].
+      inversion EQ; subst.
+      pose proof (int_to_ptr_ptr_to_int ((i, nil_prov) : @ptr _ (@PTR PFin))) as R.
+      cbn in R |- *. rewrite (R _ eq_refl).
+      match goal with |- context [if ?c then _ else _] => destruct c as [| NE] end;
+        [reflexivity | exfalso; apply NE; reflexivity].
+  Qed.
+
   Lemma I2F_dvalue_no_provenance : forall v2 v1,
       I2F_dvalue v2 v1 ->
       @dvalue_no_provenance PFin v2 = true -> @dvalue_no_provenance PInf v1 = true.

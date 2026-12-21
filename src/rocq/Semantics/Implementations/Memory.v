@@ -37,6 +37,7 @@ From Vellvm.Semantics Require Import
   MemoryBytes
   Operations.Conversion
   Operations.Gep
+  Operations.Freeze
   IntrinsicsDefinitions.
 From Stdlib Require Import FunctionalExtensionality.
 Import Logic.
@@ -248,8 +249,15 @@ Section MemoryModel.
                   if gep_in_bounds t p vs base size
                   then ret r
                   else ret (DVALUE_Base DVALUE_Poison)
-              (* no single live object: nothing to check against *)
-              | None => ret r
+              (* A pointer without provenance is based on no object, so
+                 it is in bounds of none: poison, unless no step moves it.
+                 For the other pointers with no single object on record
+                 (wildcard provenance, parts of several objects, an object
+                 whose record is gone) there is nothing to check against. *)
+              | None =>
+                  if ptr_no_provenance p && negb (gep_stays t vs)
+                  then ret (DVALUE_Base DVALUE_Poison)
+                  else ret r
               end
           | _ => ret r
           end
