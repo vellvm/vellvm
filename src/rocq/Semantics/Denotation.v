@@ -592,6 +592,8 @@ Section Denotation.
 
       (* Perform the load *)
       loaded_v <- load cmp_ty ptr_v;;
+      (* an answer of the memory, tested before an operation sees it *)
+      loaded_v <- lift (assert_typed (Some cmp_ty) loaded_v);;
       (* Perform the comparison *)
       (* SAZ: not clear whether this comparison implies "samesign" or not *)
       dv <- lift (eval_icmp false Eq cmp_ty loaded_v cmp_v);;
@@ -689,6 +691,8 @@ Section Denotation.
 
     (* Perform the load - load addresses must be unique *)
     loaded_v <- load a_ty ptr_v;;
+    (* an answer of the memory, tested before an operation sees it *)
+    loaded_v <- lift (assert_typed (Some a_ty) loaded_v);;
 
     stored_v <- denote_atomic_rmw_operation a_op a_ty loaded_v a_v ;;
 
@@ -849,6 +853,9 @@ Section Denotation.
     | (pt, INSTR_VAArg (t, ptr_to_args_exp) argty) =>
         ptr_to_args <- denote_exp' (Some (DTYPE_Base DTYPE_Pointer)) ptr_to_args_exp;;
         args <- load DTYPE_Pointer ptr_to_args;;
+        (* an answer of the memory, tested before it is the base of
+           [eval_gep] *)
+        args <- lift (assert_typed (Some (DTYPE_Base DTYPE_Pointer)) args);;
         retv <- load argty args;;
         ix <- lift (from_Z 1);;
         args' <- lift (eval_gep gep_no_flags argty (DTYPE_Base DTYPE_Pointer) args

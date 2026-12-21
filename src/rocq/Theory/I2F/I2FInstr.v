@@ -526,6 +526,8 @@ Section I2F.
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_aligned_to; exact HP
               | intros _ _ _].
       cbind; [apply F2I_load; exact HP | intros lv lv' HL].
+      cbind; [clift (@I2F_dvalue dl); apply I2F_assert_typed; exact HL
+             | clear lv lv' HL; intros lv lv' HL].
       cbind; [clift (@I2F_dvalue dl); apply I2F_eval_icmp; [exact HL | exact HC]
              | intros r r' HRr].
       inversion HRr as [b b' HB | |]; subst; [inversion HB; subst | |]; cbn; try cfin.
@@ -542,14 +544,18 @@ Section I2F.
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_aligned_to; exact HP
               | intros _ _ _].
       cbind; [apply F2I_load; exact HP | intros lv lv' HL].
+      cbind; [clift (@I2F_dvalue dl); apply I2F_assert_typed; exact HL
+             | clear lv lv' HL; intros lv lv' HL].
       cbind; [apply F2I_atomic_rmw_operation; assumption | intros sv sv' HS].
       cubind; [apply F2I_store; assumption | intros _ _ _].
       cubind; [apply F2I_lwrite; assumption | intros _ _ _].
       cret. exact I.
     - (* va_arg *)
-      destruct x, va_list_and_arg_list; cbn -[eval_gep];
+      destruct x, va_list_and_arg_list; cbn -[eval_gep assert_typed];
         (cbind; [apply F2I_denote_exp' | intros p p' HP];
          cbind; [apply F2I_load; exact HP | intros args args' HA];
+         cbind; [clift (@I2F_dvalue dl); apply I2F_assert_typed; exact HA
+                | clear args args' HA; intros args args' HA];
          cbind; [apply F2I_load; exact HA | intros rv rv' HRv];
          eapply F2I_cfg_bind with (SS := @I2F_Iptr dl);
          [exact (F2I_from_Z_cfg 1%Z) | intros ix ix' HI];
