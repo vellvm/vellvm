@@ -1532,9 +1532,76 @@ full with the change; nothing else in it mentions `ask_Intrinsic`. In
 hypothesis. The handlers of the intrinsics will have to answer on
 related addresses.
 
+*The pass of the intrinsics* (2026-12-21; in the working tree, not
+committed). `Theory/IntrinsicsMonotone.v` is new and has nothing
+admitted: `handle_intrinsics_mono`, the handler on questions related
+by `ask_Intrinsic`; `intrinsics_handlers_mono`, the same for every
+event, where the others go through unchanged (`pass_mono`, with
+`ans_top_total`); and `interp_intrinsics_mono`, the pass keeps
+`mono_top`. It asks of the relation on pointers that it is reflexive
+and nothing else.
+
+The statement was read against the semantics first, and it failed in
+two places. Both are repaired, and a third change was asked for by
+Steve.
+
+1. *The integer intrinsics failed on a number where they returned on
+   poison.* `llvm_int_intrinsic` answers poison as soon as an argument
+   is poison, before the intrinsic looks at the shapes. Three pairs
+   were run (`intr_vec_*`, `intr_rt_*`, `intr_wd_*` in
+   `notes/hand-run-pairs/`): `llvm.smax` on a vector with a poison
+   lane, at a result type that is not the operands', and on operands
+   of two widths. Each returned with the poison and failed with a
+   number in its place. The repair is that of `55dcec8e`: an
+   intrinsic has a signature (`intrinsic_sig`, a test on the result
+   type and the argument types as the call names them), and `at_sig`
+   tests it before an argument is looked at. `Intr_int` carries the
+   signature beside the function; there are seven (`sig_binary`,
+   `sig_overflow`, `sig_flagged`, `sig_unary`, `sig_funnel`,
+   `sig_three_way`, `sig_reduce`). `intrinsic_semantics` and
+   `named_intrinsic_semantics` take the argument types, which the
+   handler had and dropped. The forms on vectors, lane by lane, are
+   not implemented and now fail on poison too. What a signature says
+   of its intrinsic is `sig_sound`: at these types the arguments are
+   read, and where none is poison the intrinsic answers with a value
+   of the result type; it is proved of the 34 entries of the table
+   (`intrinsic_table_sound`).
+2. *`va_copy` stored what it loaded with no test.* The answer of the
+   load is at `ref_to` and the store is asked at `vat`. It tests the
+   loaded value with `assert_typed`, as `299ce16b` did for `cmpxchg`,
+   `atomicrmw` and `va_arg`.
+3. *`llvm.fabs`, `llvm.maxnum` and `llvm.minimum` failed on poison*
+   (run: `intr_fabs_poison.ll`). That was monotone, since a failure
+   of the source is a cut, and it was not the LangRef. They answer
+   poison for a poison operand now (Steve). With that they need a
+   signature like the integer ones, or `fabs` at `i32` would return
+   on poison and fail on a number: `sig_fp_unary` and `sig_fp_binary`,
+   at `float` and `double` only. `base_sound` is what these
+   signatures say, and it is proved of the three.
+
+`I2FIntrinsics.v` and `Progress/ExecProgress.v` follow the
+definitions. The internal throw and `llvm.assume` have no signature:
+they are undefined or fail where an argument is not a number, and are
+proved as they were (`base_fn_rigid`).
+
+The tree builds in full (`make -f RocqMakefile`); the suite passes
+4171 of 4198, the count of the baseline. `tests/ll/intrinsic-sig.ll`
+is new, 18 assertions for the three changes, and passes by itself; the
+suite was not run again with it.
+
+Seen and left: the three floating-point intrinsics on vectors are not
+implemented (they fail, by the signature); a signature compares the
+types of the call and not the declaration of the intrinsic, which is
+for C51. The first draft of the proof, against definitions it stated
+itself, is still in `notes/denotation-draft/` (untracked) and is
+superseded by the file in `Theory/`.
+
 What is owed, in the order to take it.
 
-1. *The handlers and the top level,* with C26.
+1. *The memory intrinsics on arguments that refine*
+   (`handle_intrinsicM`: `memcpy`, `memmove`, `memset`, `malloc`,
+   left open in the stage of the memory), then the handlers of the
+   state and the top level, with C26.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
