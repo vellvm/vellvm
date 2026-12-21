@@ -107,6 +107,17 @@ Section Relations.
       | _, _ => False
       end.
 
+  (* the addresses of the variadic arguments of the two sides: each is
+     what an allocation answers, so the two are related and need not be
+     the same *)
+  Definition optp : rel (option ptr) (option ptr) :=
+    fun a b =>
+      match a, b with
+      | Some x, Some y => RP x y
+      | None, None => True
+      | _, _ => False
+      end.
+
   (** ** Events and answers, family by family
 
       [ask_X e f]: the event [e] of the target and the event [f] of the
@@ -149,7 +160,7 @@ Section Relations.
   Definition ask_Intrinsic [A B] (e : IntrinsicE A) (f : IntrinsicE B) : Prop :=
     match e, f with
     | Intrinsic t1 f1 a1 va1, Intrinsic t2 f2 a2 va2 =>
-        t1 = t2 /\ f1 = f2 /\ targs a1 a2 /\ va1 = va2
+        t1 = t2 /\ f1 = f2 /\ targs a1 a2 /\ optp va1 va2
     end.
 
   Definition ans_Intrinsic [A B] (e : IntrinsicE A) (f : IntrinsicE B) : A -> B -> Prop :=
