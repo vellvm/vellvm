@@ -39,9 +39,11 @@ Section Exp.
   Hypothesis RP_int_to_ptr : forall p' p z,
       RP p' p ->
       eou_rel RP (int_to_ptr z (ptr_provenance p')) (int_to_ptr z (ptr_provenance p)).
-  (* the pointers put together from related bytes are related *)
+  (* the pointers put together from related bytes are related, where
+     the bytes of the source are those of a pointer *)
   Hypothesis RP_bytes : forall p' p dbs' dbs,
       RP p' p -> Forall2 (byte_refine RP) dbs' dbs ->
+      valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) = raise_ret (NoPois true) ->
       eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
                  (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
   (* a pointer refines the pointer without provenance at its address *)

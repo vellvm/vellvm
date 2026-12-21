@@ -1050,9 +1050,12 @@ Section ReadMono.
 
   (* the pointer at an address without provenance is related to itself *)
   Hypothesis RP_nil : forall z, eou_rel RP (int_to_ptr z nil_prov) (int_to_ptr z nil_prov).
-  (* the pointers put together from related bytes are related *)
+  (* the pointers put together from related bytes are related, where
+     the bytes of the source are those of a pointer; where they are
+     not, the source reads poison or a pointer without provenance *)
   Hypothesis RP_bytes : forall p' p dbs' dbs,
       RP p' p -> Forall2 byte_refine dbs' dbs ->
+      valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) = raise_ret (NoPois true) ->
       eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
                  (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
 

@@ -399,11 +399,11 @@ Section State.
     Forall2 byte_ok bs' bs -> Forall2 (byte_refine RP) bs' bs /\ Forall memory_byte_wf bs.
   Proof. induction 1 as [| ? ? ? ? [] _ []]; split; constructor; auto. Qed.
 
-  (* The pointers put together from related bytes are related: this does
-     not follow from the laws of [prov_join], and is to be revisited
-     (see the notes). *)
+  (* The pointers put together from related bytes are related, where
+     the bytes of the source are those of a pointer. *)
   Hypothesis RP_bytes : forall p' p dbs' dbs,
       RP p' p -> Forall2 (byte_refine RP) dbs' dbs ->
+      valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) = raise_ret (NoPois true) ->
       eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
                  (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
 
