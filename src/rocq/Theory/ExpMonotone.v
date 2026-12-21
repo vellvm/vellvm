@@ -23,7 +23,8 @@ From Vellvm Require Import
   Theory.Refinement.InterpRefinement
   Theory.ValueRefinement Theory.OperationFailure Theory.OperationMonotone Theory.AggregateMonotone
   Theory.BytesMonotone
-  Theory.OperationTyped Theory.DenotationRelations Theory.DenotationRules Theory.FreezeMonotone.
+  Theory.OperationTyped Theory.DenotationRelations Theory.DenotationRules Theory.FreezeMonotone
+  Theory.PointerRefinement.
 
 Import ListNotations.
 
@@ -489,3 +490,19 @@ Section Exp.
   Qed.
 
 End Exp.
+
+(** ** At the relation on pointers
+
+    [ptr_refine] has the five things asked above, so the theorem holds
+    of it with no hypothesis. *)
+
+Corollary denote_exp_mono_ptr {Pa : Params} (o : exp dtyp) top :
+  mono_top ptr_refine (res_at ptr_refine (exp_dtyp top o)) (denote_exp top o) (denote_exp top o).
+Proof.
+  apply denote_exp_mono.
+  - apply ptr_refine_refl.
+  - apply @ptr_refine_addr.
+  - apply @ptr_refine_int_to_ptr.
+  - apply @ptr_refine_bytes.
+  - apply ptr_refine_strip.
+Qed.
