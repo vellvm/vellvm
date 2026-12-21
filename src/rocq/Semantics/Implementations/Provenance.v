@@ -42,6 +42,61 @@ Fixpoint N_insert (n : N) (l : list N) : list N :=
 
 Definition N_union (l l' : list N) : list N := fold_right N_insert l' l.
 
+(** [N_union l] changes nothing in a list that it has been applied to
+    already, sorted or not. *)
+
+Lemma N_insert_nonempty n l : N_insert n l <> [].
+Proof. destruct l; cbn; [discriminate |]. repeat destruct (_ : bool); discriminate. Qed.
+
+Lemma N_union_nonempty l l' : l <> [] -> N_union l l' <> [].
+Proof. destruct l; [contradiction |]. intros _. apply N_insert_nonempty. Qed.
+
+(* [n] is in [l] with nothing larger before it *)
+Fixpoint placed (n : N) (l : list N) : Prop :=
+  match l with
+  | [] => False
+  | m :: l' => m = n \/ (N.lt m n /\ placed n l')
+  end.
+
+Lemma N_insert_placed n l : placed n (N_insert n l).
+Proof.
+  induction l as [| m l IH]; cbn; [now left |].
+  destruct (N.ltb_spec n m); [now left |].
+  destruct (N.eqb_spec n m); [now left | right; split; [lia | exact IH]].
+Qed.
+
+Lemma N_insert_keeps n k l : placed n l -> placed n (N_insert k l).
+Proof.
+  induction l as [| m l IH]; cbn; [contradiction |].
+  intros [-> | [L P]].
+  - destruct (N.ltb_spec k n); [right; split; [exact H | now left] |].
+    destruct (N.eqb_spec k n); now left.
+  - destruct (N.ltb_spec k m); [right; split; [lia | right; auto] |].
+    destruct (N.eqb_spec k m); right; auto.
+Qed.
+
+Lemma N_insert_same n l : placed n l -> N_insert n l = l.
+Proof.
+  induction l as [| m l IH]; cbn; [contradiction |].
+  intros [-> | [L P]].
+  - rewrite N.ltb_irrefl, N.eqb_refl. reflexivity.
+  - destruct (N.ltb_spec n m); [lia |]. destruct (N.eqb_spec n m); [lia |]. now rewrite IH.
+Qed.
+
+Lemma N_union_placed n l l' : In n l -> placed n (N_union l l').
+Proof.
+  unfold N_union. induction l as [| m l IH]; cbn; [contradiction |].
+  intros [-> | H]; [apply N_insert_placed | apply N_insert_keeps, IH, H].
+Qed.
+
+Lemma N_union_rep l l' : N_union l (N_union l l') = N_union l l'.
+Proof.
+  assert (G : forall k u, (forall n, In n k -> placed n u) -> N_union k u = u).
+  { unfold N_union. induction k as [| m k IH]; intros u H; cbn; [reflexivity |].
+    rewrite IH by (intros; apply H; now right). apply N_insert_same, H. now left. }
+  apply G. intros n. apply N_union_placed.
+Qed.
+
 Instance ProvenanceV : Provenance :=
   {|
     provenance := N ;
@@ -130,6 +185,19 @@ Proof.
   - cbn; intros; congruence.
   - intros [[| n l] |]; cbn -[list_eq_dec]; auto.
     destruct (list_eq_dec N.eq_dec (n :: l) (n :: l)); [reflexivity | congruence].
+  - intros [[|] |]; reflexivity.
+  - intros [[|] |]; reflexivity.
+  - intros a pr.
+    destruct a as [[| n l] |]; [destruct pr as [[|] |]; reflexivity | | reflexivity].
+    destruct pr as [[| m l'] |]; cbn -[list_eq_dec N_union]; [reflexivity | |].
+    + destruct (list_eq_dec N.eq_dec (n :: l) (m :: l')) as [E | NE].
+      * destruct (list_eq_dec N.eq_dec (n :: l) (n :: l)); [reflexivity | contradiction].
+      * destruct (N_union (n :: l) (m :: l')) as [| u us] eqn:U;
+          [exfalso; eapply N_union_nonempty; [| exact U]; discriminate |].
+        rewrite <- U.
+        destruct (list_eq_dec N.eq_dec (n :: l) (N_union (n :: l) (m :: l'))) as [E | _];
+          [now rewrite <- E | now rewrite N_union_rep].
+    + destruct (list_eq_dec N.eq_dec (n :: l) (n :: l)); [reflexivity | contradiction].
   - cbn; intros. 
     destruct N.eq_dec; auto; congruence.
   - intros aid; destruct (eq_dec_aid aid aid); auto; congruence.

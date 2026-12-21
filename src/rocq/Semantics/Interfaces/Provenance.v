@@ -112,6 +112,19 @@ Class ProvenanceTheory {P : Provenance} : Prop :=
     prov_join_idem :
       forall pr, prov_join pr pr = pr;
 
+    (* [nil_prov] is absorbing: it admits nothing, and [prov_join] gives
+       what both admit. *)
+    prov_join_nil_absorb_l :
+      forall pr, prov_join nil_prov pr = nil_prov;
+
+    prov_join_nil_absorb_r :
+      forall pr, prov_join pr nil_prov = nil_prov;
+
+    (* Joining a provenance a second time changes nothing: the join over
+       the bits of a byte is the join over the byte. *)
+    prov_join_rep :
+      forall a pr, prov_join a (prov_join a pr) = prov_join a pr;
+
     provenance_eq_dec_refl :
       forall (pr : provenance),
         true = (eq_dec_provenance pr pr);
