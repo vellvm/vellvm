@@ -1623,6 +1623,19 @@ duplicates since the flip; and the primes and the order of binders
 (statements read `I2F_dvalue v' v`, and many lemmas bind `x x'` and
 relate `x' x`).
 
+Left for a later cleanup, with or after the pass on names (Steve,
+2026-12-21): the relations on results that the proof for one model
+(`InstrMonotone.v`) and the proof across the two models
+(`I2FDenotation.v`) each define. `unit_rel` is the same definition
+written twice, and could be one. `blk_rel` and `ocfg_rel` have the
+same text in both, `sum_rel Logic.eq tv_rel`, and differ only through
+`tv_rel`, which has `F2I_dvalue` in one and `ref_to` at the carried
+type in the other; they could be one definition with the relation on
+returned values as a parameter. `bs_rel` repeats in each file what
+that file's `ask_Stack` says for `StackPush`. None of it is done in
+this series: the move into `Theory/` keeps the names and the
+definitions as they are in the draft.
+
 **Open questions for Steve.**
 
 - *Answered 2026-12-18 (decision 36):* Q24, the coexistence
