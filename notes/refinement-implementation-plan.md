@@ -1482,20 +1482,17 @@ passes 4171 of 4198 as before. It has no test of its own.
 
 *Where the instructions stand* (2026-12-21, at `616e8f34`; the place
 to resume from). Every definition change that the stage was known to
-need is committed; the tree builds in full and the suite passes 4171
-of 4198. The proof is in two drafts of `notes/denotation-draft/`,
-`AttributesMonotone.v` and `InstrMonotone.v`. They compile against the
-tree with nothing admitted, and with no hypothesis but the five on the
-relation on pointers; from `src/`, the first and then the second, with
-`rocq compile -R rocq Vellvm -Q ../notes/denotation-draft Draft
-../notes/denotation-draft/<file>.v`. One more definition change was
-needed, the question of an intrinsic below; it is made in the tree
-(Steve, 2026-12-21) and not committed. When the proof is whole it moves into
-`Theory/`: the rules of `mono_cfg` to `DenotationRules.v`,
-`AttributesMonotone.v` as it is, and the rest to a new
-`InstrMonotone.v`, as the drafts for expressions did.
+need is committed. The proof is in `Theory/` (moved from the drafts of
+`notes/denotation-draft/` on 2026-12-21, after Steve saw its
+definitions; the folder is removed): the rules of `mono_cfg`, with
+`unit_rel`, are in `DenotationRules.v`, and `AttributesMonotone.v` and
+`InstrMonotone.v` are new files. The tree builds in full (`make rocq`)
+with nothing admitted, and the proof has no hypothesis but the five on
+the relation on pointers. The suite was last run before the move, at
+4171 of 4198; the move and the change to `ask_Intrinsic` touch
+`Theory/` only.
 
-What the drafts have. `AttributesMonotone.v` is the pure part of the
+What the files have. `AttributesMonotone.v` is the pure part of the
 attributes, and asks of the relation on pointers only that related
 pointers have one address: `nonnull`, `align`, `range` and `nofpclass`
 keep the refinement and keep the type (`value_attrs_poison_vat`), so
@@ -1530,7 +1527,7 @@ monotone at one address only. It relates the two addresses by the
 relation on pointers now (`optp`, in `DenotationRelations.v`), as
 `F2I_denote_function` does with `opt_rel F2I_Addr`. The tree builds in
 full with the change; nothing else in it mentions `ask_Intrinsic`. In
-the draft the instructions, code, blocks and the body are stated at
+`InstrMonotone.v` the instructions, code, blocks and the body are stated at
 `va'` and `va` with `optp va' va`, and `denote_function_mono` has no
 hypothesis. The handlers of the intrinsics will have to answer on
 related addresses.
@@ -1538,9 +1535,6 @@ related addresses.
 What is owed, in the order to take it.
 
 1. *The handlers and the top level,* with C26.
-2. *The move into `Theory/`,* which is to be shown first: it brings
-   the definitions `unit_rel`, `tv_rel`, `blk_rel`, `ocfg_rel`,
-   `bundle_check_mono`, `bs_rel`, `fd_mono` and `table_mono`.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
