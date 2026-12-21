@@ -165,12 +165,14 @@ Section withParams.
 
   Definition build_main_args (args : list string) : MCFGtop (list (dtyp * dvalue)) :=
     v <- allocate_args args;;
-    let main_args :=
-      [(DTYPE_Base (DTYPE_I 32),
-         DVALUE_Base (DVALUE_I 32 ((@Integers.repr 32%positive ∘ Z.of_nat) (List.length args))));
-       (DTYPE_Base DTYPE_Pointer, v)]
-    in
-    ret main_args.
+    (* [argv] is passed at the type of pointers, so it is seen to be one *)
+    match v with
+    | DVALUE_Base (DVALUE_Pointer _) =>
+        ret [(DTYPE_Base (DTYPE_I 32),
+               DVALUE_Base (DVALUE_I 32 ((@Integers.repr 32%positive ∘ Z.of_nat) (List.length args))));
+             (DTYPE_Base DTYPE_Pointer, v)]
+    | _ => raise FK_unclassified "build_main_args: argv is not an address, should not happen."
+    end.
 
   (* Who is in charge of allocating the addresses for external functions declared in this mcfg?
      - For now we assume that there is only one mcfg, so we allocate addresses for all declared

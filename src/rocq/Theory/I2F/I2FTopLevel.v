@@ -261,6 +261,10 @@ Section I2F.
       (build_main_args (Pa := PF) args) (build_main_args (Pa := PI) args).
   Proof.
     unfold build_main_args. tstep F2I_allocate_args.
+    match goal with H : F2I_dvalue _ _ |- _ =>
+      pose proof H as H0; red in H; destruct H as [b b' Hb | |] end;
+      try apply F2I_top_raise.
+    destruct Hb; try apply F2I_top_raise.
     apply F2I_top_ret. repeat constructor; cbn; auto.
   Qed.
 
