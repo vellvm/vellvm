@@ -108,7 +108,7 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions drafted | see "Expressions: four more repairs, and a draft proof" below; then instructions, handlers, top level |
+| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions proved over a relation on pointers | see "The drafts are in the tree" below; then an instance of the relation on pointers and the memory over it, instructions, handlers, top level |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -1242,9 +1242,22 @@ has it for every readable type (`read_typed`, the same proof with
 `RP_int_to_ptr`, `RP_bytes` and `RP_strip`; no such `RP` has been
 given yet (equality fails `RP_strip`), which is for C36.
 
-Next: the three drafts move into `Theory/`, with Steve's leave; the stage
-of the memory over `RP`; and then `ExpMonotone.v` moves into `Theory/`;
-then
+*The drafts are in the tree* (2026-12-21, six commits, `76fc122f` to
+`7412154e`). The unfolding of `freeze` (`freeze_fields`,
+`freeze_elts` and the three equations) moved from `I2F/I2FFreeze.v` to
+`Theory/FreezeFacts.v`. The typing of what the reader returns at a
+readable type is in `MemoryBytesFacts.v`
+(`memory_bytes_to_dvalue_readable_has_dtyp`,
+`read_memory_bytes_has_dtyp`), and `bitcast_mono` in `BytesMonotone.v`,
+stated with `dvalue_refine_at`. Three new files: `DenotationRules.v`
+(the rules of `mono_top`, and `tgt_all`), `FreezeMonotone.v`
+(`freeze_mono`, with the facts first and no local hypothesis) and
+`ExpMonotone.v` (`denote_exp_mono`). The hypotheses on `RP` stay in
+the series, since the instance is to follow soon (Steve). The copies
+in `notes/denotation-draft/` were deleted.
+
+Next: an instance of `RP` with the five hypotheses (the clause for
+provenance, C36), and the stage of the memory over `RP`; then
 instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
 handlers and the top level, with C26. The answers the memory gives are
 asked at their type (`ref_to`), for a load, an allocation, a conversion
