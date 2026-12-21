@@ -4,9 +4,10 @@
     target refines the source, on operands that refine, are related: the
     target's result refines the source's and the states stay related.
 
-    Pointers are related by equality here: an access checks the provenance
-    of its pointer, so a weaker relation is the business of the theorem
-    that the interpreter refines the model (C36).
+    Pointers are related by [ptr_refine]: the target's pointer is the
+    source's, or the source's has no provenance.  Through a pointer
+    without provenance the source can do nothing: an access, a call and
+    a [free] are undefined, and sealing fails.
 
     The statements are triples of [mem_rel] at the angel's reading of the
     choices ([angel_sem]).  Most operations do the same thing on the two
@@ -16,6 +17,8 @@
 From Stdlib Require Import List ZArith String Lia Bool.
 
 From ExtLib Require Import Structures.Monads Structures.Functor.
+
+From ITree Require Import Basics.HeterogeneousRelations.
 
 From Vellvm Require Import
   Utils
@@ -36,6 +39,7 @@ From Vellvm Require Import
   Theory.AggregateMonotone
   Theory.MemoryBytesFacts
   Theory.BytesMonotone
+  Theory.PointerRefinement
   Theory.I2F.I2FMemS
   Theory.MemRel.MemRel
   Theory.MemRel.MemRelModel.
@@ -55,7 +59,7 @@ Existing Instance MemoryModelPrimitivesV.
 Section State.
   Context {Pa : Params}.
 
-  Abbreviation RP := (@Logic.eq ptr).
+  Abbreviation RP := (@ptr_refine Pa).
 
   (** ** The relation on states *)
 
@@ -401,19 +405,20 @@ Section State.
 
   (* The pointers put together from related bytes are related, where
      the bytes of the source are those of a pointer. *)
-  Hypothesis RP_bytes : forall p' p dbs' dbs,
+  Lemma RP_bytes : forall p' p dbs' dbs,
       RP p' p -> Forall2 (byte_refine RP) dbs' dbs ->
       valid_pointer_bytes p 0 (List.map (rebase_byte p) dbs) = raise_ret (NoPois true) ->
       eou_rel RP (int_to_ptr (ptr_to_int p') (bytes_prov p' dbs'))
                  (int_to_ptr (ptr_to_int p) (bytes_prov p dbs)).
+  Proof. apply @ptr_refine_bytes. Qed.
 
   Lemma ls_read_dvalue dt p : ls (dvalue_refine RP) (read_dvalue dt p) (read_dvalue dt p).
   Proof.
     unfold read_dvalue. mbind; [apply ls_read_bytes |]. intros bs' bs H.
     apply byte_ok_split in H as [F W]. apply I2F_memS_lift.
-    apply read_memory_bytes_mono; auto.
-    - now intros ? ? ->.
-    - intros z. apply eou_rel_refl.
+    apply read_memory_bytes_mono; auto using RP_bytes.
+    - apply @ptr_refine_addr.
+    - intros z. destruct (int_to_ptr z nil_prov); constructor. apply ptr_refine_refl.
   Qed.
 
   Lemma ls_write_bytes p bs' bs :
@@ -827,8 +832,175 @@ Section State.
     - constructor.
   Qed.
 
+  (** ** A pointer without provenance in the source
+
+      It is based on no object and may access none: an access, a call
+      and a [free] through it are undefined, sealing fails, and
+      [ptrtoint] exposes nothing. *)
+
+  Lemma alloc_of_ptr_nil p al : ptr_provenance p = nil_prov -> alloc_of_ptr p al = None.
+  Proof. intros N. unfold alloc_of_ptr. now rewrite N, prov_allocation_id_nil. Qed.
+
+  Lemma src_Read_byte_nil {X} (m' : memM X) Φ σ' σ p :
+    ptr_provenance p = nil_prov -> rel Φ m' σ' (Read_byte p) σ.
+  Proof.
+    intros N. unfold Read_byte, read_byte_raw. cbn. apply MR_get_r.
+    destruct (read_byte_raw_mem _ _) as [[b aid] |]; cbn; [| apply MR_ub].
+    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+  Qed.
+
+  Lemma src_Write_byte_nil {X} (m' : memM X) Φ σ' σ p b :
+    ptr_provenance p = nil_prov -> rel Φ m' σ' (Write_byte p b) σ.
+  Proof.
+    intros N. unfold Write_byte, read_byte_raw. cbn. apply MR_get_r.
+    destruct (read_byte_raw_mem _ _) as [[b0 aid] |]; cbn; [| apply MR_ub].
+    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+  Qed.
+
+  Lemma src_Function_key_nil {X} (m' : memM X) Φ σ' σ p :
+    ptr_provenance p = nil_prov -> rel Φ m' σ' (Function_key p) σ.
+  Proof.
+    intros N. unfold Function_key, read_byte_raw. cbn. apply MR_get_r.
+    destruct (read_byte_raw_mem _ _) as [[b0 aid] |]; cbn; [| apply MR_ub].
+    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+  Qed.
+
+  Lemma src_Free_nil {X} (m' : memM X) Φ σ' σ p :
+    ptr_provenance p = nil_prov -> rel Φ m' σ' (Free p) σ.
+  Proof.
+    intros N. unfold Free, get_allocs, get_mem. cbn. apply MR_get_r.
+    rewrite (alloc_of_ptr_nil _ _ N). cbn. apply MR_get_r.
+    destruct (read_byte_raw_mem _ _) as [[b aid] |]; cbn.
+    - unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+    - destruct (empty_heap_block_at _ _); cbn; [| apply MR_ub].
+      unfold check_access_key. rewrite N, prov_keys_nil. apply MR_ub.
+  Qed.
+
+  Lemma src_expose_by_nil {X Y} conv p (m' : memM X) (k : unit -> memM Y) Φ σ' σ :
+    ptr_provenance p = nil_prov -> rel Φ m' σ' (k tt) σ ->
+    rel Φ m' σ' (x <- expose_by conv p ;; k x) σ.
+  Proof.
+    intros N K. destruct conv; cbn; try exact K.
+    unfold Expose, get_allocs. cbn. apply MR_get_r. rewrite (alloc_of_ptr_nil _ _ N). exact K.
+  Qed.
+
+  Lemma rel_lift_same {X} (R : X -> X -> Prop) (c : EOU X) σ' σ :
+    SR σ' σ -> (forall x, R x x) -> rel (post R) (lift c) σ' (lift c) σ.
+  Proof.
+    intros H HR. destruct c; cbn;
+      first [apply MR_ub | apply MR_err | apply MR_oom | apply MR_ret; split; auto].
+  Qed.
+
+  (** ** Accesses through pointers that refine *)
+
+  Lemma Read_byte_mono p' p :
+    RP p' p -> triple SR (Read_byte p') (Read_byte p) (post byte_ok).
+  Proof.
+    intros [A [N | E]].
+    - intros σ' σ _. now apply src_Read_byte_nil.
+    - rewrite (@ptr_ext _ _ _ A E). apply lockstep_triple, ls_Read_byte.
+  Qed.
+
+  Lemma Write_byte_mono p' p b' b :
+    RP p' p -> byte_refine RP b' b -> memory_byte_wf b ->
+    triple SR (Write_byte p' b') (Write_byte p b) (post (fun _ _ : unit => True)).
+  Proof.
+    intros [A [N | E]] Hb Wb.
+    - intros σ' σ _. now apply src_Write_byte_nil.
+    - rewrite (@ptr_ext _ _ _ A E). now apply lockstep_triple, ls_Write_byte.
+  Qed.
+
+  Lemma get_consecutive_ptrs_mono p' p n :
+    RP p' p -> eou_rel (Forall2 RP) (get_consecutive_ptrs p' n) (get_consecutive_ptrs p n).
+  Proof.
+    intros H. unfold get_consecutive_ptrs.
+    eapply eou_rel_bind; [apply eou_rel_refl |]. intros ixs ? <-.
+    eapply eou_rel_map_monad_acc2; [apply Forall2_refl_eq |]. intros ix ? <-.
+    unfold ptr_byte_offset. rewrite (ptr_refine_addr H). now apply ptr_refine_int_to_ptr.
+  Qed.
+
+  Lemma consecutive_triple p' p n :
+    RP p' p ->
+    triple SR (lift (get_consecutive_ptrs p' n)) (lift (get_consecutive_ptrs p n))
+      (post (Forall2 RP)).
+  Proof.
+    intros H σ' σ Hσ. apply mem_rel_lift.
+    destruct (get_consecutive_ptrs_mono n H); constructor. now split.
+  Qed.
+
+  Lemma read_bytes_mono p' p n :
+    RP p' p -> triple SR (read_bytes p' n) (read_bytes p n) (post (Forall2 byte_ok)).
+  Proof.
+    intros H. unfold read_bytes. eapply mem_triple_bind; [now apply consecutive_triple |].
+    intros l' l σ' σ [Hσ F].
+    eapply mem_triple_map_monad_acc with (I := SR) (RX := RP) (RY := byte_ok);
+      [| exact F | exact Hσ].
+    intros a' a Ha. now apply Read_byte_mono.
+  Qed.
+
+  Lemma read_value_mono dt bs' bs :
+    Forall2 (byte_refine RP) bs' bs -> Forall memory_byte_wf bs ->
+    eou_rel (dvalue_refine RP) (read_memory_bytes bs' dt) (read_memory_bytes bs dt).
+  Proof.
+    intros F W. apply read_memory_bytes_mono; auto using RP_bytes.
+    - apply @ptr_refine_addr.
+    - intros z. destruct (int_to_ptr z nil_prov); constructor. apply ptr_refine_refl.
+  Qed.
+
+  Lemma read_dvalue_mono dt p' p :
+    RP p' p -> triple SR (read_dvalue dt p') (read_dvalue dt p) (post (dvalue_refine RP)).
+  Proof.
+    intros H. unfold read_dvalue. eapply mem_triple_bind; [now apply read_bytes_mono |].
+    intros bs' bs σ' σ [Hσ F]. apply byte_ok_split in F as [F W]. apply mem_rel_lift.
+    destruct (read_value_mono dt F W); constructor. now split.
+  Qed.
+
+  Lemma write_bytes_mono p' p bs' bs :
+    RP p' p -> Forall2 byte_ok bs' bs ->
+    triple SR (write_bytes p' bs') (write_bytes p bs) (post (fun _ _ : unit => True)).
+  Proof.
+    intros H F. unfold write_bytes. rewrite (Forall2_length_N F).
+    eapply mem_triple_bind; [now apply consecutive_triple |].
+    intros l' l σ' σ [Hσ Fl]. rewrite !zip_acc_eq.
+    eapply mem_rel_mono;
+      [| eapply mem_triple_loop_monad
+           with (I := SR) (RX := prod_rel RP byte_ok) (RY := fun _ _ : unit => True);
+         [| eapply Forall2_zip; eassumption | exact Hσ]].
+    - intros ? ? ? ? ?. now split.
+    - intros [pa ba] [pb bb] [Hp [Hb Wb]]; cbn in *. now apply Write_byte_mono.
+  Qed.
+
+  Lemma write_dvalue_mono p' p dt v' v :
+    RP p' p -> dvalue_refine_at RP dt v' v ->
+    triple SR (write_dvalue p' dt v') (write_dvalue p dt v) (post (fun _ _ : unit => True)).
+  Proof.
+    intros Hp H. unfold write_dvalue.
+    destruct (dvalue_to_memory_bytes_ret None (proj2 (proj2 H))) as [bs E].
+    pose proof (dvalue_to_memory_bytes_mono None H) as M. rewrite E in *.
+    pose proof (dvalue_to_memory_bytes_wf _ _ _ E) as W.
+    inversion M as [bs' ? F | | |]; subst; cbn; [| intros ? ? ?; apply MR_oom].
+    apply write_bytes_mono; [exact Hp |]. clear - F W.
+    induction F; inversion W; subst; constructor; auto.
+  Qed.
+
+  Lemma Free_mono p' p :
+    RP p' p -> triple SR (Free p') (Free p) (post (fun _ _ : unit => True)).
+  Proof.
+    intros [A [N | E]].
+    - intros σ' σ _. now apply src_Free_nil.
+    - rewrite (@ptr_ext _ _ _ A E). apply lockstep_triple, ls_Free.
+  Qed.
+
+  Lemma Function_key_mono p' p :
+    RP p' p -> triple SR (Function_key p') (Function_key p) (post Logic.eq).
+  Proof.
+    intros [A [N | E]].
+    - intros σ' σ _. now apply src_Function_key_nil.
+    - rewrite (@ptr_ext _ _ _ A E). apply lockstep_triple, ls_Function_key.
+  Qed.
+
   Lemma base_refine_same b : base_refine RP b b.
-  Proof. now apply base_refine_refl. Qed.
+  Proof. apply base_refine_refl, ptr_refine_refl. Qed.
 
   Lemma convert_impure_base_mono conv t1 t2 b' b :
     base_refine_at RP t1 b' b ->
@@ -841,7 +1013,20 @@ Section State.
     { intros x. eapply mem_triple_mono; [| | apply lockstep_triple, ls_convert_impure_base]; auto.
       intros ? ? ? ? [? ->]. split; [assumption | apply base_refine_same]. }
     unfold base_typed in T, T'.
-    destruct R as [b' | p' p -> | | | | | | sz bv' bv Hbv]; try apply SAME.
+    destruct R as [b' | p' p [A [N | E]] | | | | | | sz bv' bv Hbv]; try apply SAME.
+    2: { (* a pointer without provenance in the source: it exposes nothing *)
+      intros σ' σ Hσ. unfold convert_impure_base.
+      destruct conv; [| | | apply MR_err].
+      - destruct t1, t2; try apply MR_err; discriminate T.
+      - destruct t1, t2; try apply MR_err; try discriminate T.
+        all: apply src_expose_by_nil; [exact N |].
+        all: apply tgt_expose_by; [assumption |]; intros σ'' Hσ''.
+        all: rewrite A; apply rel_lift_same; [assumption | apply base_refine_same].
+      - destruct t1, t2; try apply MR_err; try discriminate T.
+        all: apply src_expose_by_nil; [exact N |].
+        all: apply tgt_expose_by; [assumption |]; intros σ'' Hσ''.
+        all: rewrite A; apply rel_lift_same; [assumption | apply base_refine_same]. }
+    2: { rewrite (@ptr_ext _ _ _ A E). apply SAME. }
     - (* the source's operand is poison *)
       intros σ' σ Hσ. unfold convert_impure_base.
       destruct conv; [| | | apply MR_err].
@@ -918,9 +1103,10 @@ Section State.
       dvalue_refine_at RP t v' v -> memE_refine (Conv c t v' t') (Conv c t v t')
   | ME_InBounds t a' a vs' vs r' r :
       dvalue_refine RP r' r ->
-      (a' = a /\ vs' = vs) \/ r = DVALUE_Base DVALUE_Poison ->
+      (dvalue_refine RP a' a /\ a <> DVALUE_Base DVALUE_Poison /\ vs' = vs)
+      \/ r = DVALUE_Base DVALUE_Poison ->
       memE_refine (InBounds t a' vs' r') (InBounds t a vs r)
-  | ME_Seal a : memE_refine (Seal a) (Seal a)
+  | ME_Seal a' a : dvalue_refine RP a' a -> memE_refine (Seal a') (Seal a)
   | ME_Callee a' a : dvalue_refine RP a' a -> memE_refine (Callee a') (Callee a).
 
   (* results: values by refinement, anything else by equality *)
@@ -931,13 +1117,20 @@ Section State.
     end.
 
   Lemma dvalue_refine_same v : dvalue_refine RP v v.
-  Proof. now apply dvalue_refine_refl. Qed.
+  Proof. apply dvalue_refine_refl, ptr_refine_refl. Qed.
 
-  (* only a pointer refines a pointer, and only itself *)
+  (* only a pointer refines a pointer *)
   Lemma refine_pointer_inv a' p :
-    dvalue_refine RP a' (DVALUE_Base (DVALUE_Pointer p)) -> a' = DVALUE_Base (DVALUE_Pointer p).
+    dvalue_refine RP a' (DVALUE_Base (DVALUE_Pointer p)) ->
+    exists p', a' = DVALUE_Base (DVALUE_Pointer p') /\ RP p' p.
   Proof.
-    intros H. inversion H as [| b' b Hb | |]; subst. inversion Hb; subst. reflexivity.
+    intros H. inversion H as [| b' b Hb | |]; subst. inversion Hb; subst. eauto.
+  Qed.
+
+  Lemma ptr_no_provenance_nil p : ptr_provenance p = nil_prov -> ptr_no_provenance p = true.
+  Proof.
+    intros N. unfold ptr_no_provenance. rewrite (int_to_ptr_ptr_to_int p N). cbn.
+    destruct (eq_dec_ptr p p); [reflexivity | contradiction].
   Qed.
 
   Lemma ls_triple_unit (m' m : memM unit) :
@@ -976,33 +1169,69 @@ Section State.
     destruct (gep_in_bounds _ _ _ _ _); apply H.
   Qed.
 
+  (* The bounds check on bases that refine.  A base without provenance
+     in the source is in bounds of nothing: the source has poison if a
+     step moves the pointer, and where none does the target's check
+     passes too. *)
+  Lemma inbounds_mono t a' a vs r' r :
+    dvalue_refine RP r' r -> dvalue_refine RP a' a -> a <> DVALUE_Base DVALUE_Poison ->
+    triple SR (handle_memoryM (InBounds t a' vs r')) (handle_memoryM (InBounds t a vs r))
+      (post (dvalue_refine RP)).
+  Proof.
+    intros Hr Ha NP σ' σ Hσ.
+    inversion Ha as [| b' b Hb | |]; subst; [contradiction | | |];
+      try (cbn; apply MR_ret; split; assumption).
+    destruct Hb as [b' | p' p [A [N | E]] | | | | | |];
+      try (cbn; apply MR_ret; split; [assumption | assumption]).
+    - contradiction.
+    - assert (G : gep_stays t vs = true -> forall base size, gep_in_bounds t p' vs base size = true)
+        by (intros S base size; unfold gep_in_bounds; now rewrite S).
+      cbn -[gep_in_bounds gep_stays]. unfold Object_bounds, get_allocs.
+      cbn -[gep_in_bounds gep_stays]. apply MR_get_r, MR_get_l.
+      rewrite (alloc_of_ptr_nil _ (state_allocs σ) N), (ptr_no_provenance_nil _ N).
+      cbn -[gep_in_bounds gep_stays].
+      destruct (gep_stays t vs) eqn:S; cbn -[gep_in_bounds gep_stays].
+      + destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn -[gep_in_bounds gep_stays].
+        * rewrite (G eq_refl). apply MR_ret. split; assumption.
+        * rewrite andb_false_r. apply MR_ret. split; assumption.
+      + destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn -[gep_in_bounds gep_stays];
+          [destruct (gep_in_bounds _ _ _ _ _) | destruct (ptr_no_provenance _ && _)];
+          apply MR_ret; split; first [assumption | constructor].
+    - rewrite (@ptr_ext _ _ _ A E). revert σ' σ Hσ. apply lockstep_triple. cbn.
+      mbind; [apply ls_Object_bounds |]. intros ob' ob ->.
+      destruct ob as [[base size] |];
+        [| destruct (ptr_no_provenance _ && _); constructor; [constructor | assumption]].
+      destruct (gep_in_bounds _ _ _ _ _); constructor; [assumption | constructor].
+  Qed.
+
   Theorem handle_memoryM_mono X (e' e : MemoryE X) :
     memE_refine e' e ->
     triple SR (handle_memoryM e') (handle_memoryM e) (post (res_refine e)).
   Proof.
     intros H. destruct H as [| | k t n al | t a' a Ha | t a' a v' v Ha Hv | c t v' v t' Hv
-                            | t a' a vs' vs r' r Hr Hs | a | a' a Ha]; cbn [res_refine].
+                            | t a' a vs' vs r' r Hr Hs | a' a Ha | a' a Ha]; cbn [res_refine].
     - apply ls_triple_unit, ls_Mempush.
     - apply ls_triple_unit, ls_Mempop.
     - apply ls_triple_eq; [apply dvalue_refine_same |]. cbn.
       mbind; [apply ls_allocate_dtyp |]. intros p' p ->. constructor. reflexivity.
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
-      rewrite (refine_pointer_inv Ha). apply lockstep_triple, ls_read_dvalue.
+      destruct (refine_pointer_inv Ha) as (p' & -> & Hp). now apply read_dvalue_mono.
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
-      rewrite (refine_pointer_inv Ha). now apply ls_triple_unit, ls_write_dvalue.
+      destruct (refine_pointer_inv Ha) as (p' & -> & Hp).
+      eapply mem_triple_mono; [| | apply write_dvalue_mono; eassumption]; auto.
+      intros ? [] ? [] [? _]. split; auto.
     - now apply convert_impure_mono.
-    - destruct Hs as [[-> ->] | ->].
-      + apply lockstep_triple. cbn. destruct a as [[] | |]; try (constructor; assumption).
-        mbind; [apply ls_Object_bounds |]. intros ob' ob ->.
-        destruct ob as [[base size] |];
-          [| destruct (ptr_no_provenance _ && _); constructor; [constructor | assumption]].
-        destruct (gep_in_bounds _ _ _ _ _); constructor; [assumption | constructor].
+    - destruct Hs as [(Ha & NP & ->) | ->].
+      + now apply inbounds_mono.
       + intros σ' σ Hσ. apply src_inbounds_poison, tgt_inbounds. intros x.
         apply MR_ret. split; [assumption | constructor].
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_err).
-      apply ls_triple_unit, ls_Seal_object.
+      destruct (refine_pointer_inv Ha) as (p' & -> & [A [N | E]]).
+      + intros σ' σ _. unfold Seal_object, get_allocs. cbn. apply MR_get_r.
+        rewrite (alloc_of_ptr_nil _ _ N). apply MR_err.
+      + rewrite (@ptr_ext _ _ _ A E). apply ls_triple_unit, ls_Seal_object.
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
-      rewrite (refine_pointer_inv Ha). apply lockstep_triple, ls_Function_key.
+      destruct (refine_pointer_inv Ha) as (p' & -> & Hp). now apply Function_key_mono.
   Qed.
 
   (** ** The intrinsics that touch the memory
@@ -1048,9 +1277,12 @@ Section State.
     intros F. unfold handle_free.
     destruct F as [| b' b l' l Hb F]; [intros ? ? ?; apply MR_err |].
     destruct F; [| destruct b; intros ? ? ?; apply MR_err].
-    destruct Hb as [b' | p' p -> | | | | | |]; try (intros ? ? ?; apply MR_err).
+    destruct Hb as [b' | p' p Hp | | | | | |]; try (intros ? ? ?; apply MR_err).
     - intros ? ? ?. apply MR_ub.
-    - apply ls_triple_unit. destruct (_ =? _)%Z; [constructor; auto | apply ls_Free].
+    - intros σ' σ Hσ. rewrite (ptr_refine_addr Hp).
+      destruct (_ =? _)%Z; [apply MR_ret; split; auto |].
+      eapply mem_rel_mono; [| apply (Free_mono Hp); exact Hσ].
+      intros ? [] ? [] [? _]. split; auto.
   Qed.
 
   Theorem handle_lifetime_mono alive args :
