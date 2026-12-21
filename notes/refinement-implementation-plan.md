@@ -108,7 +108,7 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions proved at the relation on pointers `ptr_refine` | see "The relation on pointers" below; then the memory over it, instructions, handlers, top level |
+| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions and the memory proved at the relation on pointers `ptr_refine` | see "The memory at the relation on pointers" below; then instructions, handlers, top level |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -1322,23 +1322,63 @@ the answers of the angel (`pr = nil_prov \/ subst w pr' = pr`), of which
 this is the case with no variables; that is a guess and nothing checks
 it.
 
-Next: the stage of the memory over `ptr_refine`, which was done at
-equality. It needs that an access, a `free` and a call through a
-pointer with `nil_prov` are undefined in the source; this was not
-checked against the handlers, nor was the wildcard allocation id, which
-`access_allowed` admits for every provenance. Then instructions, after
-`I2FInstr.v` and `I2FDenotation.v`; then the handlers and the top
-level, with C26. The answers the memory gives are asked at their type
-(`ref_to`), for a load, an allocation, a conversion and a bounds check:
-the handlers will have to supply it.
+*The memory at the relation on pointers* (2026-12-21; `0d798e69`,
+`75f04012`, `b0875138`, `0ba6f81e`). `MemoryMonotone.v` relates
+pointers by `ptr_refine`, and takes no hypothesis on the relation any
+more. What is new is one case, a pointer of the source without
+provenance where the target's has one. There the source can do
+nothing: an access, a call and a `free` are undefined
+(`src_Read_byte_nil`, `src_Write_byte_nil`, `src_Function_key_nil`,
+`src_Free_nil`), and `ptrtoint` exposes nothing where the target may
+expose its object, which the one-sided "exposed" of `SR` allowed
+already. Loads and stores are proved byte by byte (`read_dvalue_mono`,
+`write_dvalue_mono`), so a load of size zero, which reads no byte and
+is defined through any pointer, is still related.
+
+Three definitions changed for it; Steve chose the first two among the
+alternatives put to him.
+
+- `nil_prov` allows no access. `access_allowed` let every provenance,
+  `nil_prov` included, access a byte whose allocation id is the
+  wildcard; it answers false for `nil_prov` now, and `ProvenanceTheory`
+  says so with two laws beside it (`access_allowed_nil`,
+  `prov_allocation_id_nil`, `prov_keys_nil`). No allocation makes a
+  wildcard id. The alternative was an invariant of `SR`, that no byte
+  of the source has the wildcard id, kept by every write and
+  allocation.
+- Sealing a pointer based on no object fails, where it did nothing.
+  Otherwise the target's object became read-only and the source's
+  state did not change, and a later write was undefined in the target
+  alone. Only the initialization of a constant global seals. With it
+  `ME_Seal` takes arguments that refine, as `ask_Memory` has them.
+- The bounds check is asked on a base of the source that is not
+  poison, in `ME_InBounds` and in `ask_Memory`: a target with a pointer
+  where the source has poison may be answered poison while the source
+  keeps its result. `eval_gep_same_or_poison` supplies the clause. On a
+  base without provenance the source has poison if a step moves the
+  pointer, and where none does the target's check passes too
+  (`inbounds_mono`).
+
+Each of the four commits was built in full by itself (`make rocq`,
+which compiles all of `Theory/`; `make vellvm` does not). The suite
+was run on the last: 4171 of 4198, the count of the baseline; the set
+of failing tests was not compared. The change to `access_allowed` and
+the failing `Seal` have no tests of their own.
+
+Still stated for equal arguments, as before this stage: the lifetime
+markers, `memcpy`, `memmove`, `memset` and `malloc`.
+
+Next: instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
+handlers and the top level, with C26. The answers the memory gives are
+asked at their type (`ref_to`), for a load, an allocation, a conversion
+and a bounds check: the handlers will have to supply it.
 
 Two things left from this stage. The pairs of programs that were run
 by hand for the repairs of `freeze` and `inbounds` are not tests yet:
 they are in `notes/hand-run-pairs/` (untracked, with a README), and a
-test file with assertions is to be made of them. And the test suite
-was last run at `3e1dbb4a` (4171 of 4198, the 27 standing failures);
-the commits after it change theory files, notes and the laws of
-`ProvenanceTheory` with their proofs only, and it was not run again.
+test file with assertions is to be made of them. And between
+`3e1dbb4a` and `0ba6f81e` the suite was not run; at both it passes
+4171 of 4198.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
