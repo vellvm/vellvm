@@ -187,7 +187,7 @@ Section Exp.
     vat pt p' p -> Forall2 vref vs' vs ->
     Forall2 dvalue_has_dtyp vs' its -> Forall2 dvalue_has_dtyp vs its ->
     eval_gep flags t pt p its vs = raise_ret r ->
-    (vref p' p /\ vs' = vs) \/ r = DVALUE_Base DVALUE_Poison.
+    (vref p' p /\ p <> DVALUE_Base DVALUE_Poison /\ vs' = vs) \/ r = DVALUE_Base DVALUE_Poison.
   Proof.
     intros Hp R T' T E. pose proof (proj1 Hp) as Rp. unfold eval_gep in E.
     destruct (gep_supported pt its) eqn:S; cbn [negb] in E; [| discriminate E].
@@ -198,7 +198,7 @@ Section Exp.
     - (* a pointer: the target has the same *)
       unfold handle_gep_ptr in E. cbn in E.
       destruct (gep_steps t vs) as [| | | [steps |]] eqn:Es; cbn in E; try discriminate E.
-      + left. split; [exact Rp | exact (EQ _ eq_refl)].
+      + left. split; [exact Rp | split; [discriminate | exact (EQ _ eq_refl)]].
       + right. now inversion E.
     - (* poison *)
       right. destruct (gep_steps t vs) as [| | | [steps |]]; cbn in E; try discriminate E;

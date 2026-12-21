@@ -208,7 +208,8 @@ Section Relations.
         c1 = c2 /\ tf1 = tf2 /\ vat tf1 v1 v2 /\ tt1 = tt2
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
         t1 = t2 /\ vref r1 r2
-        /\ ((vref a1 a2 /\ vs1 = vs2) \/ r2 = DVALUE_Base DVALUE_Poison)
+        /\ ((vref a1 a2 /\ a2 <> DVALUE_Base DVALUE_Poison /\ vs1 = vs2)
+            \/ r2 = DVALUE_Base DVALUE_Poison)
     | Seal a1, Seal a2 => vref a1 a2
     | Callee a1, Callee a2 => vref a1 a2
     | _, _ => False
