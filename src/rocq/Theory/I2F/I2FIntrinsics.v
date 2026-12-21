@@ -229,6 +229,8 @@ Section I2F.
       + intros x. apply F2I_dvalue_total.
       + intros x y Hxy. apply F2I_top_ret. exact Hxy.
     - intros v v' Hv.
+      eapply F2I_top_bind with (SS := @F2I_dvalue dl);
+        [apply F2I_top_lift, I2F_assert_typed; exact Hv | clear v v' Hv; intros v v' Hv].
       eapply F2I_top_bind with (SS := fun _ _ => True).
       + unfold store, CTree.trigger. apply F2I_top_vis.
         * cbn. repeat split; auto.

@@ -137,7 +137,7 @@ Section withParams.
       try apply nostuck_EOU_to_ctree.
     - unfold llvm_va_start, store. nsg.
     - unfold llvm_va_end. nsg.
-    - unfold llvm_va_copy, load, store. nsg.
+    - unfold llvm_va_copy, load, store. nsg; try apply nostuck_EOU_to_ctree; nsg.
   Qed.
 
   Lemma interp_intrinsics_nostuck {R} (Q : R -> Prop) (t : MCFGtop R) :

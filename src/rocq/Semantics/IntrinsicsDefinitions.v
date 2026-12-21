@@ -608,6 +608,8 @@ Section Intrinsics.
       match args with
       | [dest; src] =>
           vargs <- load DTYPE_Pointer src;;
+          (* an answer of the memory, tested before it is stored *)
+          vargs <- EOU_to_ctree (assert_typed (Some (DTYPE_Base DTYPE_Pointer)) vargs);;
           store DTYPE_Pointer dest vargs;;
           retr (DVALUE_Base DVALUE_None)
       | _ => raise FK_unclassified ": va_copy invalid arguments"
