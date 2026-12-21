@@ -44,16 +44,31 @@ Section Relations.
   (** The relation on the answers of events.  A simulation asks, for
       every answer of the target, a related answer of the source, so the
       relation on answers has to be total on the target's side, and
-      [vat t] is not.  What is total: the target's answer refines the
-      source's, and is of the type if the source's is.  The denotation
-      tests the answer against the type ([assert_typed]); a source that
-      passes the test is then matched by a target that does. *)
+      [vat t] is not.  What is total: the two answers are related at the
+      type, or they are the same value.  The second is for an answer
+      that is not of the type: what the denotation computes from it is
+      then the same on both sides, and where it tests the answer against
+      the type ([assert_typed]) both sides fail. *)
   Definition ref_to (t : dtyp) (v' v : dvalue) : Prop :=
-    vref v' v /\ (dvalue_has_dtyp v t -> dvalue_has_dtyp v' t).
+    vat t v' v \/ v' = v.
 
   Definition ref_opt (top : option dtyp) : dvalue -> dvalue -> Prop :=
     match top with
     | Some t => ref_to t
+    | None => vref
+    end.
+
+  (** What the test of a value against a type ([assert_typed]) needs of
+      the two values: the target's refines the source's, and is of the
+      type if the source's is.  An answer has it ([ref_to_test]), and so
+      has a literal that is not built in canonical form, where the
+      source's may fail the test and the target's pass. *)
+  Definition test_at (t : dtyp) (v' v : dvalue) : Prop :=
+    vref v' v /\ (dvalue_has_dtyp v t -> dvalue_has_dtyp v' t).
+
+  Definition test_opt (top : option dtyp) : dvalue -> dvalue -> Prop :=
+    match top with
+    | Some t => test_at t
     | None => vref
     end.
 
@@ -287,7 +302,7 @@ Section Relations.
   (** ** First facts *)
 
   Lemma vat_ref_to t v' v : vat t v' v -> ref_to t v' v.
-  Proof. intros (R & T' & _). split; auto. Qed.
+  Proof. now left. Qed.
 
   Lemma vat_vref t v' v : vat t v' v -> vref v' v.
   Proof. now intros (R & _). Qed.
@@ -304,7 +319,27 @@ Section Relations.
     Proof. now apply dvalue_refine_refl. Qed.
 
     Lemma ref_to_refl t v : ref_to t v v.
-    Proof. split; [apply vref_refl | auto]. Qed.
+    Proof. now right. Qed.
+
+    Lemma ref_to_vref t v' v : ref_to t v' v -> vref v' v.
+    Proof. intros [H | ->]; [exact (vat_vref H) | apply vref_refl]. Qed.
+
+    (* where the source's answer is of the type, the two are related at it *)
+    Lemma ref_to_vat t v' v : ref_to t v' v -> dvalue_has_dtyp v t -> vat t v' v.
+    Proof.
+      intros [H | ->] T; [exact H |]. repeat split; [apply vref_refl | exact T | exact T].
+    Qed.
+
+    Lemma ref_to_test t v' v : ref_to t v' v -> test_at t v' v.
+    Proof.
+      intros H. split; [exact (ref_to_vref H) |]. intros T. now destruct (ref_to_vat H T) as (_ & T' & _).
+    Qed.
+
+    Lemma ref_opt_test top v' v : ref_opt top v' v -> test_opt top v' v.
+    Proof. destruct top; [apply ref_to_test | auto]. Qed.
+
+    Lemma test_opt_refl top v : test_opt top v v.
+    Proof. destruct top; [split; [apply vref_refl | auto] | apply vref_refl]. Qed.
 
     Lemma ref_opt_refl top v : ref_opt top v v.
     Proof. destruct top; [apply ref_to_refl | apply vref_refl]. Qed.

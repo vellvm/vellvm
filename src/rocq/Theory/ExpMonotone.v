@@ -60,14 +60,18 @@ Section Exp.
   Abbreviation L_top := (L_top RP).
   Abbreviation mono_top := (mono_top RP).
   Abbreviation vref_refl := (@vref_refl _ RP RP_refl).
-  Abbreviation ref_to_refl := (@ref_to_refl _ RP RP_refl).
+  Abbreviation test_opt := (test_opt RP).
+  Abbreviation ref_to_refl := (@ref_to_refl _ RP).
   Abbreviation ref_opt_refl := (@ref_opt_refl _ RP RP_refl).
-  Abbreviation gref_refl := (@gref_refl _ RP RP_refl).
+  Abbreviation test_opt_refl := (@test_opt_refl _ RP RP_refl).
+  Abbreviation gref_refl := (@gref_refl _ RP).
+  Abbreviation ref_to_test := (@ref_to_test _ RP RP_refl).
+  Abbreviation ref_opt_test := (@ref_opt_test _ RP RP_refl).
 
   (** ** The test of a value against the type it is used at *)
 
   Lemma assert_typed_mono top v' v :
-    ref_opt top v' v ->
+    test_opt top v' v ->
     eou_rel (res_at top) (assert_typed top v') (assert_typed top v).
   Proof.
     unfold assert_typed. destruct top as [t |]; cbn; [| now constructor].
@@ -82,7 +86,7 @@ Section Exp.
     match top with Some t => dtyp_eqb t (DTYPE_Base DTYPE_Pointer) = true | None => True end ->
     gref v' v -> ref_opt top v' v.
   Proof.
-    intros U H. destruct top as [t |]; [| exact (proj1 H)].
+    intros U H. destruct top as [t |]; [| exact (ref_to_vref RP_refl H)].
     apply dtyp_eqb_eq in U. now subst.
   Qed.
 
@@ -90,7 +94,7 @@ Section Exp.
 
   (* a literal: the same value on both sides *)
   Lemma literal_mono top v' v :
-    ref_opt top v' v -> mono_top (res_at top) (literal top v') (literal top v).
+    test_opt top v' v -> mono_top (res_at top) (literal top v') (literal top v).
   Proof. intros H. unfold literal. tlift (res_at top). now apply assert_typed_mono. Qed.
 
   Lemma op_mono rt (c' c : EOU dvalue) :
@@ -178,7 +182,7 @@ Section Exp.
     - eapply mono_top_bind with (SS := ref_to t_to).
       + unfold conv, CTree.trigger. apply mono_top_event; cbn; auto.
         intros x. exists x. apply ref_to_refl.
-      + intros r' r H. tlift (vat t_to). now apply (assert_typed_mono (Some t_to)).
+      + intros r' r H. tlift (vat t_to). now apply (assert_typed_mono (Some t_to)), ref_to_test.
   Qed.
 
   (* where the operands of [getelementptr] differ, the source's result
@@ -236,7 +240,7 @@ Section Exp.
     match top with Some t => lit_elts_at vf t es = true | None => True end ->
     Forall2 vref vs' vs ->
     Forall2 dvalue_has_dtyp vs' (map fst es) ->
-    ref_opt top (canonicalize_agg (array_typ_of_texps vf es) vs')
+    test_opt top (canonicalize_agg (array_typ_of_texps vf es) vs')
                 (canonicalize_agg (array_typ_of_texps vf es) vs).
   Proof.
     intros U R T'. unfold array_typ_of_texps.
@@ -273,18 +277,18 @@ Section Exp.
         * intros x. exists x. apply gref_refl.
         * intros x y H. apply gref_opt; [destruct top; [exact U | exact I] | exact H].
         * intros x. exists x. apply ref_opt_refl.
-      + intros v' v H. tlift (res_at top). now apply assert_typed_mono.
+      + intros v' v H. tlift (res_at top). now apply assert_typed_mono, ref_opt_test.
     - destruct top as [t |]; [| apply mono_top_fail]. cbn [exp_dtyp].
       tlift (vat t). apply self_typed, int_literal_typed.
     - destruct top as [t |]; [| apply mono_top_fail]. cbn [exp_dtyp].
       tlift (vat t). apply self_typed, float_literal_typed.
     - replace (exp_dtyp top (EXP_Bool b)) with top by (now destruct top).
-      destruct b; apply literal_mono, ref_opt_refl.
+      destruct b; apply literal_mono, test_opt_refl.
     - replace (exp_dtyp top EXP_Null) with top by (now destruct top).
-      apply literal_mono, ref_opt_refl.
+      apply literal_mono, test_opt_refl.
     - destruct top as [t |]; [| apply mono_top_fail]. cbn [exp_dtyp].
       tbind; [tlift (@Logic.eq dvalue); apply eou_rel_refl |].
-      intros ? v <-. apply (literal_mono (Some t)), ref_opt_refl.
+      intros ? v <-. apply (literal_mono (Some t)), test_opt_refl.
     - (* a string: not built in canonical form *)
       replace (exp_dtyp top (EXP_Cstring elts)) with top by (now destruct top).
       tbind.
@@ -302,10 +306,10 @@ Section Exp.
       destruct (forallb dvalue_is_poison vs') eqn:P'; [| reflexivity].
       now rewrite (elts_all_poison R P') in NP.
     - destruct top as [t |]; cbn [exp_dtyp op_dtyp res_at].
-      + apply (literal_mono (Some t)), ref_opt_refl.
+      + apply (literal_mono (Some t)), test_opt_refl.
       + tret. apply vref_refl.
     - destruct top as [t |]; cbn [exp_dtyp op_dtyp res_at].
-      + apply (literal_mono (Some t)), ref_opt_refl.
+      + apply (literal_mono (Some t)), test_opt_refl.
       + tret. apply vref_refl.
     - (* a struct *)
       replace (exp_dtyp top (EXP_Struct fields)) with top by (now destruct top).
@@ -380,7 +384,7 @@ Section Exp.
         * repeat split; auto. eapply eval_gep_same_or_poison; eauto.
         * intros x. exists x. apply ref_to_refl.
       + intros x' x Hx. tlift (vat (DTYPE_Base DTYPE_Pointer)).
-        now apply (assert_typed_mono (Some (DTYPE_Base DTYPE_Pointer))).
+        now apply (assert_typed_mono (Some (DTYPE_Base DTYPE_Pointer))), ref_to_test.
     - destruct vec as [vt ve], idx as [it ie]. cbn [snd] in *. rtype U.
       tbind; [apply (IHo (Some vt)) | intros v' v H].
       tbind; [apply (IHo0 (Some it)) | intros i' i Hi].
@@ -486,7 +490,7 @@ Section Exp.
       + unfold gread, CTree.trigger; apply mono_top_event; cbn; auto.
         * intros x. exists x. apply gref_refl.
         * intros x y H. apply gref_opt; [destruct top; [exact U | exact I] | exact H].
-      + intros v' v H. tlift (res_at top). now apply assert_typed_mono.
+      + intros v' v H. tlift (res_at top). now apply assert_typed_mono, ref_opt_test.
   Qed.
 
 End Exp.
