@@ -62,7 +62,7 @@ Section Intrinsics.
     fun X (e : IntrinsicE X) =>
       match e in IntrinsicE Y return X = Y -> ctree E B Y with
       | Intrinsic t fname args varargs =>
-          match named_intrinsic_semantics t fname with
+          match named_intrinsic_semantics t (List.map fst args) fname with
           | Some f => fun pf => f (List.map snd args) varargs
           | None => fun pf => (eq_rect X (fun a => ctree E B a) (trigger e)) _ pf
           end

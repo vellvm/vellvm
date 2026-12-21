@@ -163,6 +163,13 @@ Section Pure.
       apply ER_ret; exact (@I2F_dvalue_Base dl _ _ Hans).
   Qed.
 
+  (* a function at its signature, asked at the same types *)
+  Lemma I2F_at_sig sg t tys
+    (f1 : @pure_function (PInf dl)) (f2 : @pure_function (PFin dl)) args1 args2 :
+    eou_rel XR (f2 args2) (f1 args1) ->
+    eou_rel XR (at_sig sg t tys f2 args2) (at_sig sg t tys f1 args1).
+  Proof. intros H. unfold at_sig. destruct (sg t tys); [exact H | constructor]. Qed.
+
 End Pure.
 
 Section I2F.
@@ -260,7 +267,8 @@ Section I2F.
     intros H. destruct e as [t fn args va], f as [t' fn' args' va'].
     cbn in H. destruct H as (-> & -> & Hargs & Hva).
     pose proof (F2I_targs_snd Hargs) as Hsnd.
-    cbn -[named_intrinsic_semantics]. unfold named_intrinsic_semantics.
+    cbn -[named_intrinsic_semantics]. rewrite (F2I_targs_fst Hargs).
+    unfold named_intrinsic_semantics.
     assert (PASS : F2I_top (dl := dl) XD
               (CTree.trigger (E := @MCFGEtop PF) (B := @DrawB PF) (inr1 (inl1 (Intrinsic t' fn' args va))))
               (CTree.trigger (E := @MCFGEtop PI) (B := @DrawB PI) (inr1 (inl1 (Intrinsic t' fn' args' va'))))).
@@ -269,9 +277,10 @@ Section I2F.
       - intros x. apply F2I_exc_total.
       - intros x y Hxy. apply F2I_top_ret. exact Hxy. }
     destruct (lookup_intrinsic fn') as [[] |];
-      cbn -[pure_base_to_semantic pure_to_semantic llvm_va_start llvm_va_end llvm_va_copy];
+      cbn -[pure_base_to_semantic pure_to_semantic at_sig llvm_va_start llvm_va_end llvm_va_copy];
       try exact PASS.
-    - apply F2I_pure_to_semantic, I2F_llvm_int_intrinsic, F2I_targs_snd_flip. exact Hargs.
+    - apply F2I_pure_to_semantic, I2F_at_sig, I2F_llvm_int_intrinsic, F2I_targs_snd_flip.
+      exact Hargs.
     - pure_base (@I2F_llvm_fabs dl).
     - pure_base (@I2F_llvm_maxnum dl).
     - pure_base (@I2F_llvm_minimum dl).

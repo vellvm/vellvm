@@ -256,11 +256,84 @@ Section IntegerIntrinsics.
 
 End IntegerIntrinsics.
 
+(** * Signatures
+
+    The types at which an intrinsic is defined: the type of the result and
+    the types of the arguments, as the call names them.  The signature is
+    tested before an argument is looked at ([at_sig]), so an intrinsic that
+    fails at some types fails there whatever the arguments are, poison
+    included; where it holds, an argument that is poison makes the result
+    poison, and no number in its place makes the intrinsic fail. *)
+Definition intrinsic_sig : Set := dtyp -> list dtyp -> bool.
+
+Definition sig_int (t : dtyp) : option positive :=
+  match t with
+  | DTYPE_Base (DTYPE_I sz) => Some sz
+  | _ => None
+  end.
+
+(* [iN (iN, iN)] *)
+Definition sig_binary : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, List.map sig_int tys with
+    | Some r, [Some a; Some b] => Pos.eqb r a && Pos.eqb a b
+    | _, _ => false
+    end.
+
+(* [{iN, i1} (iN, iN)] *)
+Definition sig_overflow : intrinsic_sig :=
+  fun t tys =>
+    match t, List.map sig_int tys with
+    | DTYPE_Struct false [DTYPE_Base (DTYPE_I r); DTYPE_Base (DTYPE_I 1)], [Some a; Some b] =>
+        Pos.eqb r a && Pos.eqb a b
+    | _, _ => false
+    end.
+
+(* [iN (iN, i1)] *)
+Definition sig_flagged : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, List.map sig_int tys with
+    | Some r, [Some a; Some 1%positive] => Pos.eqb r a
+    | _, _ => false
+    end.
+
+(* [iN (iN)] *)
+Definition sig_unary : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, List.map sig_int tys with
+    | Some r, [Some a] => Pos.eqb r a
+    | _, _ => false
+    end.
+
+(* [iN (iN, iN, iN)] *)
+Definition sig_funnel : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, List.map sig_int tys with
+    | Some r, [Some a; Some b; Some c] => Pos.eqb r a && Pos.eqb a b && Pos.eqb a c
+    | _, _ => false
+    end.
+
+(* [iM (iN, iN)] *)
+Definition sig_three_way : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, List.map sig_int tys with
+    | Some _, [Some a; Some b] => Pos.eqb a b
+    | _, _ => false
+    end.
+
+(* [iN (<k x iN>)], with [k] not 0 *)
+Definition sig_reduce : intrinsic_sig :=
+  fun t tys =>
+    match sig_int t, tys with
+    | Some r, [DTYPE_Array true k (DTYPE_Base (DTYPE_I a))] => Pos.eqb r a && negb (N.eqb k 0)
+    | _, _ => false
+    end.
+
 (** The intrinsics with a built-in semantics.  An overloaded intrinsic is one
     family, whatever its type mangling: [llvm.fabs.f32] and [llvm.fabs.f64]
     are both [Intr_fabs]. *)
 Variant intrinsic_family : Set :=
-| Intr_int (f : int_intrinsic)
+| Intr_int (sg : intrinsic_sig) (f : int_intrinsic)
 | Intr_fabs
 | Intr_maxnum
 | Intr_minimum
@@ -299,40 +372,40 @@ Definition intrinsic_table : list (string * bool * intrinsic_family) :=
     ("va_start", false, Intr_va_start);
     ("va_end", false, Intr_va_end);
     ("va_copy", false, Intr_va_copy);
-    ("smax", true, Intr_int llvm_smax);
-    ("smin", true, Intr_int llvm_smin);
-    ("umax", true, Intr_int llvm_umax);
-    ("umin", true, Intr_int llvm_umin);
-    ("sadd.with.overflow", true, Intr_int llvm_sadd_with_overflow);
-    ("ssub.with.overflow", true, Intr_int llvm_ssub_with_overflow);
-    ("smul.with.overflow", true, Intr_int llvm_smul_with_overflow);
-    ("uadd.with.overflow", true, Intr_int llvm_uadd_with_overflow);
-    ("usub.with.overflow", true, Intr_int llvm_usub_with_overflow);
-    ("umul.with.overflow", true, Intr_int llvm_umul_with_overflow);
-    ("sadd.sat", true, Intr_int llvm_sadd_sat);
-    ("ssub.sat", true, Intr_int llvm_ssub_sat);
-    ("uadd.sat", true, Intr_int llvm_uadd_sat);
-    ("usub.sat", true, Intr_int llvm_usub_sat);
-    ("sshl.sat", true, Intr_int llvm_sshl_sat);
-    ("ushl.sat", true, Intr_int llvm_ushl_sat);
-    ("abs", true, Intr_int llvm_abs);
-    ("ctlz", true, Intr_int llvm_ctlz);
-    ("cttz", true, Intr_int llvm_cttz);
-    ("ctpop", true, Intr_int llvm_ctpop);
-    ("bitreverse", true, Intr_int llvm_bitreverse);
-    ("fshl", true, Intr_int llvm_fshl);
-    ("fshr", true, Intr_int llvm_fshr);
-    ("scmp", true, Intr_int llvm_scmp);
-    ("ucmp", true, Intr_int llvm_ucmp);
-    ("vector.reduce.add", true, Intr_int llvm_vector_reduce_add);
-    ("vector.reduce.mul", true, Intr_int llvm_vector_reduce_mul);
-    ("vector.reduce.and", true, Intr_int llvm_vector_reduce_and);
-    ("vector.reduce.or", true, Intr_int llvm_vector_reduce_or);
-    ("vector.reduce.xor", true, Intr_int llvm_vector_reduce_xor);
-    ("vector.reduce.smax", true, Intr_int llvm_vector_reduce_smax);
-    ("vector.reduce.smin", true, Intr_int llvm_vector_reduce_smin);
-    ("vector.reduce.umax", true, Intr_int llvm_vector_reduce_umax);
-    ("vector.reduce.umin", true, Intr_int llvm_vector_reduce_umin)
+    ("smax", true, Intr_int sig_binary llvm_smax);
+    ("smin", true, Intr_int sig_binary llvm_smin);
+    ("umax", true, Intr_int sig_binary llvm_umax);
+    ("umin", true, Intr_int sig_binary llvm_umin);
+    ("sadd.with.overflow", true, Intr_int sig_overflow llvm_sadd_with_overflow);
+    ("ssub.with.overflow", true, Intr_int sig_overflow llvm_ssub_with_overflow);
+    ("smul.with.overflow", true, Intr_int sig_overflow llvm_smul_with_overflow);
+    ("uadd.with.overflow", true, Intr_int sig_overflow llvm_uadd_with_overflow);
+    ("usub.with.overflow", true, Intr_int sig_overflow llvm_usub_with_overflow);
+    ("umul.with.overflow", true, Intr_int sig_overflow llvm_umul_with_overflow);
+    ("sadd.sat", true, Intr_int sig_binary llvm_sadd_sat);
+    ("ssub.sat", true, Intr_int sig_binary llvm_ssub_sat);
+    ("uadd.sat", true, Intr_int sig_binary llvm_uadd_sat);
+    ("usub.sat", true, Intr_int sig_binary llvm_usub_sat);
+    ("sshl.sat", true, Intr_int sig_binary llvm_sshl_sat);
+    ("ushl.sat", true, Intr_int sig_binary llvm_ushl_sat);
+    ("abs", true, Intr_int sig_flagged llvm_abs);
+    ("ctlz", true, Intr_int sig_flagged llvm_ctlz);
+    ("cttz", true, Intr_int sig_flagged llvm_cttz);
+    ("ctpop", true, Intr_int sig_unary llvm_ctpop);
+    ("bitreverse", true, Intr_int sig_unary llvm_bitreverse);
+    ("fshl", true, Intr_int sig_funnel llvm_fshl);
+    ("fshr", true, Intr_int sig_funnel llvm_fshr);
+    ("scmp", true, Intr_int sig_three_way llvm_scmp);
+    ("ucmp", true, Intr_int sig_three_way llvm_ucmp);
+    ("vector.reduce.add", true, Intr_int sig_reduce llvm_vector_reduce_add);
+    ("vector.reduce.mul", true, Intr_int sig_reduce llvm_vector_reduce_mul);
+    ("vector.reduce.and", true, Intr_int sig_reduce llvm_vector_reduce_and);
+    ("vector.reduce.or", true, Intr_int sig_reduce llvm_vector_reduce_or);
+    ("vector.reduce.xor", true, Intr_int sig_reduce llvm_vector_reduce_xor);
+    ("vector.reduce.smax", true, Intr_int sig_reduce llvm_vector_reduce_smax);
+    ("vector.reduce.smin", true, Intr_int sig_reduce llvm_vector_reduce_smin);
+    ("vector.reduce.umax", true, Intr_int sig_reduce llvm_vector_reduce_umax);
+    ("vector.reduce.umin", true, Intr_int sig_reduce llvm_vector_reduce_umin)
   ]%string.
 
 Definition is_digit (c : ascii) : bool :=
@@ -671,6 +744,13 @@ Section Intrinsics.
       | None => raise_error "integer intrinsic got incorrect / ill-typed inputs"
       end.
 
+  (* A function of the values, at the types of its signature only. *)
+  Definition at_sig (sg : intrinsic_sig) (t : dtyp) (tys : list dtyp) (f : pure_function)
+    : pure_function :=
+    fun args =>
+      if sg t tys then f args
+      else raise_error "an intrinsic at types it is not defined at".
+
   Definition pure_base_to_pure : pure_base_function -> pure_function :=
     fun f args =>
       args' <- map_monad dvalue_to_dvalue_base args ;;
@@ -688,9 +768,10 @@ Section Intrinsics.
   
   (* The semantics of each family, except for the memory intrinsics, which
      [handle_intrinsicM] interprets. *)
-  Definition intrinsic_semantics (t : dtyp) (fam : intrinsic_family) : option semantic_function :=
+  Definition intrinsic_semantics (t : dtyp) (tys : list dtyp) (fam : intrinsic_family)
+    : option semantic_function :=
     match fam with
-    | Intr_int f => Some (pure_to_semantic (llvm_int_intrinsic f t))
+    | Intr_int sg f => Some (pure_to_semantic (at_sig sg t tys (llvm_int_intrinsic f t)))
     | Intr_fabs => Some (pure_base_to_semantic llvm_fabs)
     | Intr_maxnum => Some (pure_base_to_semantic llvm_maxnum)
     | Intr_minimum => Some (pure_base_to_semantic llvm_minimum)
@@ -703,10 +784,11 @@ Section Intrinsics.
     | Intr_lifetime_start | Intr_lifetime_end => None
     end.
 
-  (* [t] is the call's return type. *)
-  Definition named_intrinsic_semantics (t : dtyp) (name : string) : option semantic_function :=
+  (* [t] is the call's return type, [tys] the types of its arguments. *)
+  Definition named_intrinsic_semantics (t : dtyp) (tys : list dtyp) (name : string)
+    : option semantic_function :=
     match lookup_intrinsic name with
-    | Some fam => intrinsic_semantics t fam
+    | Some fam => intrinsic_semantics t tys fam
     | None => None
     end.
 

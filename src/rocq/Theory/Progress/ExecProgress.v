@@ -125,9 +125,9 @@ Section withParams.
     nostuck ch_draw (fun _ => True) (EOU_to_ctree x : MCFGtop X).
   Proof. destruct x; nsg. Qed.
 
-  Lemma intrinsic_semantics_nostuck t name
+  Lemma intrinsic_semantics_nostuck t tys name
     (f : list dvalue -> Datatypes.option ptr -> MCFGtop (dvalue + dvalue)) args va :
-    named_intrinsic_semantics t name = Datatypes.Some f ->
+    named_intrinsic_semantics t tys name = Datatypes.Some f ->
     nostuck ch_draw (fun _ => True) (f args va).
   Proof.
     unfold named_intrinsic_semantics.
@@ -152,7 +152,7 @@ Section withParams.
       destruct e as [e | [e | e]]; cbn.
       + unfold E_trigger. nsg.
       + destruct e as [t' fname args varargs]. cbn.
-        destruct (named_intrinsic_semantics t' fname) eqn:SEM.
+        destruct (named_intrinsic_semantics t' (List.map fst args) fname) eqn:SEM.
         * eapply intrinsic_semantics_nostuck; eassumption.
         * cbn. nsg.
       + unfold F_trigger. nsg.
