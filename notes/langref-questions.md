@@ -311,6 +311,31 @@ nocreateundeforpoison function returned undef or poison for
 well-defined arguments". The LangRef was read the same day. What
 `opt` does with the attribute was not looked at.
 
+## 8. A lifetime marker on "a poison value": the literal, or any value that is poison?
+
+The LangRef, of `llvm.lifetime.start` and `llvm.lifetime.end`: "The
+argument is either a pointer to an alloca instruction or a poison
+value." Read as a rule of syntax, the operand is a variable defined by
+an `alloca` or the constant `poison`, and a marker on the constant
+does nothing. Read of values, a marker would do nothing on any operand
+that is poison when the call is made, and that is not monotone: with a
+pointer in the place of the poison the marker resets the object, so
+the refined program has less defined memory.
+
+*Decided* (Steve, 2026-12-21): the first reading. The denotation
+skips a marker on the literal `poison`; the handler fails on a value
+that is poison, as on any argument that is not the result of an
+`alloca`. The alternative, which keeps the handler a no-op on poison
+and takes a hypothesis from the well-formedness of the program, is in
+`refinement-implementation-plan.md` ("The alternative for the marker")
+and is to be looked at again with C51.
+
+*Established:* the pair `mem_life_poison.ll`, `mem_life_0.ll` of
+`notes/hand-run-pairs/` was run on 2026-12-21 before the change: the
+first returned the stored 3 and the second poison. Whether the
+verifier of LLVM rejects an operand that is neither an `alloca` nor
+the constant was not checked.
+
 ## Not ambiguous, but Vellvm departs from it
 
 One place where the LangRef is clear and Vellvm does otherwise on

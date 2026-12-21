@@ -1594,12 +1594,80 @@ implemented (they fail, by the signature); a signature compares the
 types of the call and not the declaration of the intrinsic, which is
 for C51.
 
+*The memory intrinsics* (2026-12-21; in the working tree, not
+committed). `Theory/MemIntrinsicsMonotone.v` is new and has nothing
+admitted: `handle_intrinsicM_mono`, the handler of `memcpy`,
+`memmove`, `memset`, `malloc`, `free` and the lifetime markers on
+arguments related by `targs`, from `SR` to `SR`, with the answer at
+`ret_to`. It has no hypothesis; the relation on pointers is
+`ptr_refine`, as in the stage of the memory.
+
+The statement was read against the semantics first, and it failed in
+two places (the pairs are `mem_*` in `notes/hand-run-pairs/`). Both
+are repaired, on Steve's word.
+
+1. *The handler returned on poison at a type it is not defined at,
+   and failed on a number there:* `memcpy` with the destination at
+   `i32` and length 0, `memset` with the fill value at `i32`, a marker
+   at `(i32, i32)`. The repair is that of the integer intrinsics:
+   three signatures (`sig_memtransfer`, `sig_memset`, `sig_lifetime`)
+   and `mem_at_sig`, which tests one before the handler runs. Each
+   admits what its handler accepted, but the volatile flag, which is
+   at `i1` only now. `malloc` and `free` have no signature and need
+   none: where the source's argument is poison the source fails or is
+   undefined.
+2. *A lifetime marker was not monotone in its argument:* on poison it
+   did nothing, and on a pointer it resets the object to poison, so
+   the target ended with less defined bytes (`mem_life_poison.ll`
+   returned the 3 that was stored, `mem_life_0.ll` poison). The stage
+   of the memory had seen this and stated the marker for equal
+   arguments. The repair: `handle_lifetime` fails on poison, as on
+   every argument that is not the result of an `alloca`, and the
+   marker on the literal `poison`, which the LangRef allows, is
+   recognised in the syntax of the call and skipped by the denotation
+   (`marker_of_poison`, at the types of a marker, in the case of
+   `INSTR_Call`). The source at poison is then a cut.
+
+*The alternative for the marker, to revisit with C51* (Steve,
+2026-12-21: when there are more static guarantees about the
+programs). Keep the handler as the LangRef reads, a no-op on a poison
+value, with no special case in the denotation, and have the theorem
+ask that where the source's argument of a marker is poison the
+target's is too (`poison_kept` in the draft; the proof of the handler
+under that premise was written and checked, then dropped with the
+draft). The premise cannot be discharged today: the relation on
+locals lets the source hold poison where the target holds a pointer,
+and it does not know which local was defined by an `alloca`. With the
+well-formedness predicate, the argument of a marker is a variable
+defined by an `alloca` or the literal `poison`; what is missing
+besides is an invariant that such a variable holds the same pointer
+on both sides (what an `alloca` answers is asked at `ref_to` only).
+With both, the special case in `Denotation.v` and the failure on
+poison could go. Until then a marker on a value that is poison at run
+time fails, which only an ill-formed program can reach.
+
+What the proof rests on. At length zero nothing is read or written
+and `no_overlap` holds, so a copy or a fill of length zero at any
+pointers returns, as the source does at poison (`transfer_zero`,
+`memset_zero`). `memcpy` tests the overlap on addresses, which
+related pointers share. The fill byte of the target refines the
+poison byte of the source (`byte_refine_poison`).
+
+The tree builds in full (`make -f RocqMakefile`); the suite passes
+4200 of 4227, with the same 27 failures in number as the baseline
+(4171 of 4198, and the 18 of `intrinsic-sig.ll`).
+`tests/ll/mem-intrinsic-sig.ll` is new, 11 assertions. The proofs of
+the two models follow the definitions (`I2FMemory.v`, `I2FInstr.v`),
+and so do `InstrMonotone.v` and `handle_lifetime_mono`.
+
+Seen and left: `memset` takes its length at `iN` and not at `iptr`,
+where `memcpy` takes both; `malloc` of a poison size is a failure,
+where a poison length of `memcpy` is undefined; `invoke` of an
+intrinsic was not looked at for the marker.
+
 What is owed, in the order to take it.
 
-1. *The memory intrinsics on arguments that refine*
-   (`handle_intrinsicM`: `memcpy`, `memmove`, `memset`, `malloc`,
-   left open in the stage of the memory), then the handlers of the
-   state and the top level, with C26.
+1. The handlers of the state and the top level, with C26.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
