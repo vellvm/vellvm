@@ -220,9 +220,10 @@ Section Relations.
 
   (* The questions are those of [memE_refine] in the stage of the
      memory, at two result types, with the pointers related by [RP].
-     A value that is stored or converted is at the type of the event;
-     where the indices of a bounds check differ, the source's address
-     is poison already. *)
+     A value that is stored or converted is at the type of the event,
+     and so is the address that a bounds check is handed, which it gives
+     back; where the indices of a bounds check differ, the source's
+     address is poison already. *)
   Definition ask_Memory [A B] (e : MemoryE A) (f : MemoryE B) : Prop :=
     match e, f with
     | MemPush, MemPush => True
@@ -233,7 +234,7 @@ Section Relations.
     | Conv c1 tf1 v1 tt1, Conv c2 tf2 v2 tt2 =>
         c1 = c2 /\ tf1 = tf2 /\ vat tf1 v1 v2 /\ tt1 = tt2
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
-        t1 = t2 /\ vref r1 r2
+        t1 = t2 /\ vat (DTYPE_Base DTYPE_Pointer) r1 r2
         /\ ((vref a1 a2 /\ a2 <> DVALUE_Base DVALUE_Poison /\ vs1 = vs2)
             \/ r2 = DVALUE_Base DVALUE_Poison)
     | Seal a1, Seal a2 => vref a1 a2

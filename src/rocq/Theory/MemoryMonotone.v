@@ -1102,7 +1102,7 @@ Section State.
   | ME_Conv c t v' v t' :
       dvalue_refine_at RP t v' v -> memE_refine (Conv c t v' t') (Conv c t v t')
   | ME_InBounds t a' a vs' vs r' r :
-      dvalue_refine RP r' r ->
+      dvalue_refine_at RP (DTYPE_Base DTYPE_Pointer) r' r ->
       (dvalue_refine RP a' a /\ a <> DVALUE_Base DVALUE_Poison /\ vs' = vs)
       \/ r = DVALUE_Base DVALUE_Poison ->
       memE_refine (InBounds t a' vs' r') (InBounds t a vs r)
@@ -1221,7 +1221,7 @@ Section State.
       eapply mem_triple_mono; [| | apply write_dvalue_mono; eassumption]; auto.
       intros ? [] ? [] [? _]. split; auto.
     - now apply convert_impure_mono.
-    - destruct Hs as [(Ha & NP & ->) | ->].
+    - destruct Hr as (Hr & _ & _). destruct Hs as [(Ha & NP & ->) | ->].
       + now apply inbounds_mono.
       + intros σ' σ Hσ. apply src_inbounds_poison, tgt_inbounds. intros x.
         apply MR_ret. split; [assumption | constructor].
