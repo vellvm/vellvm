@@ -108,7 +108,7 @@ after that is the plan as first written, kept for the record.
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions proved over a relation on pointers | see "The drafts are in the tree" below; then an instance of the relation on pointers and the memory over it, instructions, handlers, top level |
+| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions proved at the relation on pointers `ptr_refine` | see "The relation on pointers" below; then the memory over it, instructions, handlers, top level |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -754,7 +754,8 @@ type means that it is the one value of the type. `iptr` is readable but
 not `serializable` in `MemoryBytesFacts.v`, so the typing of what a read
 returns is not available at `iptr`; the proofs here do not need it.
 
-*To revisit: `RP_bytes`* (Steve, 2026-12-19). Reading a pointer takes a
+*To revisit: `RP_bytes`* (Steve, 2026-12-19; answered 2026-12-21,
+see "The relation on pointers" below). Reading a pointer takes a
 hypothesis that does not follow from the laws even at `RP := eq`: the
 pointers put together from related bytes are related,
 
@@ -1256,12 +1257,88 @@ stated with `dvalue_refine_at`. Three new files: `DenotationRules.v`
 the series, since the instance is to follow soon (Steve). The copies
 in `notes/denotation-draft/` were deleted.
 
-Next: an instance of `RP` with the five hypotheses (the clause for
-provenance, C36), and the stage of the memory over `RP`; then
-instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
-handlers and the top level, with C26. The answers the memory gives are
-asked at their type (`ref_to`), for a load, an allocation, a conversion
-and a bounds check: the handlers will have to supply it.
+*The relation on pointers* (2026-12-21; `f98e284d`, `20091fa8`,
+`520efb79`, `6e95ef25`). `Theory/PointerRefinement.v` has the instance:
+
+    Definition prov_refine (pr' pr : prov) : Prop :=
+      pr = nil_prov \/ pr' = pr.
+
+    Definition ptr_refine (p' p : ptr) : Prop :=
+      ptr_to_int p' = ptr_to_int p
+      /\ prov_refine (ptr_provenance p') (ptr_provenance p).
+
+A pointer refines itself and the pointer without provenance at its
+address, and nothing else: it is the least reflexive relation with
+`RP_strip`. It is an order, and it has the five things asked of `RP`
+(`ptr_refine_refl`, `ptr_refine_addr`, `ptr_refine_int_to_ptr`,
+`ptr_refine_bytes`, `ptr_refine_strip`), so the theorem for expressions
+holds of it with no hypothesis left (`denote_exp_mono_ptr`, at the end
+of `ExpMonotone.v`). `ptr_refine_inv`, a source with provenance is
+refined by itself only, is what replaces `refine_pointer_inv` when the
+memory is redone.
+
+Two things changed for it, and they answer the questions left under
+"To revisit: `RP_bytes`".
+
+- `RP_bytes` takes one more premise: the bytes of the source are those
+  of a pointer (`valid_pointer_bytes ... = raise_ret (NoPois true)`).
+  Without it the hypothesis asked too much, of this relation and
+  probably of any sound one: where the source has a poison byte the
+  target may have a byte of a pointer to another object, and its
+  provenance then admits less than the source's. There the source
+  reads poison, so the case was never needed; the one caller,
+  `read_ptr_mono`, had the premise already.
+- `ProvenanceTheory` has three more laws, and a semilattice is not
+  needed: `nil_prov` is absorbing on both sides
+  (`prov_join_nil_absorb_l`, `prov_join_nil_absorb_r`), and joining a
+  provenance a second time changes nothing (`prov_join_rep`), which
+  makes `bytes_prov` independent of whether a byte is a `BYTE_Pointer`
+  or a `BYTE_Mixed` (`byte_prov_bits`). They are proved of `ProvenanceV`
+  for lists that are not sorted too.
+
+On the name: `prov_join` is not a join in the order where a provenance
+that admits more is higher. It gives what both arguments admit, so it
+is the meet there, with `nil_prov` the bottom and absorbing and the
+wildcard the top and the unit (the last holds of the instance and is
+not a law). Steve noticed this at the laws about `nil_prov`, which were
+renamed to say "absorb"; the operation keeps its name until the pass on
+names. It is the meet of what is admitted and not of the
+representation: `prov_join` of the provenances of two objects admits
+nothing and is not `nil_prov`.
+
+A relation that was considered and not taken: one address, and the
+target's provenance admits what the source's admits. `RP_bytes` would
+follow from one law about `access_allowed`. But the semantics tells a
+provenance of several objects from none: the bounds check answers
+poison for `nil_prov` and checks nothing for several objects (read in
+`InBounds`; no pair of programs was run). Such a relation would relate
+a target that gets poison to a source that gets a pointer. So a
+provenance of several objects is not treated as none here, though the
+design calls it the RFC's pointer without provenance.
+
+The relation has no world. It is the instance for one model (C6). For
+C36 the same shape is expected, with the target's provenance read under
+the answers of the angel (`pr = nil_prov \/ subst w pr' = pr`), of which
+this is the case with no variables; that is a guess and nothing checks
+it.
+
+Next: the stage of the memory over `ptr_refine`, which was done at
+equality. It needs that an access, a `free` and a call through a
+pointer with `nil_prov` are undefined in the source; this was not
+checked against the handlers, nor was the wildcard allocation id, which
+`access_allowed` admits for every provenance. Then instructions, after
+`I2FInstr.v` and `I2FDenotation.v`; then the handlers and the top
+level, with C26. The answers the memory gives are asked at their type
+(`ref_to`), for a load, an allocation, a conversion and a bounds check:
+the handlers will have to supply it.
+
+Two things left from this stage. The pairs of programs that were run
+by hand for the repairs of `freeze` and `inbounds` are not tests yet:
+they are in `notes/hand-run-pairs/` (untracked, with a README), and a
+test file with assertions is to be made of them. And the test suite
+was last run at `3e1dbb4a` (4171 of 4198, the 27 standing failures);
+the commits after it change theory files, notes and the laws of
+`ProvenanceTheory` with their proofs only, and it was not run again.
 
 **Every refinement relation has the target first** (2026-12-18). Before
 this the development had two conventions. The trees and the
@@ -1293,6 +1370,8 @@ the direction of an equation, about 45 places in 9,000 lines; and a
 meets first.
 
 Left for a pass on names, which Steve wants later and as one piece:
+`prov_join`, which is a meet (see "The relation on pointers"), with
+`prov_join_idem`, `prov_join_rep` and the two laws of absorption;
 the prefix `I2F_` (and `F2I_` would be no better, since neither model
 is translated to the other); `F2I_dvalue`, `F2I_Addr`, `F2I_FusedS`
 and `F2I_EOU`, which are now other names for the same relations; the
