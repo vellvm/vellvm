@@ -257,6 +257,9 @@ Section I2F.
   Ltac pure_base L :=
     apply F2I_pure_to_semantic, I2F_pure_base_to_pure;
     [exact L | apply F2I_targs_snd_flip; assumption].
+  Ltac pure_base_sig L :=
+    apply F2I_pure_to_semantic, I2F_at_sig, I2F_pure_base_to_pure;
+    [exact L | apply F2I_targs_snd_flip; assumption].
 
   Lemma F2I_handle_intrinsics A B (e : @IntrinsicE PF A) (f : @IntrinsicE PI B) :
     @ask_Intrinsic dl _ _ e f ->
@@ -281,9 +284,9 @@ Section I2F.
       try exact PASS.
     - apply F2I_pure_to_semantic, I2F_at_sig, I2F_llvm_int_intrinsic, F2I_targs_snd_flip.
       exact Hargs.
-    - pure_base (@I2F_llvm_fabs dl).
-    - pure_base (@I2F_llvm_maxnum dl).
-    - pure_base (@I2F_llvm_minimum dl).
+    - pure_base_sig (@I2F_llvm_fabs dl).
+    - pure_base_sig (@I2F_llvm_maxnum dl).
+    - pure_base_sig (@I2F_llvm_minimum dl).
     - pure_base (@I2F_llvm_vellvm_internal_throw dl).
     - pure_base (@I2F_llvm_assume dl).
     - apply F2I_llvm_va_start; auto.

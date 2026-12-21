@@ -329,6 +329,31 @@ Definition sig_reduce : intrinsic_sig :=
     | _, _ => false
     end.
 
+(* [float] or [double]: the floating-point types the intrinsics are defined
+   at; [true] for [double] *)
+Definition sig_fp (t : dtyp) : option bool :=
+  match t with
+  | DTYPE_Base (DTYPE_FP FP_float) => Some false
+  | DTYPE_Base (DTYPE_FP FP_double) => Some true
+  | _ => None
+  end.
+
+(* [T (T)], at [float] or [double] *)
+Definition sig_fp_unary : intrinsic_sig :=
+  fun t tys =>
+    match sig_fp t, List.map sig_fp tys with
+    | Some r, [Some a] => Bool.eqb r a
+    | _, _ => false
+    end.
+
+(* [T (T, T)], at [float] or [double] *)
+Definition sig_fp_binary : intrinsic_sig :=
+  fun t tys =>
+    match sig_fp t, List.map sig_fp tys with
+    | Some r, [Some a; Some b] => Bool.eqb r a && Bool.eqb a b
+    | _, _ => false
+    end.
+
 (** The intrinsics with a built-in semantics.  An overloaded intrinsic is one
     family, whatever its type mangling: [llvm.fabs.f32] and [llvm.fabs.f64]
     are both [Intr_fabs]. *)
@@ -549,6 +574,8 @@ Section Intrinsics.
       match args with
       | [DVALUE_Float d] => retr (DVALUE_Float (Float32.abs d))
       | [DVALUE_Double d] => retr (DVALUE_Double (Float.abs d))
+      (* LANGREF: a poison operand makes the result poison *)
+      | [DVALUE_Poison] => retr DVALUE_Poison
       | _ => raise_error "llvm.fabs got incorrect / ill-typed inputs"
       end.
 
@@ -606,6 +633,7 @@ Section Intrinsics.
       match args with
       | [DVALUE_Float a; DVALUE_Float b] => retr (DVALUE_Float (Float32_maxnum a b))
       | [DVALUE_Double a; DVALUE_Double b] => retr (DVALUE_Double (Float_maxnum a b))
+      | [DVALUE_Poison; _] | [_; DVALUE_Poison] => retr DVALUE_Poison
       | _ => raise_error "llvm.maxnum got incorrect / ill-typed inputs"
       end.
 
@@ -638,6 +666,7 @@ Section Intrinsics.
       match args with
       | [DVALUE_Float a; DVALUE_Float b] => retr (DVALUE_Float (Float32_minimum a b))
       | [DVALUE_Double a; DVALUE_Double b] => retr (DVALUE_Double (Float_minimum a b))
+      | [DVALUE_Poison; _] | [_; DVALUE_Poison] => retr DVALUE_Poison
       | _ => raise_error "llvm.minimum got incorrect / ill-typed inputs"
       end.
 
@@ -772,9 +801,12 @@ Section Intrinsics.
     : option semantic_function :=
     match fam with
     | Intr_int sg f => Some (pure_to_semantic (at_sig sg t tys (llvm_int_intrinsic f t)))
-    | Intr_fabs => Some (pure_base_to_semantic llvm_fabs)
-    | Intr_maxnum => Some (pure_base_to_semantic llvm_maxnum)
-    | Intr_minimum => Some (pure_base_to_semantic llvm_minimum)
+    | Intr_fabs =>
+        Some (pure_to_semantic (at_sig sig_fp_unary t tys (pure_base_to_pure llvm_fabs)))
+    | Intr_maxnum =>
+        Some (pure_to_semantic (at_sig sig_fp_binary t tys (pure_base_to_pure llvm_maxnum)))
+    | Intr_minimum =>
+        Some (pure_to_semantic (at_sig sig_fp_binary t tys (pure_base_to_pure llvm_minimum)))
     | Intr_throw => Some (pure_base_to_semantic llvm_vellvm_internal_throw)
     | Intr_assume => Some (pure_base_to_semantic llvm_assume)
     | Intr_va_start => Some llvm_va_start
