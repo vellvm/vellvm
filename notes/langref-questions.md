@@ -155,10 +155,79 @@ by `store`.
 *What Vellvm does.* Any bit refines a poison bit (`bit_refine`,
 series V). The consequence, that the target may expose provenance
 where the source has poison, is an open question of the implementation
-plan, for C36. Whether `freeze` of a poison bit may produce a pointer
-bit was not decided here.
+plan, for C36.
 
-*Established:* the LangRef and the paper were read on 2026-12-18. The
+*`freeze` of a poison bit.* The LangRef, under `freeze`: "Values of
+the byte type are frozen on a per-bit basis." It does not say what a
+frozen poison bit becomes; the paper's "a non-det non-poison bit" was
+first read here as an integer bit, and `freeze` drew an integer and
+took its bits. With that reading `freeze` is not monotone for the
+relation above. Two programs show it; they differ in one line.
+
+The source:
+
+```llvm
+define i32 @main() {
+  %q = alloca i32
+  %p = alloca i64
+  store i8 7, ptr %p
+  %b = load b64, ptr %p
+  %f = freeze b64 %b
+  %i = bitcast b64 %f to i64
+  %c = icmp eq i64 %i, 12345
+  br i1 %c, label %t, label %e
+t:
+  ret i32 1
+e:
+  ret i32 0
+}
+```
+
+The target is the same with `store ptr %q, ptr %p` before the store
+of the `i8`. Up to the load the target refines the source: the store
+that was added puts bytes of a pointer where the source's slot is not
+initialized. The value loaded has, in its 56 high bits, poison in the
+source and bits 8 to 63 of `%q` in the target, and these are related,
+since any bit refines a poison bit. After `freeze` the source has
+integer bits there, those of the integer drawn, and the target, which
+had no poison bit, has what it had. A pointer bit against an integer
+bit is no case of `bit_refine`: related operands, results that are not
+related.
+
+What the two programs do does not differ. Both were run and both
+return 0; and in a variant of the target that returns `%i` xor
+`ptrtoint ptr %q`, the result is 35, so that the cast of pointer bits
+to an integer gives the bits of the address, and the source can draw
+the integer that agrees with the target. No pair of programs was found
+whose behaviours differ. It is the relation on the values in between
+that fails, and a proof of monotonicity goes through it.
+
+Two repairs were considered. The first leaves `freeze` alone and adds
+a case to `bit_refine`: a pointer bit refines the integer bit that its
+address has at that index. Every lemma about bytes and every operation
+on byte values would have to be checked against the new case, and none
+was; a cast of integer and pointer bits together to a pointer is one
+place where it may fail. The second leaves the relation alone and
+changes `freeze`: for the poison bits it draws a byte value in place
+of an integer, of the same width, and bit `i` of it takes the place of
+poison bit `i`. The value drawn is one that `freeze` may give to
+poison at the byte type: no poison bit, and its pointer bits are those
+of pointers without provenance. The source can then draw the bit of
+the pointer without provenance at the address of the target's pointer,
+and what is asked of the relation on pointers is what `freeze` of a
+poison pointer asks already, that a pointer refines the pointer
+without provenance at its address.
+
+*Decided* (Steve, 2026-12-21): the second. In Vellvm `freeze` of a
+poison bit may give a pointer bit, of a pointer without provenance;
+the frozen byte value with a poison bit agrees with the frozen poison
+of a byte type, which could be a byte of a pointer before. It is the
+literal reading of the paper's figure. The interpreter draws the byte
+value of zeros, as it drew the integer zero.
+
+*Established:* the two programs and the variant were run in the
+interpreter on 2026-12-19, before the change to `freeze`, and not
+since. The LangRef and the paper were read on 2026-12-18. The
 copy of Alive2 read is `~/Research/alive2` at `fcf72f8` (2020-11-18),
 older than the byte type; its present code was not read.
 

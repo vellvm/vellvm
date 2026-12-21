@@ -1079,8 +1079,172 @@ poison, which the bounds check asks for.
 The suite is unchanged by the three (4171 of 4198, the same 27
 failures); they have no tests of their own.
 
-Next: the three hypotheses, `gep_same_or_poison` and `freeze_mono`
-first, and then `ExpMonotone.v` moves into `Theory/`; then
+*The three hypotheses, as far as they went* (2026-12-19, in the draft,
+after the commits above).
+
+- `gep_same_or_poison` is proved (`eval_gep_same_or_poison`), from
+  `gep_steps_mono` and `refine_idxs`: a pointer of the source is the
+  pointer of the target, and a walk of the source that gives steps has
+  the target's indices equal.
+- `freeze_mono` is false with pointers related by equality. Where the
+  source has poison at `ptr`, `freeze` draws a pointer without
+  provenance (`draw_ok`, after the LangRef's "a non-dereferenceable
+  pointer"); the target may hold a pointer with provenance there, which
+  `freeze` returns as it is; and no pointer the source can draw is equal
+  to it. The same for a byte value with pointer bits. The behaviour is
+  not at fault: a pointer with provenance does everything the pointer
+  without it does, and more where that one is undefined. What is too
+  strict is the relation. It needs a pointer to refine the pointer
+  without provenance at its address, which is a clause for provenance,
+  the question already open for C36 (the target may hold provenance
+  where the source holds poison). Until that is decided `freeze_mono`
+  stays a hypothesis, and the relations of
+  `Theory/DenotationRelations.v`, which fix equality, will have to take
+  the relation on pointers as a parameter, as the lemmas about the
+  operations do. The stage of the memory was done at equality and uses
+  it (`refine_pointer_inv`).
+- `bitcast_mono` is not started. Its first half is
+  `dvalue_to_memory_bytes_mono` and `read_memory_bytes_mono`, which
+  takes `RP_bytes` and well-formed bytes of the source. Its second
+  half, that what is read has the type, is
+  `memory_bytes_to_dvalue_has_dtyp`, for a `serializable` type only: it
+  leaves out `iptr`, which is readable.
+
+*The relations take the relation on pointers as a parameter* (Steve's
+decision, 2026-12-19; in the working tree, not committed).
+`Theory/DenotationRelations.v` has `RP` as a variable of its section,
+and the facts of reflexivity take `RP_refl`. Two questions of the
+memory changed with it, since they named the same pointer on both
+sides: the base of a bounds check and the argument of `Seal` are
+related by `vref`, where they were equal. The draft proof for
+expressions is over `RP` with three hypotheses, `RP_refl`, `RP_addr`
+and `RP_int_to_ptr`, and still has nothing admitted.
+
+What is owed for it. `freeze_mono`, under one more hypothesis on `RP`:
+every pointer refines some pointer without provenance
+(`forall p', exists q, ptr_no_provenance q = true /\ RP p' q`). The
+proof has a unary part that the two-model proof did not need: where the
+source has poison, the target's `freeze` is any tree of draws, and each
+of its results has to be matched by one draw of the source, the result
+with its provenance taken off; that this is a value `draw_ok` accepts
+goes into the canonical forms of the byte values (two pointers of one
+address and different provenances become one). And the stage of the
+memory, which was done at equality (`refine_pointer_inv`), is to be
+redone for `RP`: an access through a pointer of the source that is not
+the target's has to be undefined in the source. One thing was checked
+by a run: `getelementptr inbounds` from the pointer that `freeze` gives
+poison answers poison, as it does past the bounds of a real object.
+
+*`freeze` of a byte value, bit by bit* (2026-12-19; found on starting
+the proof, open). The hypothesis above is not enough. Where the source
+has a byte value with a poison bit and the target a pointer bit in its
+place, the source's `freeze` puts an integer bit there, bit `i` of the
+integer it draws, and the target keeps its pointer bit; `bit_refine`
+relates a pointer bit to a pointer bit or to poison only, so the two
+results are not related, whatever `RP` is. The behaviour is again not
+at fault, as far as one run shows: a `bitcast` of pointer bits to an
+integer gives the bits of the address (a pair of programs,
+`store ptr %q` under a `store i8 7`, loaded at `b64`, frozen and cast,
+ends the same on both sides), so the source can draw the integer that
+agrees. Two repairs, for Steve to choose: a clause of `bit_refine`, a
+pointer bit refines the integer bit of its address at that index; or
+`freeze` draws a byte value for the poison bits, so that the source
+can draw the bit of the pointer without provenance. This is question 6
+of `langref-questions.md`, which left it undecided. The draft has the
+rules for the part of the target alone (`FreezeMonotone.v`, `tgt_all`)
+and no more.
+
+*Decided* (Steve, 2026-12-21): the second, and it is in the working
+tree, not committed. `freeze_bits` takes the bits to fill with,
+`freeze_mixed_bits` may now give a `BYTE_Pointer` (the poison bits may
+be filled with the missing bits of the one pointer), and `freeze_base`
+draws at `b sz`. The two-model lemmas were repaired
+(`I2F_freeze_bits`; `I2F_draw_fill` and `I2F_freeze_mixed_bits`, now
+in `I2FFreeze.v`). The tree builds and the suite is as before,
+4171/4198 with the 27 standing failures. Question 6 of
+`langref-questions.md` has the two programs, the two repairs and the
+decision.
+
+*A pointer without provenance is in bounds of everything* (2026-12-21,
+on Steve's question; open). Monotonicity fails at a use of the pointer
+that `freeze` gives, and a pair of programs was run that shows it. Both
+store `%o`, a pointer 1000 bytes past an `i32`, into a slot; the source
+then stores `i8 poison` over its first byte. Both load the slot at
+`b64`, freeze, cast to `ptr`, take `getelementptr inbounds i8, ..., 1`
+and branch on a comparison of the result with null. The target has
+`%o` back, with its provenance, out of the bounds of its object: the
+`getelementptr` is poison and the branch is undefined. The source has
+integer bits in the first byte, so the cast gives the pointer without
+provenance at that address; the bounds check finds no object for it,
+checks nothing (`InBounds` in `Implementations/Memory.v`, "no single
+live object: nothing to check against"), and the program returns 0.
+The source is defined and the target is not. It does not depend on the
+change to `freeze` of this date: the integer bits are what the earlier
+`freeze` gave too. The LangRef asks that the base be in bounds of "the
+allocated object that it is based on" when an index is not zero; a
+pointer based on no object is then not in bounds, and the repair that
+follows it is poison there. A second departure was seen on the way:
+with all indices zero the LangRef has every pointer in bounds, and
+Vellvm answers poison for a base out of the bounds of its object
+(`freeze ptr %o` against `freeze ptr poison`, `inbounds` by 0: the
+target is undefined and the source returns).
+
+*Both repaired* (approved by Steve, 2026-12-21; in the working tree,
+not committed). `gep_stays` (`Operations/Gep.v`): no step moves the
+pointer, which is the test already made for a null base;
+`gep_in_bounds` holds where it does. `InBounds` on a pointer with no
+object on record answers poison if the pointer has no provenance
+(`ptr_no_provenance`) and some step moves it; for the wildcard, a
+provenance of several objects, and an object whose record is gone it
+checks nothing, as before. The test is on offsets, where the LangRef
+says "all-zero indices": an index that is not zero at a type of size
+zero is taken not to move the pointer. Proofs repaired:
+`tgt_inbounds`, `src_inbounds_poison` and the case of
+`handle_memoryM_mono`; `I2F_gep_in_bounds`, new `I2F_gep_stays` and
+`I2F_ptr_no_provenance_eq` (the two models agree on the test, where
+one direction was proved), and the case of `I2F_handle_memoryM`. The
+tree builds; the suite is as before, 4171/4198. The pairs were run
+again: the first now has poison at the branch on both sides; the
+second returns on both sides (1 in the source, which draws null, and 0
+in the target; the source may draw the pointer at the target's
+address). Other uses of a pointer without provenance (an access of
+size zero, `free`, the comparisons) were not looked at.
+
+*`freeze_mono` is proved* (2026-12-21, in the draft,
+`FreezeMonotone.v`; nothing admitted, and `Print Assumptions` shows the
+axioms of the library only). It takes one hypothesis on `RP`,
+`RP_strip`: for every pointer, `int_to_ptr` at its address with
+`nil_prov` returns a pointer, and the pointer refines that one. Where
+the source has poison the target's `freeze` runs alone (`tgt_all`: a
+tree with no event, whose every result satisfies a predicate), and
+gives a value of the type without poison; the source then draws that
+value with the provenance taken off (`strip`), which `draw_ok` accepts
+and which the target's value refines. For a byte value with poison
+bits the source draws the stripped value of the target's result and
+fills its poison bits from it. The canonical form after stripping is
+that of `freeze_mixed_bits` with nothing to fill, so the facts about it
+(its bits are the bits given; it is a value of the byte type) serve
+both. The expression theorem now uses it and takes `bitcast_mono`
+only, with `RP_refl`, `RP_addr`, `RP_int_to_ptr` and `RP_strip` on
+`RP`. Both drafts compile after the changes of this date.
+
+*`bitcast_mono` is proved, and the expression theorem has no
+hypothesis left but those on `RP`* (2026-12-21, in the draft,
+`BitcastMonotone.v`). The two halves are `dvalue_to_memory_bytes_mono`
+and `read_memory_bytes_mono`, with the bytes of both sides well formed
+(`dvalue_to_memory_bytes_wf`); `RP_nil` follows from `RP_refl`, and
+`RP_bytes` stays a hypothesis on `RP`. That what is read is a value of
+the type was in the tree for the `serializable` types only; the draft
+has it for every readable type (`read_typed`, the same proof with
+`iptr` added at the base), and it belongs beside
+`memory_bytes_to_dvalue_has_dtyp` when the drafts move. So
+`denote_exp_mono` holds for every `RP` with `RP_refl`, `RP_addr`,
+`RP_int_to_ptr`, `RP_bytes` and `RP_strip`; no such `RP` has been
+given yet (equality fails `RP_strip`), which is for C36.
+
+Next: the three drafts move into `Theory/`, with Steve's leave; the stage
+of the memory over `RP`; and then `ExpMonotone.v` moves into `Theory/`;
+then
 instructions, after `I2FInstr.v` and `I2FDenotation.v`; then the
 handlers and the top level, with C26. The answers the memory gives are
 asked at their type (`ref_to`), for a load, an allocation, a conversion
