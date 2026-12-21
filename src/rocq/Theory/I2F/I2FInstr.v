@@ -139,10 +139,7 @@ Section I2F.
   Proof.
     intros H. unfold assert_attrs_dereferenceable.
     destruct (find_option attr_dereferenceable attrs) as [[] |];
-      inversion H as [vb vb' HB | |]; subst;
-      try (inversion HB; subst); cbn -[assert_dereferenceable];
-      try (cret; exact I).
-    apply F2I_assert_dereferenceable. exact H.
+      [apply F2I_assert_dereferenceable; exact H | cret; exact I].
   Qed.
 
   Lemma F2I_assert_load_dereferenceable md v w msg :

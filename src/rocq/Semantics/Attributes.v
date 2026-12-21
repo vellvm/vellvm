@@ -358,15 +358,18 @@ Section MemoryChecks.
     end.
 
   (** The memory part of the [dereferenceable(n)] and
-      [dereferenceable_or_null(n)] attributes, on a pointer.  (A poison value
-      under [dereferenceable] is already UB through the [noundef] it
-      implies.) *)
+      [dereferenceable_or_null(n)] attributes.  Poison is undefined under
+      both, as under the load metadata and the [llvm.assume] bundles of
+      these names.  Under [dereferenceable] it is so already, through the
+      [noundef] it implies; the LangRef does not say it of
+      [dereferenceable_or_null], but to let poison pass is not monotone:
+      a pointer in its place that is not dereferenceable is undefined. *)
   Definition assert_attrs_dereferenceable (attrs : list param_attr) (v : dvalue) (msg : string)
     : ctree E B unit :=
-    match find_option attr_dereferenceable attrs, v with
-    | Some (or_null, n), DVALUE_Base (DVALUE_Pointer _) =>
+    match find_option attr_dereferenceable attrs with
+    | Some (or_null, n) =>
         assert_dereferenceable or_null (Z.to_N (denote_int_syntax n)) v msg
-    | _, _ => ret tt
+    | None => ret tt
     end.
 
   (** A load's [!dereferenceable] / [!dereferenceable_or_null] metadata, on
