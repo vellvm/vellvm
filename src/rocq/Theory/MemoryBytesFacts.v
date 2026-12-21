@@ -4052,6 +4052,108 @@ Section MemoryByteFacts.
       apply DVALUE_Array_typ; [apply serializable_NO_VOID, HS | exact Ep | exact HF | exact HL].
   Qed.
 
+  (** The same at every readable type.  The [serializable] types leave
+      out [iptr], which does not round-trip; the reader of the semantics
+      ([read_memory_bytes]) reads at every [dtyp_readable] type, and what
+      it returns is a value of the type there too. *)
+  Lemma readable_NO_VOID : forall dt, dtyp_readable dt = true -> NO_VOID dt.
+  Proof.
+    induction dt as [db | pk dts IH | vv sz t IHt]; cbn [dtyp_readable NO_VOID].
+    - destruct db; cbn; auto; discriminate.
+    - unfold FORALL; revert IH; induction dts as [| t ts IHts]; cbn; auto.
+      intros IH [Ht Hts]%andb_prop; split.
+      + apply (IH t (or_introl eq_refl)), Ht.
+      + apply IHts; [intros u INu; apply IH; now right | exact Hts].
+    - auto.
+  Qed.
+
+  Lemma memory_bytes_to_dvalue_base_readable_has_dtyp : forall dt dbs v,
+      dtyp_base_readable dt = true ->
+      Forall memory_byte_wf dbs ->
+      (N.of_nat (List.length dbs) <= store_size_dtyp (DTYPE_Base dt))%N ->
+      memory_bytes_to_dvalue_base dbs dt = ret v ->
+      dvalue_has_dtyp (DVALUE_Base v) (DTYPE_Base dt).
+  Proof.
+    intros dt dbs v HR HW HL H.
+    destruct dt as [sz | | | | fp | | | | | | sz]; cbn in HR; try discriminate.
+    2: { cbn [memory_bytes_to_dvalue_base] in H. unfold absorb_pois, catch_pois in H.
+         destruct (map_monad memory_byte_to_Z dbs) as [| | | [zs |]]; cbn in H;
+           try discriminate.
+         - destruct (from_Z _); cbn in H; inversion H; subst. constructor; reflexivity.
+         - inversion H; subst. apply DVALUE_Poison_typ_agg; reflexivity. }
+    all: eapply memory_bytes_to_dvalue_base_has_dtyp; eauto; cbn; auto.
+    destruct fp; cbn in *; auto; discriminate.
+  Qed.
+
+  Lemma memory_bytes_to_dvalue_readable_has_dtyp : forall dt mb dv,
+      dtyp_readable dt = true ->
+      Forall memory_byte_wf mb ->
+      memory_bytes_to_dvalue mb dt = ret dv ->
+      dvalue_has_dtyp dv dt.
+  Proof.
+    induction dt as [db | pk dts IH | vv sz t IHt]; intros mb dv HS HW H.
+    - cbn [memory_bytes_to_dvalue] in H.
+      destruct (memory_bytes_to_dvalue_base (take (store_size_dtyp (DTYPE_Base db)) mb) db)
+        as [| | | v] eqn:E; cbn in H; try discriminate.
+      inversion H; subst dv.
+      eapply memory_bytes_to_dvalue_base_readable_has_dtyp;
+        [exact HS | apply Forall_take_N, HW | apply take_length_le | exact E].
+    - rewrite read_struct_unfold in H.
+      destruct (poison_split mb) as [np rest]; destruct rest as [| b rest].
+      { cbn -[poison_of_dtyp] in H; inversion H.
+        apply poison_of_dtyp_has_dtyp, readable_NO_VOID, HS. }
+      destruct (read_struct_loop memory_bytes_to_dvalue np
+                  (if pk then None else Some (struct_alignment dts)) 0%N dts mb)
+        as [| | | vs] eqn:Ev; cbn in H; try discriminate.
+      inversion H; subst dv; clear H.
+      unfold canonicalize_agg.
+      destruct (agg_is_poison (DTYPE_Struct pk dts) vs) eqn:Ep;
+        [apply DVALUE_Poison_typ_agg, (agg_is_poison_nonempty _ _ Ep) |].
+      apply DVALUE_Struct_typ; [exact Ep |].
+      cbn [dtyp_readable] in HS. rewrite forallb_forall in HS.
+      eapply read_struct_loop_has_dtyp; [| | exact HW | exact Ev].
+      + intros u Hu mb' v' HW' H'.
+        eapply IH; [exact Hu | apply HS, Hu | exact HW' | exact H'].
+      + intros u Hu; apply readable_NO_VOID, HS, Hu.
+    - rewrite read_array_unfold in H.
+      destruct (poison_split mb) as [np rest]; destruct rest as [| b rest].
+      { cbn -[poison_of_dtyp] in H; inversion H.
+        apply poison_of_dtyp_has_dtyp, readable_NO_VOID, HS. }
+      destruct (packed_vector_type (DTYPE_Array vv sz t)) as [[tb m] |] eqn:EP.
+      { destruct (packed_vector_type_Some _ EP) as (sz1 & Edt & Htb & Hm).
+        inversion Edt; subst; clear Edt.
+        cbn in H; inversion H; subst dv; clear H.
+        unfold packed_vector_elts; rewrite reader_bits_fwd.
+        pose proof (@get_bits_fwd_length mb (sz1 * Npos m) HW) as Lg.
+        destruct (@packed_bits_to_elts_has_dtyp tb m (N.to_nat sz1)
+                    (get_bits_fwd (sz1 * Npos m) mb) Htb Hm ltac:(lia)) as [HF HL].
+        unfold canonicalize_agg.
+        match goal with |- context [agg_is_poison ?d ?l] =>
+          destruct (agg_is_poison d l) eqn:Ep end;
+          [apply DVALUE_Poison_typ_agg, (agg_is_poison_nonempty _ _ Ep) |].
+        apply DVALUE_Array_typ; [apply (readable_NO_VOID _ HS) | exact Ep | exact HF | exact HL]. }
+      apply EOU_bind_ret_inv in H as (elts & Ee & H).
+      cbn in H; inversion H; subst dv; clear H.
+      assert (HR : forall mb' v', Forall memory_byte_wf mb' ->
+                     memory_bytes_to_dvalue mb' t = ret v' -> dvalue_has_dtyp v' t)
+        by (intros mb' v' HW' H'; eapply IHt; eauto).
+      destruct (@read_array_loop_has_dtyp memory_bytes_to_dvalue _ _ t _ _ mb elts HR
+                  (readable_NO_VOID _ HS) HW Ee)
+        as [HF HL].
+      unfold canonicalize_agg.
+      destruct (agg_is_poison (DTYPE_Array vv sz t) elts) eqn:Ep;
+        [apply DVALUE_Poison_typ_agg, (agg_is_poison_nonempty _ _ Ep) |].
+      apply DVALUE_Array_typ; [apply (readable_NO_VOID _ HS) | exact Ep | exact HF | exact HL].
+  Qed.
+
+  Lemma read_memory_bytes_has_dtyp dt mb dv :
+    Forall memory_byte_wf mb -> read_memory_bytes mb dt = ret dv -> dvalue_has_dtyp dv dt.
+  Proof.
+    intros HW H. unfold read_memory_bytes in H.
+    destruct (dtyp_readable dt) eqn:R; cbn [negb] in H; [| discriminate].
+    eapply memory_bytes_to_dvalue_readable_has_dtyp; eauto.
+  Qed.
+
   (** Reading is idempotent: what one read loses (poison bits that poison a
       whole value, padding, provenance read at an integer type, ...) stays
       lost, and nothing more is lost by writing the value back and reading
