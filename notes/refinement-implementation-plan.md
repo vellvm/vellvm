@@ -1368,11 +1368,13 @@ the failing `Seal` have no tests of their own.
 Still stated for equal arguments, as before this stage: the lifetime
 markers, `memcpy`, `memmove`, `memset` and `malloc`.
 
-*Instructions: begun, and five places where the statement fails*
+*Instructions: begun, and six places where the statement failed*
 (2026-12-21; a draft, `notes/denotation-draft/InstrMonotone.v`,
 untracked, compiled from `src/` with
-`rocq compile -R rocq Vellvm ../notes/denotation-draft/InstrMonotone.v`;
-nothing in the tree is changed). The draft has the rules of `mono_cfg`
+`rocq compile -R rocq Vellvm ../notes/denotation-draft/InstrMonotone.v`).
+This paragraph and the list after it are the state before the repairs;
+"Where the instructions stand" below is the state after them, and the
+place to resume from. The draft had the rules of `mono_cfg`
 (those of `mono_top`, and `mono_withCall`), the events of
 instructions, and the cases that hold as the semantics stands: every
 instruction but `load`, `cmpxchg`, `atomicrmw` and `va_arg`, every
@@ -1452,23 +1454,19 @@ item 4).
   which is not built in canonical form, has `test_at` and not
   `ref_to`. `assert_typed_mono`, `literal_mono` and
   `array_literal_ref` are stated with it. `cmpxchg`, `atomicrmw` and
-  `va_arg` still compute with an answer that is not tested; they are
-  to get `assert_typed`, which is not done.
+  `va_arg` compute with an answer, and "the same value" is not enough
+  there, since the other operand may differ; they test what they load
+  with `assert_typed` (`299ce16b`). The value that `va_arg` returns is
+  written to a local as it is, and is not tested.
 - 5, `indirectbr` fails where the address of a listed block is not a
   pointer; `indirectbr_target` takes addresses, not options.
 
 The tree builds in full (`make rocq`); the suite passes 4171 of 4198,
-the count of the baseline. The repairs of 1, 3 and 5 have no tests of
-their own yet. `check_call_result` and `check_call_return` still take
-the arguments of the call, which nothing reads now; to drop the
-parameter is a mechanical change through the two-model proofs.
-
-The draft follows: a block's result is related with its type
-(`tv_rel`), and it compiles against the tree.
+the count of the baseline.
 
 *A sixth: `dereferenceable_or_null` on poison* (2026-12-21; run, and
-repaired on Steve's word; in the working tree, not committed). `dereferenceable` counts as `noundef`, so poison under it
-is undefined; `dereferenceable_or_null` does not, and
+repaired on Steve's word, `d07ec3d7`). `dereferenceable` counts as
+`noundef`, so poison under it is undefined; `dereferenceable_or_null` does not, and
 `assert_attrs_dereferenceable` checks pointers only. So a call that
 passes poison under `dereferenceable_or_null(8)` returns, and with a
 pointer out of bounds in its place it is undefined (`don_poison.ll`,
@@ -1482,18 +1480,83 @@ only, so poison is undefined and a value that is not a pointer is a
 failure. Both programs of the pair are undefined now, and the suite
 passes 4171 of 4198 as before. It has no test of its own.
 
-Seen for the stage of the handlers: the answer of a bounds check is
-asked at `ref_to` of the type of pointers, and the question gives the
-two results related with no type (`vref r1 r2`), so a handler that
-answers with them cannot supply it.
+*Where the instructions stand* (2026-12-21, at `299ce16b`; the place
+to resume from). Every definition change that the stage is known to
+need is committed; the tree builds in full and the suite passes 4171
+of 4198. What is left is proof, in the draft, which compiles against
+the tree with nothing admitted and three hypotheses of its section.
+When the proof is whole it moves into `Theory/`, the rules of
+`mono_cfg` to `DenotationRules.v` and the rest to a new
+`InstrMonotone.v`, as the drafts for expressions did.
 
-Next: the attributes
-(`H_apply_attrs`, `H_bundles`, and `check_call_return` at the new
-`ref_to`), the five cases left out, and the
-function and the knot after `I2FDenotation.v`; then the handlers and
-the top level, with C26. The answers the memory gives are
-asked at their type (`ref_to`), for a load, an allocation, a conversion
-and a bounds check: the handlers will have to supply it.
+What the draft has: the rules of `mono_cfg` and `mono_withCall`;
+`denote_exp'_mono`; one lemma for each event of an instruction;
+`denote_call_args_mono`; the alignment tests on an address of the
+source that is not poison (`assert_aligned_to_mono`,
+`assert_access_alignment_mono`); `denote_instr_mono` for the
+instructions that `instr_ok` accepts; `denote_terminator_mono` for
+those that `term_ok` accepts; the phi nodes; and, from a hypothesis for
+every instruction and terminator, code, blocks, `denote_ocfg_map_mono`
+and `denote_cfg_map_mono`. A block's result is related by `blk_rel`,
+which is equality of the blocks or `tv_rel`: the same type, and
+`ref_to` at it.
+
+What is owed, in the order to take it.
+
+1. *The attributes on values.* `value_attrs_poison` and
+   `value_metadata_range` keep `vref` (after `I2FAttributes.v`, with
+   `RP_addr` where an address is compared) and keep the type; then
+   `apply_value_attrs` at `vat`, which needs that a value that refines
+   a well-defined one is well defined. `canonicalize_array_mono`,
+   `canonicalize_struct_mono` and the two `_typed` lemmas of
+   `OperationTyped.v` serve `nofpclass` and the vector case of
+   `!range`.
+2. *The checks that read memory.* `assert_dereferenceable` on values
+   that refine (poison of the source is undefined, a pointer has the
+   address of the target's, anything else fails on both sides); then
+   `apply_attrs` at `vat`, which is `H_apply_attrs`, and the operand
+   bundles, which is `H_bundles`, after `F2I_denote_operand_bundles`.
+3. *`check_call_return` at `ref_to`,* which replaces `H_call_return`:
+   from `ret_to dt r' r`, the result is `ret_to dt`. Where the answers
+   are related at the type, it is 1 and 2. Where they are the same
+   value the pure part is the same computation on both sides, and the
+   memory part is `assert_dereferenceable` on one value. The same
+   split serves the metadata of a `load`.
+4. *The five cases left out:* `load`, `cmpxchg`, `atomicrmw`, `va_arg`
+   and `indirectbr`. Each begins with the source's poison address
+   undefined; the three that compute go through `assert_typed_mono`
+   and `ref_to_test`, then the lemmas of `OperationMonotone.v` and
+   `OperationTyped.v`; `va_arg` needs `eval_gep_mono` and
+   `eval_gep_typed`; `indirectbr` reads its block addresses at `gref`,
+   and where the source's is a pointer the target's has its address.
+5. *The function and the knot,* after `I2FDenotation.v`:
+   `push_call_frame`, `run_exc` (`wsim_catch_ev`), the comparison of
+   the returned type, which is the same test on both sides, and
+   `mrecS` (`wsim_interp_mrecS_sum`). Then the handlers and the top
+   level, with C26.
+
+Three things the draft's proofs taught. A source that is undefined
+under a continuation is `mono_cfg_ub_bind`, and a source that returns
+at once is `mono_cfg_src_ret`; `mono_cfg_ub` and `mono_cfg_fail` apply
+to a bare `raiseUB` or `raise` only. A case with a call or a test in
+it wants `cbn -[...]` with the definition named, or `cbn` unfolds it
+past the lemma about it. And `ref_to_refl` no longer depends on
+`RP_refl`, so an abbreviation that passes it one argument too many
+fails with an error about a `dtyp`.
+
+Open for the stage of the handlers. The answers the memory gives are
+asked at `ref_to`, for a load, an allocation, a conversion and a
+bounds check, and `ref_to` now asks more: related at the type, or the
+same value. For a bounds check the question relates the two results
+with no type (`vref r1 r2`), so a handler that answers with them
+cannot supply it; the question may have to say `vat` at the type of
+pointers, which the denotation can give (`eval_gep_typed`). Whether
+each intrinsic can supply `ref_to` for its result was not looked at.
+
+Left over, none of it started: tests for the repairs of the returned
+type, the poison address, `indirectbr` and `dereferenceable_or_null`
+(the pairs are in `notes/hand-run-pairs/`); and the parameter of
+`check_call_result` and `check_call_return` that nothing reads.
 
 Two things left from this stage. The pairs of programs that were run
 by hand for the repairs of `freeze` and `inbounds` are not tests yet:
