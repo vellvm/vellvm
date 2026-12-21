@@ -71,12 +71,42 @@ on whether a marker will be executed on it later. Read as a rule of
 syntax ("an `alloca` that is the argument of some `lifetime.start` in
 the function"), it is definite, but the text does not say that.
 
-*What Vellvm does.* Not examined for this entry: what `Set_lifetime`
-and `alloca` take the initial state to be should be checked against
-both readings.
+*The consequence: the denotation of `alloca` is not local.* Under
+either reading, what an `alloca` does depends on something outside
+the instruction. If the object of an `alloca` with markers is dead
+from its allocation, then the state in which the instruction leaves
+the memory is fixed by the markers of the function, or by the ones
+that will run: a store through the result, before any marker, is
+undefined in a function that has a `lifetime.start` for it and defined
+in one that has none, and the two `alloca` instructions are the same
+text. A denotation that gives a meaning to each instruction by itself
+cannot say that. It would need the instruction to be told, from the
+syntax of the function around it, whether it has markers, which is a
+pass over the function before the denotation, or a well-formedness
+fact that the denotation takes as given (C51 has the clause that the
+argument of a marker is an `alloca`; this would be its converse, from
+the `alloca` to its markers).
+
+*What Vellvm does.* The denotation of `alloca` is local, and so
+follows neither reading where there are markers: an allocation makes
+its record alive (`mkAllocRecord ... true true false` in the
+allocation of `Implementations/Memory.v`), whether or not the function
+has a marker for it. An object is dead only between a `lifetime.end`
+and the next `lifetime.start`. `Set_lifetime` marks the record alive
+or dead and resets the bytes to poison in both cases, so that a load
+from a dead object is poison without a check at each read; a store to
+a dead object is undefined. The argument of a marker is checked when
+it runs: it must be poison, for which the marker does nothing, or a
+pointer with the provenance of a stack object, at its start, and
+anything else is a failure. The markers are therefore not monotone in
+their argument (at a pointer the bytes are reset, at poison nothing
+is), and the lemma about them is stated for equal arguments; that the
+argument is the `alloca` itself is to come from C51, and C36 needs it.
 
 *Established:* the two passages were read on 2026-12-18; the problem
-is an inference from them.
+is an inference from them. What Vellvm does was read from
+`Implementations/Memory.v` on 2026-12-21; no program with a store
+before its first `lifetime.start` was run.
 
 ## 3. A dead `ptrtoint` exposes, by the RFC, and `-O2` removes it
 

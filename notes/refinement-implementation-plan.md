@@ -1329,8 +1329,13 @@ relate `x' x`).
   `lifetime.start`. The LangRef can be read two ways (entry 2 of
   `langref-questions.md`): dead from its allocation if a marker will
   be executed on it, or dead only if the function has a marker for it.
-  What `Set_lifetime` and `alloca` take the initial state to be in
-  Vellvm was not checked against either reading.
+  *Checked 2026-12-21:* in Vellvm every allocation starts alive,
+  whether or not the function has a marker for it, so `alloca` follows
+  neither reading where there are markers. Under either reading the
+  denotation of `alloca` is not local: it depends on the markers of
+  the function. Entry 2 has the consequence and what a repair would
+  need (a pass over the function, or a clause of C51 from the `alloca`
+  to its markers). Not decided.
 - *Added 2026-12-18, for C36.* The target may hold provenance where the
   source holds poison, since any bit refines a poison bit. It may then
   also expose it, or let it escape to an external call, where the
