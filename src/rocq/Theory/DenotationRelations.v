@@ -220,17 +220,19 @@ Section Relations.
 
   (* The questions are those of [memE_refine] in the stage of the
      memory, at two result types, with the pointers related by [RP].
-     A value that is stored or converted is at the type of the event,
-     and so is the address that a bounds check is handed, which it gives
-     back; where the indices of a bounds check differ, the source's
-     address is poison already. *)
+     A value that is converted is at the type of the event, and so is
+     the address that a bounds check is handed, which it gives back;
+     where the indices of a bounds check differ, the source's address is
+     poison already.  A value that is stored is at the type of the
+     event, or is one value on both sides: the initial value of a
+     global at a type that has no values is not at its type. *)
   Definition ask_Memory [A B] (e : MemoryE A) (f : MemoryE B) : Prop :=
     match e, f with
     | MemPush, MemPush => True
     | MemPop, MemPop => True
     | Alloca k1 t1 n1 al1, Alloca k2 t2 n2 al2 => k1 = k2 /\ t1 = t2 /\ n1 = n2 /\ al1 = al2
     | Load t1 a1, Load t2 a2 => t1 = t2 /\ vref a1 a2
-    | Store t1 a1 v1, Store t2 a2 v2 => t1 = t2 /\ vref a1 a2 /\ vat t1 v1 v2
+    | Store t1 a1 v1, Store t2 a2 v2 => t1 = t2 /\ vref a1 a2 /\ ref_to t1 v1 v2
     | Conv c1 tf1 v1 tt1, Conv c2 tf2 v2 tt2 =>
         c1 = c2 /\ tf1 = tf2 /\ vat tf1 v1 v2 /\ tt1 = tt2
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
@@ -243,14 +245,15 @@ Section Relations.
     end.
 
   (* A value that the memory answers with is asked at its type: what is
-     loaded and what is allocated is written to a local as it is, and
-     what is converted and what a bounds check answers is tested by the
-     denotation, on both sides. *)
+     loaded is written to a local as it is, and what is converted and
+     what a bounds check answers is tested by the denotation, on both
+     sides.  An allocation is answered the same on both sides: the two
+     memories have the same objects at the same addresses. *)
   Definition ans_Memory [A B] (e : MemoryE A) (f : MemoryE B) : A -> B -> Prop :=
     match e in MemoryE A, f in MemoryE B return A -> B -> Prop with
     | MemPush, MemPush => fun _ _ => True
     | MemPop, MemPop => fun _ _ => True
-    | Alloca _ _ _ _, Alloca _ _ _ _ => ref_to (DTYPE_Base DTYPE_Pointer)
+    | Alloca _ _ _ _, Alloca _ _ _ _ => @Logic.eq dvalue
     | Load t _, Load _ _ => ref_to t
     | Store _ _ _, Store _ _ _ => fun _ _ => True
     | Conv _ _ _ t, Conv _ _ _ _ => ref_to t

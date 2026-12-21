@@ -371,8 +371,9 @@ Section Handlers.
     apply memM_angel_mono. pose proof (fs_mem HS) as Hm.
     destruct e, f; cbn in H; try contradiction;
       repeat match goal with H : _ /\ _ |- _ => destruct H end; subst;
+      try match goal with H : ref_to _ _ _ _ |- _ => destruct H as [H | H]; [| subst] end;
       (eapply mem_rel_mono;
-       [| eapply handle_memoryM_mono; [econstructor; eauto | exact Hm]]);
+       [| eapply handle_memoryM_mono; [solve [econstructor; eauto] | exact Hm]]);
       cbn; intros ? ? ? ? [? R]; (split; [assumption |]);
       first [exact I | exact R | left; exact R | right; exact R].
   Qed.

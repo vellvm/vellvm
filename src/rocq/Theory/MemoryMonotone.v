@@ -992,6 +992,21 @@ Section State.
     induction F; inversion W; subst; constructor; auto.
   Qed.
 
+  (* one value, stored at two addresses that refine *)
+  Lemma write_dvalue_same p' p dt v :
+    RP p' p ->
+    triple SR (write_dvalue p' dt v) (write_dvalue p dt v) (post (fun _ _ : unit => True)).
+  Proof.
+    intros Hp. unfold write_dvalue.
+    destruct (dvalue_to_memory_bytes dt v None) as [s | s | s | bs] eqn:E; cbn.
+    - intros ? ? ?. apply MR_err.
+    - intros ? ? ?. apply MR_oom.
+    - intros ? ? ?. apply MR_ub.
+    - pose proof (dvalue_to_memory_bytes_wf _ _ _ E) as W.
+      apply write_bytes_mono; [exact Hp |]. clear - W.
+      induction W; constructor; auto. split; [apply bv_refine_refl; apply ptr_refine_refl | assumption].
+  Qed.
+
   Lemma Free_mono p' p :
     RP p' p -> triple SR (Free p') (Free p) (post (fun _ _ : unit => True)).
   Proof.
@@ -1154,6 +1169,8 @@ Section State.
   | ME_Store t a' a v' v :
       dvalue_refine RP a' a -> dvalue_refine_at RP t v' v ->
       memE_refine (Store t a' v') (Store t a v)
+  | ME_Store_same t a' a v :
+      dvalue_refine RP a' a -> memE_refine (Store t a' v) (Store t a v)
   | ME_Conv c t v' v t' :
       dvalue_refine_at RP t v' v -> memE_refine (Conv c t v' t') (Conv c t v t')
   | ME_InBounds t a' a vs' vs r' r :
@@ -1278,7 +1295,7 @@ Section State.
     memE_refine e' e ->
     triple SR (handle_memoryM e') (handle_memoryM e) (post (res_refine e)).
   Proof.
-    intros H. destruct H as [| | k t n al | t a' a Ha | t a' a v' v Ha Hv | c t v' v t' Hv
+    intros H. destruct H as [| | k t n al | t a' a Ha | t a' a v' v Ha Hv | t a' a v Ha | c t v' v t' Hv
                             | t a' a vs' vs r' r Hr Hs | a' a Ha | a' a Ha]; cbn [res_refine].
     - apply ls_triple_unit, ls_Mempush.
     - apply ls_triple_unit, ls_Mempop.
@@ -1289,6 +1306,10 @@ Section State.
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
       destruct (refine_pointer_inv Ha) as (p' & -> & Hp).
       eapply mem_triple_mono; [| | apply write_dvalue_mono; eassumption]; auto.
+      intros ? [] ? [] [? _]. split; auto.
+    - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
+      destruct (refine_pointer_inv Ha) as (p' & -> & Hp).
+      eapply mem_triple_mono; [| | apply write_dvalue_same; eassumption]; auto.
       intros ? [] ? [] [? _]. split; auto.
     - now apply convert_impure_mono.
     - destruct Hr as (Hr & Tr' & Tr).

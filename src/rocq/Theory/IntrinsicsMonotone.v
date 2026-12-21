@@ -555,8 +555,9 @@ Section Intrinsics.
     vref a' a -> vat dt v' v ->
     mono_top unit_rel (store (E := Ev) (B := Br) dt a' v') (store (E := Ev) (B := Br) dt a v).
   Proof.
-    intros H H'. unfold store, CTree.trigger. apply mono_top_event; cbn; auto;
-      intros; try (exists tt); try exact I; auto.
+    intros H H'. unfold store, CTree.trigger. apply mono_top_event; cbn; auto.
+    - repeat split; auto. now left.
+    - intros; exists tt; auto.
   Qed.
 
   Lemma top_ub {X Y} (RR : rel X Y) (t : MCFGtop X) s :

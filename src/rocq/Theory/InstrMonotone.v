@@ -108,13 +108,21 @@ Section Instr.
     vref a' a -> vat dt v' v ->
     mono_cfg unit_rel (store (E := CFGEtop) (B := DrawB) dt a' v')
                       (store (E := CFGEtop) (B := DrawB) dt a v).
-  Proof. intros H H'. unfold store. cevent. intros; exists tt; auto. Qed.
+  Proof.
+    intros H H'. unfold store, CTree.trigger. apply mono_cfg_event; cbn; auto.
+    - repeat split; auto. now left.
+    - intros; exists tt; auto.
+  Qed.
 
   Lemma alloca_mono k dt n al :
     mono_cfg (ref_to (DTYPE_Base DTYPE_Pointer))
       (alloca (E := CFGEtop) (B := DrawB) k dt n al)
       (alloca (E := CFGEtop) (B := DrawB) k dt n al).
-  Proof. unfold alloca. cevent. intros x; exists x; apply ref_to_refl. Qed.
+  Proof.
+    unfold alloca, CTree.trigger. apply mono_cfg_event; cbn; auto.
+    - intros x; exists x; reflexivity.
+    - intros x ? <-. apply ref_to_refl.
+  Qed.
 
   Lemma intrinsic_mono dt f vs' vs va' va :
     targs vs' vs -> optp va' va ->
