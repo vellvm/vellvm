@@ -9,6 +9,7 @@ From Vellvm Require Import
   Params
   VellvmIntegers
   DynamicValues
+  MemoryBytes
   EOU
   LLVMEvents.
 
@@ -27,26 +28,40 @@ Section Freeze.
   (** ** Freezing a byte value
 
       LangRef ('freeze'): "Values of the byte type are frozen on a per-bit
-      basis."  Poison bit [i] becomes bit [i] of the arbitrary-but-fixed
-      integer [z]; integer and pointer bits are left alone, provenance
-      included. *)
-  Fixpoint freeze_bits (z : Z) (i : N) (bits : list memory_bit) : list memory_bit :=
+      basis."  Poison bit [i] becomes bit [i] of [fill], the bits of an
+      arbitrary-but-fixed byte value; integer and pointer bits are left
+      alone, provenance included.
+
+      The replacement is a bit of a byte value and not of an integer, so
+      that it may be a pointer bit: where the source of a refinement has
+      a poison bit the target may have a pointer bit, which [freeze]
+      leaves alone, and the source has to be able to choose the bit of
+      the pointer without provenance at that address
+      (notes/langref-questions.md, question 6). *)
+  Fixpoint freeze_bits (fill bits : list memory_bit) : list memory_bit :=
     match bits with
     | [] => []
-    | Bit_psn :: rest =>
-        Bit_bit (repr (if Z.testbit z (Z.of_N i) then 1 else 0)) :: freeze_bits z (1 + i) rest
-    | b :: rest => b :: freeze_bits z (1 + i) rest
+    | b :: rest =>
+        (match b, fill with
+         | Bit_psn, f :: _ => f
+         | _, _ => b
+         end) :: freeze_bits (tl fill) rest
     end.
 
   (* The frozen bits, re-canonicalised: once the poison is gone the byte is
-     a [BYTE_I] if every bit is an integer bit, and otherwise stays a
-     [BYTE_Mixed].  It cannot have become a [BYTE_Pointer] chunk: it still
-     has pointer bits, but at least one former poison bit is now an integer
-     bit. *)
-  Definition freeze_mixed_bits sz (z : Z) (bits : list memory_bit) : dvalue_bv sz :=
-    let bits' := freeze_bits z 0 bits in
+     a [BYTE_I] if every bit is an integer bit, a [BYTE_Pointer] if the
+     bits are one chunk of one pointer, and otherwise stays a
+     [BYTE_Mixed]. *)
+  Definition freeze_mixed_bits sz (fill bits : list memory_bit) : dvalue_bv sz :=
+    let bits' := freeze_bits fill bits in
     if forallb is_int_bit bits' then BYTE_I (repr (int_bits_to_Z bits'))
-    else BYTE_Mixed sz bits'.
+    else match bits' with
+         | Bit_ptr p j :: _ =>
+             if is_pointer_chunk sz bits'
+             then BYTE_Pointer sz p (j / Npos sz)
+             else BYTE_Mixed sz bits'
+         | _ => BYTE_Mixed sz bits'
+         end.
 
   (** ** The values [freeze] may choose
 
@@ -119,17 +134,17 @@ Section Freeze.
   Definition freeze_base {E B} `{DrawB -< B} `{FailureE -< E} `{OOME -< E} `{UBE -< E} (dt:dtyp) (dv : dvalue_base) : ctree E B dvalue :=
     match dv with
     | DVALUE_Poison => draw_value dt
-    (* bytes freeze per bit: draw the replacement bits as an integer of the
-       byte's width ([draw_value] only gives integers; the other case of
-       the match is unreachable) *)
+    (* bytes freeze per bit: draw the replacement bits as a byte value of
+       the same width ([draw_value] only gives byte values there; the
+       other case of the match is unreachable) *)
     | DVALUE_B sz (BYTE_Mixed bits) =>
         if existsb is_poison_bit bits then
-          x <- draw_value (DTYPE_I sz) ;;
-          let z := match x with
-                   | DVALUE_Base (DVALUE_I _ i) => unsigned i
-                   | _ => 0%Z
-                   end in
-          ret (DVALUE_Base (DVALUE_B sz (freeze_mixed_bits sz z bits)))
+          x <- draw_value (DTYPE_B sz) ;;
+          let fill := match x with
+                      | DVALUE_Base (DVALUE_B _ bv) => dvalue_bv_to_memory_bits bv
+                      | _ => []
+                      end in
+          ret (DVALUE_Base (DVALUE_B sz (freeze_mixed_bits sz fill bits)))
         else DVALUE_Base <$> ret dv
     | _ => DVALUE_Base <$> ret dv
     end.

@@ -162,16 +162,20 @@ Qed.
 (** ** Per-bit freeze of a byte value
 
     [freeze_base] freezes a [BYTE_Mixed] bit by bit ([freeze_mixed_bits]);
-    the replacement bits come from one [draw] at an integer type.  Related
+    the replacement bits are those of one [draw] at the byte type.  Related
     bit lists have the same shape bit for bit, so every test
-    [freeze_mixed_bits] makes comes out the same on both sides. *)
-Lemma I2F_freeze_bits z : forall bits bits' i,
+    [freeze_mixed_bits] makes comes out the same on both sides
+    ([I2F_freeze_mixed_bits], in I2FFreeze.v). *)
+Lemma I2F_freeze_bits : forall bits bits',
     Forall2 I2F_memory_bit bits' bits ->
-    Forall2 I2F_memory_bit (freeze_bits z i bits') (freeze_bits z i bits).
+    forall fill fill', Forall2 I2F_memory_bit fill' fill ->
+    Forall2 I2F_memory_bit (freeze_bits fill' bits') (freeze_bits fill bits).
 Proof.
-  intros bits bits' i F; revert i.
-  induction F as [| b b' bs bs' Hb F IH]; intros i; cbn [freeze_bits]; [constructor |].
-  inversion Hb; subst; constructor; auto; constructor; auto.
+  intros bits bits' F.
+  induction F as [| b b' bs bs' Hb F IH]; intros fill fill' HF; cbn [freeze_bits]; [constructor |].
+  constructor.
+  - destruct Hb, HF; auto; constructor; auto.
+  - apply IH. destruct HF; cbn [tl]; auto.
 Qed.
 
 Lemma I2F_existsb_poison_bits bits bits' :
@@ -198,29 +202,6 @@ Proof.
   inversion Hb; subst; cbn; now rewrite IH.
 Qed.
 
-(* related draws at an integer type supply the same replacement bits *)
-Lemma I2F_draw_Z (r1 : @dvalue PInf) (r2 : @dvalue PFin) :
-  I2F_dvalue r2 r1 ->
-  match r1 with DVALUE_Base (DVALUE_I _ i) => unsigned i | _ => 0%Z end
-  = match r2 with DVALUE_Base (DVALUE_I _ i) => unsigned i | _ => 0%Z end.
-Proof.
-  intros HR; inversion HR as [b1 b2 HB | |]; subst; try reflexivity.
-  inversion HB; subst; reflexivity.
-Qed.
-
-Lemma I2F_freeze_mixed_bits sz z1 z2 bits bits' :
-  z1 = z2 ->
-  Forall2 I2F_memory_bit bits' bits ->
-  I2F_dvalue_bv (@freeze_mixed_bits PFin sz z2 bits') (@freeze_mixed_bits PInf sz z1 bits).
-Proof.
-  intros <- F; unfold freeze_mixed_bits.
-  pose proof (I2F_freeze_bits z1 0 F) as F'.
-  rewrite (I2F_forallb_int_bits F'), (I2F_int_bits_to_Z F').
-  destruct (forallb is_int_bit (freeze_bits z1 0 bits')); constructor; auto.
-Qed.
-
-(* keep [freeze_mixed_bits] folded under [cbn] so [I2F_freeze_mixed_bits] applies *)
-#[local] Arguments freeze_mixed_bits : simpl never.
 
 
 (** The pure content of the [EXP_Integer] case, and the one place where

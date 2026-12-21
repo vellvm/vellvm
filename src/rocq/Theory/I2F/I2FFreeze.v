@@ -225,6 +225,36 @@ Section I2F.
     eapply F2I_top_bind with (SS := fun x y => I2F_dvalue_base x y);
     [tret; repeat constructor; auto | intros ? ? HH; tret; constructor; exact HH].
 
+  (* related draws at a byte type supply related replacement bits *)
+  Lemma I2F_draw_fill (r1 : @dvalue PInf) (r2 : @dvalue PFin) :
+    @F2I_dvalue dl r2 r1 ->
+    Forall2 I2F_memory_bit
+      (match r2 with DVALUE_Base (DVALUE_B _ bv) => dvalue_bv_to_memory_bits bv | _ => [] end)
+      (match r1 with DVALUE_Base (DVALUE_B _ bv) => dvalue_bv_to_memory_bits bv | _ => [] end).
+  Proof.
+    intros HR; inversion HR as [b1 b2 HB | |]; subst; try constructor.
+    inversion HB as [| | | | | | | sz bv bv' Hbv]; subst; try constructor.
+    destruct Hbv as [i | p p' n Ha | bits bits' Hb]; cbn [dvalue_bv_to_memory_bits];
+      [| | exact Hb]; unfold memory_bits_from;
+      (apply Forall2_rev_append; [| constructor]);
+      (apply Forall2_rev_loop_acc; [| constructor]); intros; constructor; exact Ha.
+  Qed.
+
+  Lemma I2F_freeze_mixed_bits sz fill fill' bits bits' :
+    Forall2 I2F_memory_bit fill' fill ->
+    Forall2 I2F_memory_bit bits' bits ->
+    I2F_dvalue_bv (@freeze_mixed_bits PFin sz fill' bits') (@freeze_mixed_bits PInf sz fill bits).
+  Proof.
+    intros HF F; unfold freeze_mixed_bits.
+    pose proof (I2F_freeze_bits F HF) as F'.
+    rewrite (I2F_forallb_int_bits F'), (I2F_int_bits_to_Z F').
+    destruct (forallb is_int_bit (freeze_bits fill' bits')); [constructor |].
+    rewrite (I2F_is_pointer_chunk sz F').
+    destruct F' as [| b b' bs bs' Hb F']; [now constructor |].
+    destruct Hb as [q q' idx HQ | |];
+      [destruct (is_pointer_chunk sz _) |..]; constructor; auto; constructor; auto; constructor; auto.
+  Qed.
+
   Lemma F2I_freeze_base dt (a : @dvalue_base PInf) (b : @dvalue_base PFin) :
     I2F_dvalue_base b a ->
     F2I_topV
@@ -236,9 +266,9 @@ Section I2F.
     destruct HBV as [i | p p' n HA | bits bits' F]; try tmap.
     rewrite (@I2F_existsb_poison_bits dl _ _ F).
     destruct (existsb is_poison_bit bits'); [| tmap].
-    tbind; [apply (F2I_draw_value (DTYPE_I sz)) |].
+    tbind; [apply (F2I_draw_value (DTYPE_B sz)) |].
     intros x y HXY. tret. do 2 constructor.
-    apply I2F_freeze_mixed_bits; [apply I2F_draw_Z; exact HXY | exact F].
+    apply I2F_freeze_mixed_bits; [apply I2F_draw_fill; exact HXY | exact F].
   Qed.
 
   Lemma F2I_freeze_fields s1 s2 :
