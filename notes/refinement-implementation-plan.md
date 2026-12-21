@@ -81,9 +81,10 @@ the second use appears, not before.
 | M. Addressless blocks | realization on observation; pointer comparisons; function addresses | C28, C45 (second half) | P |
 | B. The boundary | exposure at calls; the observation and the snapshot; the guard on answers; call attributes in the event; no final memory | C20, C21, C29, C25, C30, C9, C8 | P |
 | R. Renames | the names that say top and bottom | C1, C2 | a moment with no other branch open |
-| V. Values | poison refinement and monotonicity; then the theorem that the interpreter refines the model with the angel, with late binding as a translation | C6, then C36 | `value-refinement` branch; P |
+| V. Values | poison refinement and monotonicity, down to the model with the angel from `main` | C6 | `value-refinement` branch; P |
+| X. Relations indexed by a world | a relation on pointers, and with it the label relation of `wsim` and the relation on states, indexed by a world that grows during a run; one design for three worlds: the answers given to the angel (C36), the bijection on the ids of shared blocks (C39, C44), and which blocks have an address (C28); then the theorem that the interpreter refines the model with the angel, with late binding as a translation | C36; serves C39, C44, C46, C28 | V; K has `mem_krel` for the memory monad; W for the hypothesis of C36 |
 | O. Observational refinement | the label relation; the statement; the trace-level definition and its link to `wsim` | C26, C22, C7, C10, C32, C13 | B, V |
-| F. Function-level refinement | the convention; invariance under renaming of ids; reflexivity; adequacy; modules; unary facts | C39, C44, C46, C40, C27 | B, V, M for `mem2reg` |
+| F. Function-level refinement | the convention; invariance under renaming of ids; reflexivity; adequacy; modules; unary facts | C39, C44, C46, C40, C27 | B, V, X for the bijection, M for `mem2reg` |
 | D. Theorems about the model | deadlock-freedom, consistency | C14, C15, C16, C35 | after P, M and B have settled the choices |
 | L. Library | transitivity for heterogeneous labels, comparison with Chappe | C11, C12, C38 | any time; C38 low priority |
 | W. Well-formedness | a predicate on the syntax of a module that theorems take as a hypothesis, with a checker: lifetime-marker arguments, SSA, a struct index of `getelementptr` is an `i32` constant | C51 | none; C36 needs the clause for lifetime markers |
@@ -104,11 +105,12 @@ after that is the plan as first written, kept for the record.
 | Series | Status | What is left |
 |---|---|---|
 | K | done, merged into `extcall-state` | lemmas about the operations, written by each user |
-| P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V, the static check of lifetime markers to W |
+| P | done, merged into `extcall-state` on 2026-12-18 | nothing in the series; C36 moved to V and from there to X, the static check of lifetime markers to W |
 | A | done (C5b, C5, C4, C24), merged into `extcall-state` on 2026-12-18 | C5a, sorting the failures by kind, stays lazy |
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
-| V | on `series-V-values`: the relation; the operations, the bytes and the memory are monotone; the denotation is under way, expressions and the memory proved at the relation on pointers `ptr_refine` | see "The memory at the relation on pointers" below; then instructions, handlers, top level |
+| V | done on 2026-12-21, on `series-V-values` (not merged): C6. The relation; the operations, the bytes and the memory; the denotation, with the intrinsics; the handlers of the states; the top level, to `model_angel_main`. Nothing admitted | nothing in the series. Its theorems from the handlers down are about `interp_mcfg_angel`; that the model the interpreter runs refines it is C36, now in X |
+| X | not started; decided 2026-12-21. `notes/c36-draft/LateDraft.v` (untracked) has late binding as a translation, `late`, with `late_tree` | the design, against the three worlds at once; then C36 |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -1759,8 +1761,52 @@ a type with `void` in it is not at its type.
 
 What is owed, in the order to take it.
 
-1. That `interp_mcfg` refines `interp_mcfg_angel` (C36), which makes
-   the statements of this stage ones about the model.
+Nothing in this series: it is closed at C6 (2026-12-21).
+
+**Series X, and why C36 left this one** (2026-12-21). C36 came here
+from series P with decision 33: the model's `inttoptr` pointer holds
+the provenance of the object the angel chose, the interpreter's a
+variable, so the two levels are related by the refinement of values
+with a clause for provenance, under the answers given so far. That
+clause is not a relation on pointers. Whether a variable stands for an
+object is in neither pointer and not in the source's state, and the
+answers grow during the run; every theorem of this series takes one
+fixed `RP`. Three ways around it were looked at and do not work: the
+world under an existential in the relation on states loses the link
+for a value between two events of one instruction; a world fixed
+before the run fails, since the angel's answer and the new variable
+are both quantified universally in the simulation; and a model in
+between, where the angel answers but the pointer keeps a variable,
+makes the first half a proof at equal values and leaves the world to
+the second.
+
+The same is asked twice more in the plan, with other worlds: the
+bijection on the ids of shared blocks, which grows at each allocation
+(C39, with C44, the invariance under renaming of ids, which is the
+theorem of this series at such a relation); and which blocks have an
+address, and where (C28). So the generalization is a series of its
+own, X, to be designed against the three at once. What it starts
+from:
+
+- `mem_krel` (`MemRel.v`, series K) is a relation on the memory monad
+  indexed by a world already; `AngelTrial.v` has the world of C36 and
+  its relation on states for two operations (it no longer compiles).
+- The proofs of series V are generic in `RP`, with five hypotheses.
+  Two of them do not hold of the later instances as they stand: the
+  two pointers have one address (not before a block has one), and
+  `RP` is reflexive (not of a renaming of ids).
+- `wsim` has one label relation for a whole simulation
+  (`wsim_interp_state`, `wsim_interp_mrecS_sum`). Answers related in
+  some later world need a change to the ctrees library or a layer
+  over it. Not looked at.
+- The first definition of C36 is drafted: `late`, in
+  `notes/c36-draft/LateDraft.v`, with `late_tree`, that its tree is
+  the tree of late binding. With it `an_angelic`, `late_ok`,
+  `exec_late_ok` and the two `MR_ans` rules can go.
+- The laws of provenances that the trial took as hypotheses (a
+  provenance has a key, which determines it; `prov_keys` of the
+  provenance of one object and of none; `access_allowed` by keys)
+  become laws of the interface or stay hypotheses. Not decided.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
