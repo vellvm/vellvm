@@ -33,6 +33,7 @@ From Vellvm Require Import
   Semantics.Denotation
   Semantics.InterpretationStack
   Theory.Refinement.InterpRefinement
+  Theory.FreezeFacts
   Theory.I2F.I2FRelations
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues
@@ -175,61 +176,6 @@ Section I2F.
         rewrite (I2F_draw_ok dt HW OK). apply wsim_ret. exact HW.
       + apply wsim_stuck_Seq. reflexivity.
   Qed.
-
-  (** ** Unfolding [freeze]
-
-      [freeze] is one [fix] over the value with two inner loops.  The
-      loops are named here, and the unfolding equations hold by
-      conversion. *)
-  Section Unfold.
-    Variable Pa : Params.
-    Variables E B : Type -> Type.
-    Variables (HD : DrawB -< B) (HF : FailureE -< E) (HO : OOME -< E) (HU : UBE -< E).
-
-    Abbreviation FRZ := (@freeze Pa E B HD HF HO HU).
-    Abbreviation FRZB := (@freeze_base Pa E B HD HF HO HU).
-    Abbreviation MISMATCH := "freeze_fields: mismatched field types and values"%string.
-
-    Definition freeze_fields :
-      list dvalue -> list dtyp -> list dvalue -> ctree E B (list dvalue) :=
-      fix loop (dvs : list dvalue) (dts : list dtyp) (acc : list dvalue) :=
-        match dts, dvs with
-        | [], [] => ret (rev_append acc [])
-        | t :: ts, v :: vs => CTree.bind (FRZ t v) (fun v => loop vs ts (v :: acc))
-        | _, _ => raise (E := E) (B := B) FK_unclassified MISMATCH
-        end.
-
-    Definition freeze_elts (t : dtyp) :
-      list dvalue -> list dvalue -> ctree E B (list dvalue) :=
-      fix loop (dvs : list dvalue) (acc : list dvalue) :=
-        match dvs with
-        | [] => ret (rev_append acc [])
-        | v :: vs => CTree.bind (FRZ t v) (fun v => loop vs (v :: acc))
-        end.
-
-    Lemma freeze_Base_eq (dt : dtyp) (v : @dvalue_base Pa) :
-      FRZ dt (DVALUE_Base v) = FRZB dt v.
-    Proof. exact (@eq_refl _ (FRZB dt v)). Qed.
-
-    Lemma freeze_Struct_eq (b : bool) (fields : list (@dvalue Pa)) (dt : dtyp) :
-      FRZ dt (DVALUE_Struct b fields) =
-        match dt with
-        | DTYPE_Struct p dts =>
-            CTree.bind (freeze_fields fields dts []) (fun val => ret (DVALUE_Struct p val))
-        | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-struct type"%string
-        end.
-    Proof. destruct dt; reflexivity. Qed.
-
-    Lemma freeze_Array_eq (b : bool) (elts : list (@dvalue Pa)) (dt : dtyp) :
-      FRZ dt (DVALUE_Array b elts) =
-        match dt with
-        | DTYPE_Array v sz t =>
-            CTree.bind (freeze_elts t elts []) (fun val => ret (DVALUE_Array v val))
-        | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-array type"%string
-        end.
-    Proof. destruct dt; reflexivity. Qed.
-
-  End Unfold.
 
   (** ** [freeze] *)
   #[local] Arguments freeze_mixed_bits : simpl never.

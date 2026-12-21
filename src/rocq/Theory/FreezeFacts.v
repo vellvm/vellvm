@@ -4,7 +4,13 @@
     default value of the type ([draw_default], Handlers/Draw.v).  This file
     proves that the default is one of the values the model accepts
     ([draw_ok], Operations/Freeze.v), so the executable semantics is never
-    stuck at that point. *)
+    stuck at that point.  It also names the two loops of [freeze], for
+    the proofs that follow it through a value. *)
+
+From Stdlib Require Import List String.
+
+From CTree Require Import
+  CTree.
 
 From Vellvm Require Import
   Numeric
@@ -16,6 +22,8 @@ From Vellvm Require Import
   DynamicValues
   LLVMEvents
   Operations.
+
+Import ListNotations.
 
 Section DrawDefault.
   Context {Pa : Params}.
@@ -169,3 +177,58 @@ Section DrawDefault.
   Qed.
 
 End DrawDefault.
+
+(** ** Unfolding [freeze]
+
+    [freeze] is one [fix] over the value with two inner loops.  The
+    loops are named here, and the unfolding equations hold by
+    conversion. *)
+Section Unfold.
+  Variable Pa : Params.
+  Variables E B : Type -> Type.
+  Variables (HD : DrawB -< B) (HF : FailureE -< E) (HO : OOME -< E) (HU : UBE -< E).
+
+  Abbreviation FRZ := (@freeze Pa E B HD HF HO HU).
+  Abbreviation FRZB := (@freeze_base Pa E B HD HF HO HU).
+  Abbreviation MISMATCH := "freeze_fields: mismatched field types and values"%string.
+
+  Definition freeze_fields :
+    list dvalue -> list dtyp -> list dvalue -> ctree E B (list dvalue) :=
+    fix loop (dvs : list dvalue) (dts : list dtyp) (acc : list dvalue) :=
+      match dts, dvs with
+      | [], [] => ret (rev_append acc [])
+      | t :: ts, v :: vs => CTree.bind (FRZ t v) (fun v => loop vs ts (v :: acc))
+      | _, _ => raise (E := E) (B := B) FK_unclassified MISMATCH
+      end.
+
+  Definition freeze_elts (t : dtyp) :
+    list dvalue -> list dvalue -> ctree E B (list dvalue) :=
+    fix loop (dvs : list dvalue) (acc : list dvalue) :=
+      match dvs with
+      | [] => ret (rev_append acc [])
+      | v :: vs => CTree.bind (FRZ t v) (fun v => loop vs (v :: acc))
+      end.
+
+  Lemma freeze_Base_eq (dt : dtyp) (v : @dvalue_base Pa) :
+    FRZ dt (DVALUE_Base v) = FRZB dt v.
+  Proof. exact (@eq_refl _ (FRZB dt v)). Qed.
+
+  Lemma freeze_Struct_eq (b : bool) (fields : list (@dvalue Pa)) (dt : dtyp) :
+    FRZ dt (DVALUE_Struct b fields) =
+      match dt with
+      | DTYPE_Struct p dts =>
+          CTree.bind (freeze_fields fields dts []) (fun val => ret (DVALUE_Struct p val))
+      | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-struct type"%string
+      end.
+  Proof. destruct dt; reflexivity. Qed.
+
+  Lemma freeze_Array_eq (b : bool) (elts : list (@dvalue Pa)) (dt : dtyp) :
+    FRZ dt (DVALUE_Array b elts) =
+      match dt with
+      | DTYPE_Array v sz t =>
+          CTree.bind (freeze_elts t elts []) (fun val => ret (DVALUE_Array v val))
+      | _ => raise (E := E) (B := B) FK_unclassified "freeze: type mismatch non-array type"%string
+      end.
+  Proof. destruct dt; reflexivity. Qed.
+
+End Unfold.
