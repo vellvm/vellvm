@@ -497,6 +497,7 @@ Section I2F.
     - (* load *)
       destruct x; cbn; cgo. destruct ptr.
       cbind; [apply F2I_denote_exp' | intros a a' HA].
+      rewrite (F2I_is_poison HA). destruct (dvalue_is_poison a); [cfin |].
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_access_alignment; exact HA
               | intros _ _ _].
       cbind; [apply F2I_load; exact HA | intros v v' HV].
@@ -524,6 +525,7 @@ Section I2F.
       cbind; [apply F2I_denote_exp' | intros pv pv' HP].
       cbind; [apply F2I_denote_exp' | intros cv cv' HC].
       cbind; [apply F2I_denote_exp' | intros nv nv' HN].
+      rewrite (F2I_is_poison HP). destruct (dvalue_is_poison pv); [cfin |].
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_aligned_to; exact HP
               | intros _ _ _].
       cbind; [apply F2I_load; exact HP | intros lv lv' HL].
@@ -539,6 +541,7 @@ Section I2F.
       destruct (a_ptr a), (a_val a).
       cbind; [apply F2I_denote_exp' | intros pv pv' HP].
       cbind; [apply F2I_denote_exp' | intros av av' HA].
+      rewrite (F2I_is_poison HP). destruct (dvalue_is_poison pv); [cfin |].
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_aligned_to; exact HP
               | intros _ _ _].
       cbind; [apply F2I_load; exact HP | intros lv lv' HL].

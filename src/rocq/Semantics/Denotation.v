@@ -584,6 +584,10 @@ Section Denotation.
       cmp_v <- denote_exp' (Some cmp_ty) cmp_val ;;
       new_v <- denote_exp' (Some cmp_ty) new_val ;;
 
+      (* as for a load: undefined before the alignment is tested *)
+      if dvalue_is_poison ptr_v
+      then raiseUB "cmpxchg at a poisoned address."
+      else
       lift (assert_aligned_to ptr_v cpx.(c_align) "cmpxchg with overestimated alignment.");;
 
       (* Perform the load *)
@@ -677,6 +681,10 @@ Section Denotation.
     ptr_v <- denote_exp' (Some ptr_ty) ptr_val ;;
     a_v <- denote_exp' (Some a_ty) a_val ;;
 
+    (* as for a load: undefined before the alignment is tested *)
+    if dvalue_is_poison ptr_v
+    then raiseUB "atomicrmw at a poisoned address."
+    else
     lift (assert_aligned_to ptr_v armw.(a_align) "atomicrmw with overestimated alignment.");;
 
     (* Perform the load - load addresses must be unique *)
@@ -777,6 +785,12 @@ Section Denotation.
     (* Load *)
     | (IId id, INSTR_Load dt (du,ptr) anns) =>
       a <- denote_exp' (Some du) ptr;;
+      (* undefined before the alignment is tested, as for a store: the
+         test passes on poison, and would be made where a pointer in its
+         place is undefined *)
+      if dvalue_is_poison a
+      then raiseUB (err_loc tt ++ ": Load from poisoned address.")
+      else
       lift (assert_access_alignment dt a anns (err_loc tt ++ ": Load with overestimated alignment."));;
       v <- load dt a;;
       (* the load's !range, then its !nonnull / !align / !noundef metadata,
