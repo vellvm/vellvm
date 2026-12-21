@@ -263,6 +263,23 @@ Section Adequacy.
       exact (IH (Datatypes.Some v) (ex_intro _ v (conj eq_refl Hv))).
   Qed.
 
+  (** The model with the angel, as a target: one answer of the angel is
+      followed.  The relation must know that the event is angelic. *)
+  Lemma angel_tgt `{@MemB Pa1 -< B1} `{@ProvE Pa1 -< E1} :
+    (forall ex, angt (subevent _ (ExposedProv ex))) ->
+    tgt_rules angel_sem (memM_angel (E := E1) (B := B1) (T := X1)).
+  Proof.
+    intros ANGT. constructor; try reflexivity.
+    - intros. cbn. unfold raiseOOM, trigger_cast'.
+      apply wsim_oom; [apply oom_oom | apply oom_not_ang].
+    - intros c k σ t IH. cbn. tgt_branch. intros [a Ha]. exact (IH a Ha).
+    - intros [] k σ a t _ Ha IH. cbn in *.
+      eapply wsim_Seq_l with (t := Active (Vis _ _));
+        [constructor; symmetry; apply bind_trigger |].
+      eapply wsim_ang_l with (x := exist _ a Ha); [apply ANGT | exact IH].
+    - intros c k σ t ANS. discriminate ANS.
+  Qed.
+
   (** The scheduler, as a target. *)
   Lemma exec_tgt {Ob : ExtObs} ss :
     tgt_rules (exec_sem ss)
@@ -283,6 +300,17 @@ Section Adequacy.
     mem_rel (A1 := ptr) (A2 := ptr) model_sem model_sem Φ m1 σ1 m2 σ2 ->
     sim (memM_model m1 σ1) (memM_model m2 σ2).
   Proof. apply mem_rel_adequate; [apply model_tgt | apply model_src]. Qed.
+
+  (** The model with the angel refines itself. *)
+  Theorem mem_rel_angel `{@MemB Pa1 -< B1} `{@MemB Pa2 -< B2}
+    `{@ProvE Pa1 -< E1} `{@ProvE Pa2 -< E2} m1 σ1 m2 σ2 :
+    (forall ex, angt (subevent _ (ExposedProv ex))) ->
+    (forall ex, angs (subevent _ (ExposedProv ex))) ->
+    mem_rel (A1 := ptr) (A2 := ptr) angel_sem angel_sem Φ m1 σ1 m2 σ2 ->
+    sim (memM_angel m1 σ1) (memM_angel m2 σ2).
+  Proof.
+    intros ANGT ANGS. apply mem_rel_adequate; [now apply angel_tgt | now apply angel_src].
+  Qed.
 
   (** The outcome that the scheduler computes refines the model. *)
   Theorem mem_rel_exec `{@MemB Pa2 -< B2} {Ob : ExtObs} ss m1 σ1 m2 σ2 :

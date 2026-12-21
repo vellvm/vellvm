@@ -125,6 +125,7 @@
 ./rocq/Theory/InstrMonotone.v
 ./rocq/Theory/IntrinsicsMonotone.v
 ./rocq/Theory/MemIntrinsicsMonotone.v
+./rocq/Theory/HandlersMonotone.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
