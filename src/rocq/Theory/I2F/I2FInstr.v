@@ -601,10 +601,11 @@ Section I2F.
       destruct v; cbn. cbind; [apply F2I_denote_exp' | intros a a' HA].
       rewrite (F2I_is_poison HA). destruct (dvalue_is_poison a); [cfin |].
       destruct fn; [| cfin].
-      eapply F2I_cfg_bind with (SS := Forall2 (fun x y : option Z => y = x)).
+      eapply F2I_cfg_bind with (SS := Forall2 (fun x y : Z => y = x)).
       { apply F2I_cfg_map_monad. intros b _.
         eapply F2I_cfg_bind with (SS := @F2I_dvalue dl); [unfold gread; cevent |].
-        intros v w HV. cret. apply (F2I_ptr_address HV). }
+        intros v w HV. rewrite (F2I_ptr_address HV).
+        destruct (dvalue_ptr_address v); [cret; reflexivity | cfin]. }
       intros addrs addrs' HAD.
       assert (addrs' = addrs) by (induction HAD; congruence). subst.
       rewrite (F2I_ptr_address HA).

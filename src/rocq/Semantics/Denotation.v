@@ -176,8 +176,8 @@ Section Denotation.
 
   (* The listed block whose address is [z], given each listed block's
      address. *)
-  Definition indirectbr_target (z : Z) (targets : list (block_id * option Z)) : option block_id :=
-    option_map fst (find (fun '(_, a) => match a with Some a => Z.eqb a z | None => false end) targets).
+  Definition indirectbr_target (z : Z) (targets : list (block_id * Z)) : option block_id :=
+    option_map fst (find (fun '(_, a) => Z.eqb a z) targets).
 
   Lemma indirectbr_target_In : forall z brs addrs b,
       indirectbr_target z (combine brs addrs) = Some b -> In b brs.
@@ -1006,8 +1006,14 @@ Section Denotation.
         match fn with
         | None => raise FK_unclassified (err_loc tt ++ ": indirectbr outside of a function")
         | Some f =>
+            (* the address of a listed block is a pointer: where it
+               is not, the block cannot be skipped, since a pointer in
+               the place of poison would be compared *)
             addrs <- map_monad (fun b => ba <- gread (blockaddress_id f b) ;;
-                                        ret (dvalue_ptr_address ba)) brs ;;
+                                        match dvalue_ptr_address ba with
+                                        | Some z => ret z
+                                        | None => raise FK_unclassified (err_loc tt ++ ": indirectbr: the address of a listed block is not a pointer")
+                                        end) brs ;;
             match dvalue_ptr_address a with
             | None => raise FK_unclassified (err_loc tt ++ ": indirectbr on a non-pointer")
             | Some z =>
