@@ -36,6 +36,7 @@ From Vellvm Require Import
   Theory.ValueRefinement
   Theory.OperationFailure
   Theory.OperationMonotone
+  Theory.OperationTyped
   Theory.AggregateMonotone
   Theory.MemoryBytesFacts
   Theory.BytesMonotone
@@ -948,11 +949,19 @@ Section State.
   Qed.
 
   Lemma read_dvalue_mono dt p' p :
-    RP p' p -> triple SR (read_dvalue dt p') (read_dvalue dt p) (post (dvalue_refine RP)).
+    RP p' p -> triple SR (read_dvalue dt p') (read_dvalue dt p) (post (dvalue_refine_at RP dt)).
   Proof.
     intros H. unfold read_dvalue. eapply mem_triple_bind; [now apply read_bytes_mono |].
-    intros bs' bs σ' σ [Hσ F]. apply byte_ok_split in F as [F W]. apply mem_rel_lift.
-    destruct (read_value_mono dt F W); constructor. now split.
+    intros bs' bs σ' σ [Hσ F0]. destruct (byte_ok_split F0) as [F W]. apply mem_rel_lift.
+    assert (W' : Forall memory_byte_wf bs').
+    { clear - F0. induction F0 as [| ? ? ? ? [? ?] _ IH]; constructor; eauto using byte_refine_wf. }
+    pose proof (read_value_mono dt F W) as M.
+    destruct (read_memory_bytes bs' dt) eqn:E', (read_memory_bytes bs dt) eqn:E;
+      inversion M; subst; try (constructor; fail). apply ER_ret.
+    split; [assumption |].
+    repeat split;
+      [assumption | exact (read_memory_bytes_has_dtyp _ W' E')
+      | exact (read_memory_bytes_has_dtyp _ W E)].
   Qed.
 
   Lemma write_bytes_mono p' p bs' bs :
@@ -1048,36 +1057,82 @@ Section State.
       destruct conv, t1, t2; try apply MR_err; discriminate T.
   Qed.
 
+  (** What each side returns, added to a triple. *)
+  Lemma triple_returns {X} (Pre : State -> State -> Prop) (m' m : memM X) Φ (Q' Q : X -> Prop) :
+    returns Q' m' -> returns Q m -> triple Pre m' m Φ ->
+    triple Pre m' m (fun σ' x' σ x => Φ σ' x' σ x /\ Q' x' /\ Q x).
+  Proof. intros R' R H σ' σ Hσ. apply mem_rel_returns; auto. Qed.
+
+  (* a conversion answers with a value of the type it converts to, which
+     is not [void] *)
+  Lemma convert_impure_base_ok conv t1 b t2 :
+    returns (fun x => base_ok t2 x /\ NO_VOID_base t2) (convert_impure_base conv t1 b t2).
+  Proof.
+    unfold convert_impure_base. destruct conv; [| | | exact I].
+    all: destruct t1, t2; cbn; try exact I; destruct b; cbn; try exact I.
+    all: try solve [repeat split; cbn; auto using Pos.eqb_refl].
+    all: intros;
+      repeat match goal with
+        | |- context [int_to_ptr ?z ?p] => destruct (int_to_ptr z p); cbn
+        end;
+      try exact I; try solve [repeat split; cbn; auto using Pos.eqb_refl].
+    all: try (eapply (returns_bind (fun _ => True)); [apply returns_top | intros _ _]).
+    all: repeat match goal with
+           | |- context [VellvmIntegers.mrepr ?z] => destruct (VellvmIntegers.mrepr z); cbn
+           end;
+      try exact I;
+      repeat split; unfold base_typed; cbn; auto using Pos.eqb_refl.
+  Qed.
+
+  (* A conversion answers at the type it converts to, or with the same
+     value on both sides: a vector of no lanes at a type that is not
+     converted to is not of its type. *)
   Lemma convert_impure_mono conv t1 t2 v' v :
     dvalue_refine_at RP t1 v' v ->
     triple SR (convert_impure conv t1 v' t2) (convert_impure conv t1 v t2)
-      (post (dvalue_refine RP)).
+      (post (fun r' r => dvalue_refine_at RP t2 r' r \/ r' = r)).
   Proof.
     intros H. unfold convert_impure.
     destruct t1 as [a | ? ? | [|] sz t1].
     - apply refine_at_base_inv in H as (x' & x & -> & -> & Hx).
       destruct (get_base_conversion_type _ t2) as [[a' b'] |] eqn:G; [| intros ? ? ?; apply MR_err].
       destruct t2; inversion G; subst.
-      eapply mem_triple_bind; [now apply convert_impure_base_mono |].
-      intros r' r σ' σ [Hσ Hr]. apply MR_ret. split; [assumption | now apply dvalue_refine_Base].
+      eapply mem_triple_bind;
+        [apply triple_returns;
+         [apply convert_impure_base_ok | apply convert_impure_base_ok
+         | now apply convert_impure_base_mono] |].
+      intros r' r σ' σ ([Hσ Hr] & [O' _] & [O _]). apply MR_ret. split; [assumption |].
+      left. repeat split; [now apply dvalue_refine_Base | now apply base_ok_has..].
     - intros σ' σ Hσ. destruct v as [x | |]; [| apply MR_err | apply MR_err].
       cbn. apply MR_err.
     - destruct (get_vector_conversion_type _ t2) as [[a b] |] eqn:G;
         [| intros σ' σ Hσ; destruct (vector_elts sz v); apply MR_err].
-      assert (exists n, t1 = DTYPE_Base a /\ t2 = DTYPE_Array true n (DTYPE_Base b)) as (n & -> & ->).
+      assert (t1 = DTYPE_Base a /\ t2 = DTYPE_Array true sz (DTYPE_Base b)) as [-> ->].
       { cbn in G. destruct t1; try discriminate G. destruct t2 as [| | [|] n []]; try discriminate G.
-        destruct (N.eqb _ _); inversion G. eauto. }
-      apply refine_at_lanes in H as (xs' & xs & -> & -> & F).
+        destruct (N.eqb _ _) eqn:Q; inversion G. apply N.eqb_eq in Q. now subst. }
+      pose proof (proj1 (proj2 H)) as T'. pose proof (proj2 (proj2 H)) as T.
+      destruct (refine_at_lanes H) as (xs' & xs & E' & E & F).
+      pose proof (vector_elts_length T' E') as L'. pose proof (vector_elts_length T E) as L.
+      rewrite length_map in L', L. rewrite E', E.
       rewrite !map_monad_to_base.
       eapply mem_triple_bind.
       { apply mem_triple_ret with (Φ := fun σ' l' σ l => SR σ' σ /\ l' = xs' /\ l = xs). auto. }
       intros l' l σ' σ (Hσ & -> & ->). revert σ' σ Hσ.
       eapply mem_triple_bind.
-      { eapply mem_triple_map_monad with (RX := base_refine_at RP a) (RY := base_refine RP);
+      { apply triple_returns;
+          [apply returns_map_monad; intros; apply convert_impure_base_ok
+          | apply returns_map_monad; intros; apply convert_impure_base_ok |].
+        eapply mem_triple_map_monad with (RX := base_refine_at RP a) (RY := base_refine RP);
           [| exact F].
         intros; now apply convert_impure_base_mono. }
-      intros r' r σ' σ [Hσ Fr]. apply MR_ret. split; [assumption |].
-      now apply canonicalize_lanes_mono.
+      intros r' r σ' σ ([Hσ Fr] & [O' Lr'] & [O Lr]). apply MR_ret. split; [assumption |].
+      destruct O as [| x r [Ox NV] O].
+      + right. inversion Fr. reflexivity.
+      + left. repeat split; [now apply canonicalize_lanes_mono | |].
+        * apply canonicalize_lanes_typed; [exact NV | | congruence].
+          eapply Forall_impl; [| exact O']. now intros ? [].
+        * apply canonicalize_lanes_typed; [exact NV | | congruence].
+          constructor; [exact Ox |]. eapply Forall_impl; [| exact O]. now intros ? [].
     - intros σ' σ Hσ. destruct v as [x | |]; [| apply MR_err | apply MR_err].
       cbn. apply MR_err.
   Qed.
@@ -1109,10 +1164,15 @@ Section State.
   | ME_Seal a' a : dvalue_refine RP a' a -> memE_refine (Seal a') (Seal a)
   | ME_Callee a' a : dvalue_refine RP a' a -> memE_refine (Callee a') (Callee a).
 
-  (* results: values by refinement, anything else by equality *)
+  (* Results.  What is loaded is of the type of the load, and what a
+     bounds check answers is a pointer, on both sides.  A conversion
+     answers at its type or with the same value ([convert_impure_mono]).
+     Anything else is the same on both sides. *)
   Definition res_refine {X} (e : MemoryE X) : X -> X -> Prop :=
     match e in MemoryE X return X -> X -> Prop with
-    | Load _ _ | Conv _ _ _ _ | InBounds _ _ _ _ | Alloca _ _ _ _ => dvalue_refine RP
+    | Load t _ => dvalue_refine_at RP t
+    | Conv _ _ _ t => fun x' x => dvalue_refine_at RP t x' x \/ x' = x
+    | InBounds _ _ _ _ => dvalue_refine_at RP (DTYPE_Base DTYPE_Pointer)
     | _ => Logic.eq
     end.
 
@@ -1204,6 +1264,16 @@ Section State.
       destruct (gep_in_bounds _ _ _ _ _); constructor; [assumption | constructor].
   Qed.
 
+  (* a bounds check answers with the result it is handed, or poison *)
+  Lemma inbounds_returns t a vs r :
+    returns (fun x => x = r \/ x = DVALUE_Base DVALUE_Poison) (handle_memoryM (InBounds t a vs r)).
+  Proof.
+    cbn. destruct a as [[] | |]; cbn; auto.
+    unfold Object_bounds, get_allocs. cbn. intros σ.
+    destruct (alloc_of_ptr _ _) as [[aid rc] |]; cbn;
+      [destruct (gep_in_bounds _ _ _ _ _) | destruct (ptr_no_provenance _ && _)]; cbn; auto.
+  Qed.
+
   Theorem handle_memoryM_mono X (e' e : MemoryE X) :
     memE_refine e' e ->
     triple SR (handle_memoryM e') (handle_memoryM e) (post (res_refine e)).
@@ -1212,7 +1282,7 @@ Section State.
                             | t a' a vs' vs r' r Hr Hs | a' a Ha | a' a Ha]; cbn [res_refine].
     - apply ls_triple_unit, ls_Mempush.
     - apply ls_triple_unit, ls_Mempop.
-    - apply ls_triple_eq; [apply dvalue_refine_same |]. cbn.
+    - apply ls_triple_eq; [reflexivity |]. cbn.
       mbind; [apply ls_allocate_dtyp |]. intros p' p ->. constructor. reflexivity.
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_ub).
       destruct (refine_pointer_inv Ha) as (p' & -> & Hp). now apply read_dvalue_mono.
@@ -1221,10 +1291,19 @@ Section State.
       eapply mem_triple_mono; [| | apply write_dvalue_mono; eassumption]; auto.
       intros ? [] ? [] [? _]. split; auto.
     - now apply convert_impure_mono.
-    - destruct Hr as (Hr & _ & _). destruct Hs as [(Ha & NP & ->) | ->].
-      + now apply inbounds_mono.
-      + intros σ' σ Hσ. apply src_inbounds_poison, tgt_inbounds. intros x.
-        apply MR_ret. split; [assumption | constructor].
+    - destruct Hr as (Hr & Tr' & Tr).
+      eapply mem_triple_mono;
+        [| | apply triple_returns with (Φ := post (dvalue_refine RP));
+             [apply inbounds_returns | apply inbounds_returns |]].
+      + intros ? ? Hx; exact Hx.
+      + intros σ' x' σ x ([Hσ Hx] & Q' & Q). split; [assumption |].
+        assert (TP : dvalue_has_dtyp (DVALUE_Base DVALUE_Poison) (DTYPE_Base DTYPE_Pointer))
+          by now constructor.
+        repeat split; [assumption | destruct Q' as [-> | ->] | destruct Q as [-> | ->]]; assumption.
+      + destruct Hs as [(Ha & NP & ->) | ->].
+        * now apply inbounds_mono.
+        * intros σ' σ Hσ. apply src_inbounds_poison, tgt_inbounds. intros x.
+          apply MR_ret. split; [assumption | constructor].
     - cbn. destruct a as [[] | |]; try (intros ? ? ?; apply MR_err).
       destruct (refine_pointer_inv Ha) as (p' & -> & [A [N | E]]).
       + intros σ' σ _. unfold Seal_object, get_allocs. cbn. apply MR_get_r.

@@ -293,3 +293,64 @@ Section MemRelDef.
 End MemRelDef.
 
 #[export] Hint Constructors mem_rel : core.
+
+(** ** Every result of a computation
+
+    A fact about one computation: each of its results satisfies [Q],
+    whatever the state and the answers to its choices are.  The relation
+    says nothing of one side alone, so what a computation returns on
+    both sides (a value of a type, say) is stated with this and added
+    to the postcondition ([mem_rel_returns]). *)
+Section Returns.
+  Context {S A P : Type}.
+
+  Fixpoint returns {X} (Q : X -> Prop) (m : memS S A P X) : Prop :=
+    match m with
+    | Mret x => Q x
+    | Mub _ | Merr _ | Moom _ => True
+    | Mget k => forall σ, returns Q (k σ)
+    | Mput _ k => returns Q (k tt)
+    | Mchoose _ k => forall a, returns Q (k a)
+    | Mangel _ k => forall a, returns Q (k a)
+    end.
+
+  Lemma returns_mono {X} (Q Q' : X -> Prop) (m : memS S A P X) :
+    (forall x, Q x -> Q' x) -> returns Q m -> returns Q' m.
+  Proof. intros H. induction m; cbn; auto. Qed.
+
+  Lemma returns_top {X} (m : memS S A P X) : returns (fun _ => True) m.
+  Proof. induction m; cbn; auto. Qed.
+
+  Lemma returns_bind {X Y} (Q : X -> Prop) (R : Y -> Prop)
+    (m : memS S A P X) (k : X -> memS S A P Y) :
+    returns Q m -> (forall x, Q x -> returns R (k x)) -> returns R (x <- m ;; k x).
+  Proof. intros Hm Hk. induction m; cbn in *; auto. Qed.
+
+  Lemma returns_lift {X} (Q : X -> Prop) (c : EOU X) :
+    (forall x, c = raise_ret x -> Q x) -> returns Q (lift c : memS S A P X).
+  Proof. intros H. destruct c; cbn; auto. Qed.
+
+  (* a list of results: each has the fact, and there is one for each element *)
+  Lemma returns_map_monad {X Y} (Q : Y -> Prop) (f : X -> memS S A P Y) (l : list X) :
+    (forall x, returns Q (f x)) ->
+    returns (fun r => Forall Q r /\ length r = length l) (map_monad f l).
+  Proof.
+    intros H. induction l as [| x l IH]; cbn; [auto |].
+    eapply returns_bind; [apply H |]. intros y Hy.
+    eapply returns_bind; [exact IH |]. intros r [F L]. cbn. auto.
+  Qed.
+End Returns.
+
+(* what each side returns holds of the results that are related *)
+Lemma mem_rel_returns {S1 S2 A1 A2 P1 P2 X1 X2}
+  (sem1 : choice_sem S1 P1) (sem2 : choice_sem S2 P2)
+  (Φ : S1 -> X1 -> S2 -> X2 -> Prop) (Q1 : X1 -> Prop) (Q2 : X2 -> Prop)
+  (m1 : memS S1 A1 P1 X1) σ1 (m2 : memS S2 A2 P2 X2) σ2 :
+  returns Q1 m1 -> returns Q2 m2 ->
+  mem_rel sem1 sem2 Φ m1 σ1 m2 σ2 ->
+  mem_rel sem1 sem2 (fun σ1 x1 σ2 x2 => Φ σ1 x1 σ2 x2 /\ Q1 x1 /\ Q2 x2) m1 σ1 m2 σ2.
+Proof.
+  intros R1 R2 H. induction H; cbn in *; eauto 6 using mem_rel.
+Qed.
+
+
