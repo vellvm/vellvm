@@ -2,13 +2,15 @@
 
     [mono_top] (Theory/DenotationRelations.v) is a weak simulation at
     the signature of the denotation.  These are its rules for the
-    constructs the denotation is made of, and a predicate for a tree of
-    the target that runs with no step of the source ([tgt_all]). *)
+    constructs the denotation is made of, a predicate for a tree of
+    the target that runs with no step of the source ([tgt_all]), and
+    the same rules for [mono_cfg], at the signature with calls. *)
 
 From Stdlib Require Import Program.Equality List String ZArith Lia.
 
 From CTree Require Import
-  CTree Eq Eq.WSim Interp.Fold Interp.Recursion Interp.WSimInterp Interp.WSimRec.
+  CTree Eq Eq.WSim Interp.Fold Interp.Recursion Interp.WSimInterp Interp.WSimTranslate
+  Interp.WSimRec.
 
 From ITree Require Import Basics.Basics.
 
@@ -173,6 +175,117 @@ Section Rules.
     (forall x, P x -> Q x) -> tgt_all P t -> tgt_all Q t.
   Proof. intros H Ht Y RR s K. apply Ht. auto. Qed.
 
+
+  (** ** The rules, at the signature with calls
+
+      [mono_cfg] is the same simulation at the signature of a function
+      body, which has the calls. *)
+
+  Abbreviation L_cfg := (L_cfg RP).
+  Abbreviation mono_cfg := (mono_cfg RP).
+
+  Definition unit_rel : rel unit unit := fun _ _ => True.
+
+  Lemma mono_cfg_ret {X Y} (RR : rel X Y) x y :
+    RR x y -> mono_cfg RR (Ret x) (Ret y).
+  Proof. intros HR. apply wsim_ret. exact HR. Qed.
+
+  Lemma mono_cfg_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
+    (t : CFGtop X) (s : CFGtop Y) (k : X -> CFGtop X') (k' : Y -> CFGtop Y') :
+    mono_cfg SS t s ->
+    (forall x y, SS x y -> mono_cfg RR (k x) (k' y)) ->
+    mono_cfg RR (CTree.bind t k) (CTree.bind s k').
+  Proof.
+    intros HT HK. unfold mono_cfg, DenotationRelations.mono_cfg.
+    eapply wsim_bind with (SS := SS); [exact HK | exact HT].
+  Qed.
+
+  Lemma mono_cfg_vis {X Y A B} (RR : rel X Y)
+    (e : CFGEtop A) (f : CFGEtop B) (k : A -> CFGtop X) (k' : B -> CFGtop Y) :
+    Rask (L_cfg RR) e f ->
+    (forall x, exists y, Rrcv (L_cfg RR) e f x y) ->
+    (forall x y, Rrcv (L_cfg RR) e f x y -> mono_cfg RR (k x) (k' y)) ->
+    mono_cfg RR (Vis e k) (Vis f k').
+  Proof. intros HA EX HK. apply wsim_event; auto. Qed.
+
+  Lemma mono_cfg_event {A B} (RR : rel A B) (e : CFGEtop A) (f : CFGEtop B) :
+    Rask (L_cfg RR) e f ->
+    (forall x, exists y, Rrcv (L_cfg RR) e f x y) ->
+    (forall x y, Rrcv (L_cfg RR) e f x y -> RR x y) ->
+    mono_cfg RR (Vis e (fun x => Ret x)) (Vis f (fun x => Ret x)).
+  Proof.
+    intros HA EX HR. apply mono_cfg_vis; auto.
+    intros x y HXY. apply mono_cfg_ret. auto.
+  Qed.
+
+  Lemma mono_cfg_lift {X Y} (RR : X -> Y -> Prop) (c : EOU X) (c' : EOU Y) :
+    eou_rel RR c c' -> mono_cfg RR (EOU_to_ctree c) (EOU_to_ctree c').
+  Proof.
+    intros [y x HR | s m | s m | m s]; cbn.
+    - apply mono_cfg_ret. exact HR.
+    - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
+    - unfold raise, trigger_cast'. apply wsim_ub_vis. exact I.
+    - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
+  Qed.
+
+  (* the source fails, or is undefined *)
+  Lemma mono_cfg_fail {X Y} (RR : rel X Y) (t : CFGtop X) k s :
+    mono_cfg RR t (raise (E := CFGEtop) (B := DrawB) k s).
+  Proof. unfold raise, trigger_cast'. apply wsim_ub_vis. exact I. Qed.
+
+  Lemma mono_cfg_ub {X Y} (RR : rel X Y) (t : CFGtop X) s :
+    mono_cfg RR t (raiseUB (E := CFGEtop) (B := DrawB) s).
+  Proof. unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I. Qed.
+
+  Lemma mono_cfg_map_monad {A X Y} (RR : rel X Y)
+    (f : A -> CFGtop X) (g : A -> CFGtop Y) (l : list A) :
+    (forall a, In a l -> mono_cfg RR (f a) (g a)) ->
+    mono_cfg (Forall2 RR) (map_monad f l) (map_monad g l).
+  Proof.
+    induction l as [| a l IH]; intros HIN; cbn.
+    - apply mono_cfg_ret. constructor.
+    - eapply mono_cfg_bind; [apply HIN; now left |].
+      intros x y HXY.
+      eapply mono_cfg_bind; [apply IH; intros; apply HIN; now right |].
+      intros xs ys HXS. apply mono_cfg_ret. now constructor.
+  Qed.
+
+  (* a weaker relation on the results *)
+  Lemma mono_cfg_weaken {X Y} (RR RR' : rel X Y) (t : CFGtop X) (s : CFGtop Y) :
+    (forall x y, RR x y -> RR' x y) -> mono_cfg RR t s -> mono_cfg RR' t s.
+  Proof.
+    intros W H.
+    eapply wsim_Seq_l with (t := Active (CTree.bind t (fun x => Ret x)));
+      [apply ActAct; apply Equ.bind_ret_r |].
+    eapply wsim_Seq_r with (s := Active (CTree.bind s (fun y => Ret y)));
+      [apply ActAct; apply Equ.bind_ret_r |].
+    eapply mono_cfg_bind; [exact H |]. intros x y HR. apply mono_cfg_ret. auto.
+  Qed.
+
+  (* the events of expressions, embedded *)
+  Lemma mono_withCall {X Y} (RR : rel X Y) (t : MCFGtop X) (s : MCFGtop Y) :
+    mono_top RR t s -> mono_cfg RR (withCall t) (withCall s).
+  Proof.
+    intros SIM. unfold mono_cfg, DenotationRelations.mono_cfg, withCall.
+    eapply wsim_translate with (L1 := L_top RR); [.. | exact SIM]; cbn; auto.
+  Qed.
+
+  (* the source returns at once *)
+  Lemma mono_cfg_src_ret {X Y Z} (RR : rel X Y) (t : CFGtop X) (z : Z) (k : Z -> CFGtop Y) :
+    mono_cfg RR t (k z) -> mono_cfg RR t (CTree.bind (Ret z) k).
+  Proof.
+    intros H. eapply wsim_Seq_r with (s := Active (k z)); [| exact H].
+    apply ActAct. symmetry. apply Equ.bind_ret_l.
+  Qed.
+
+  (* the source is undefined, or fails, under a continuation *)
+  Lemma mono_cfg_ub_bind {X Y Z} (RR : rel X Y) (t : CFGtop X) s (k : Z -> CFGtop Y) :
+    mono_cfg RR t (CTree.bind (raiseUB (E := CFGEtop) (B := DrawB) s) k).
+  Proof.
+    unfold raiseUB, trigger_cast'.
+    eapply wsim_Seq_r; [apply ActAct; symmetry; apply bind_vis |].
+    apply wsim_ub_vis. exact I.
+  Qed.
 
 End Rules.
 
