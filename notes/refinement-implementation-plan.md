@@ -1594,8 +1594,7 @@ implemented (they fail, by the signature); a signature compares the
 types of the call and not the declaration of the intrinsic, which is
 for C51.
 
-*The memory intrinsics* (2026-12-21; in the working tree, not
-committed). `Theory/MemIntrinsicsMonotone.v` is new and has nothing
+*The memory intrinsics* (2026-12-21; `49f70d71` to `733c83a9`). `Theory/MemIntrinsicsMonotone.v` is new and has nothing
 admitted: `handle_intrinsicM_mono`, the handler of `memcpy`,
 `memmove`, `memset`, `malloc`, `free` and the lifetime markers on
 arguments related by `targs`, from `SR` to `SR`, with the answer at
@@ -1665,9 +1664,69 @@ where `memcpy` takes both; `malloc` of a poison size is a failure,
 where a poison length of `memcpy` is undefined; `invoke` of an
 intrinsic was not looked at for the marker.
 
+*The handlers* (2026-12-21; `512871d1` to `2852ed1f`).
+`Theory/HandlersMonotone.v` is new and has nothing admitted:
+`state_handlers_mono`, every handler of the states on questions
+related by `ask_top`, from related states; `interp_state_angel_mono`,
+the pass of the states; and `interp_mcfg_angel_mono`, the model with
+the angel keeps the refinement of trees related by `mono_top`. The
+pointers are related by `ptr_refine`.
+
+It is the model with the angel (`interp_mcfg_angel`) and not
+`interp_mcfg`: the memory is monotone at the angel's reading of
+`inttoptr` only, and late binding waits for C36. `MemRelModel.v` had
+the angel model as a source only; `angel_tgt` and `mem_rel_angel` make
+it a target too.
+
+The definitions, all seen by Steve first.
+
+- *The events after interpretation.* `ask_bot`, `ans_bot`, `L_bot`,
+  `mono_bot` are those of `I2FRelations.v` in one model. C26 is here:
+  an external call is asked on arguments that refine and on
+  observations related by a parameter `Ro`, and is answered with the
+  same observation and the same value. `L_angel` and `mono_angel` add
+  the event of the angel, which is no question: it is angelic on both
+  sides (`ang_prov`). A tree without the event is related among those
+  with it by `wsim_translate` (`mono_bot_angel`), so the handlers that
+  do not touch the memory are proved at `mono_bot`.
+- *The states.* `fused_ref`: the memories by `SR`; a local by
+  `ref_opt` at the type of its definition (`tv_ref`); a global by
+  `gref`; the pending exception of a frame by `optv`. `ObsOK` is what
+  the lens of an external call has to satisfy: related states are
+  observed as related, and putting one observation back keeps them
+  related. `no_obs` has it.
+- *The question of a bounds check.* `ask_Memory` and `memE_refine`
+  relate the two addresses that the check is handed at the type of
+  pointers, and no longer with no type: the check gives the address
+  back, and an answer of the memory is asked at its type. The
+  denotation had the typing already (`eval_gep_typed`), and its proof
+  did not change.
+- *A fact about one computation.* `returns Q m` (`MemRel.v`): every
+  result of `m` satisfies `Q`, whatever the state and the choices.
+  `mem_rel_returns` adds what each side returns to a postcondition.
+
+What the memory answers with, which the stage of the instructions had
+left open. `res_refine` is stronger: a load answers at the type of the
+load on both sides (`read_memory_bytes_has_dtyp`; the target's bytes
+have eight bits because the source's have, `byte_refine_wf`); a
+bounds check answers with a pointer or poison (`inbounds_returns`);
+an allocation answers the same on both sides. A conversion through
+the memory answers at its type or with the same value
+(`convert_impure_mono`, with `convert_impure_base_ok`): the second
+case is a vector of no lanes converted to a type that is not
+converted to, `<0 x void>` say, where both sides have the same
+ill-typed value and the test of the denotation fails on both. That
+is `ref_to` exactly.
+
+The tree builds in full (`make -f RocqMakefile`). No definition of
+the semantics changed in this stage, and the suite was not run again.
+
 What is owed, in the order to take it.
 
-1. The handlers of the state and the top level, with C26.
+1. The top level: the initialization in `TopLevel.v`, from related
+   initial states, and the statement for a whole program. Not read
+   yet. The statement is about `interp_mcfg_angel`; that
+   `interp_mcfg` refines it is C36.
 
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
