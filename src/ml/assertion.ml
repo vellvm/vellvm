@@ -20,13 +20,13 @@ open List
 type test =
   (* expected dvalue, dynamic type, entry, arguments *)
   | EQTest of DV.dvalue * DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
-  | SuccessTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
-  | FailsTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
-  | UBTest of int * function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  | SuccessTest of DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  | FailsTest of DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  | UBTest of int * DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
   (* the call has no behaviour: the executable semantics is stuck *)
-  | StuckTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  | StuckTest of DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
   (* the call stops with an out-of-memory event *)
-  | OOMTest of function_id * (DynamicTypes.dtyp * DV.dvalue) list
+  | OOMTest of DynamicTypes.dtyp * function_id * (DynamicTypes.dtyp * DV.dvalue) list
   (* the test, run with another scheduler: every alloca fails (NOSTACK),
      or every malloc returns null (NOHEAP) *)
   | SchedTest of Interpreter.stack_sched * test
@@ -64,6 +64,13 @@ let instr_to_call_data instr =
       ( texp_to_function_id fn
       , (* each argument with the type the call passes it at *)
         List.map (fun x -> (typ_to_dtyp (fst (fst x)), texp_to_dvalue (fst x))) args )
+  | _ ->
+      failwith "Assertion includes unsupported instruction (must be a call)"
+
+(* the type the call names: a function fails when it returns at another *)
+let call_dtyp instr =
+  match instr with
+  | INSTR_Call (fn, _, _, _) -> typ_to_dtyp (fst fn)
   | _ ->
       failwith "Assertion includes unsupported instruction (must be a call)"
 
@@ -131,7 +138,7 @@ and parse_succeeds_assertion (line : string) : test list =
     in
     (* let _ = print_endline "parsed rhs" in *)
     let fn, args = instr_to_call_data r in
-    [SuccessTest (fn, args)]
+    [SuccessTest (call_dtyp r, fn, args)]
 
 and parse_fails_assertion (line : string) : test list =
   (* ws* "ASSERT" ws+ "FAILS" ws* ':' ws*  (anything+ as r) *)
@@ -148,7 +155,7 @@ and parse_fails_assertion (line : string) : test list =
     in
     (* let _ = print_endline "parsed rhs" in *)
     let fn, args = instr_to_call_data r in
-    [FailsTest (fn, args)]
+    [FailsTest (call_dtyp r, fn, args)]
 
 and parse_stuck_assertion (line : string) : test list =
   (* ws* "ASSERT" ws+ "STUCK" ws* ':' ws*  (anything+ as r) *)
@@ -161,7 +168,7 @@ and parse_stuck_assertion (line : string) : test list =
       with _ -> failwith (Printf.sprintf "ill-formed assert stuck: %s" rhs)
     in
     let fn, args = instr_to_call_data r in
-    [StuckTest (fn, args)]
+    [StuckTest (call_dtyp r, fn, args)]
 
 and parse_oom_assertion (line : string) : test list =
   (* ws* "ASSERT" ws+ "OOM" ws* ':' ws*  (anything+ as r) *)
@@ -174,7 +181,7 @@ and parse_oom_assertion (line : string) : test list =
       with _ -> failwith (Printf.sprintf "ill-formed assert oom: %s" rhs)
     in
     let fn, args = instr_to_call_data r in
-    [OOMTest (fn, args)]
+    [OOMTest (call_dtyp r, fn, args)]
 
 and parse_sched_assertion (kw : string) sched (line : string) : test list =
   (* ws* "ASSERT" ws+ kw ws+ (an assertion, without its "ASSERT") *)
@@ -209,7 +216,7 @@ and parse_ub_assertion (line : string) : test list =
     in
     (* let _ = print_endline "parsed rhs" in *)
     let fn, args = instr_to_call_data r in
-    [UBTest (int_of_string line_no_str, fn, args)]
+    [UBTest (int_of_string line_no_str, call_dtyp r, fn, args)]
   
 
 (* Semantics of ASSERT EQ ty expected = call @f(args):
@@ -308,20 +315,18 @@ let rec make_test_h ?sched ?(finite = false) run name ll_ast t : (string * Asser
       let result = run_to_value dtyp entry args ll_ast in
       Some (str, dvalue_eq_assertion name dtyp expected result)
 
-  | SuccessTest (entry, args) ->
+  | SuccessTest (dtyp, entry, args) ->
      let str =
        let args_str  = args_str args 
        in
        Printf.sprintf "%s(%s)" (Interpreter.string_of_function_id entry) args_str
      in
-     let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in
-     Some (str, (fun () -> ignore (run_to_value t_void entry args ll_ast ())))
+     Some (str, (fun () -> ignore (run_to_value dtyp entry args ll_ast ())))
 
-  | UBTest (expected_line_no, entry, args) ->
+  | UBTest (expected_line_no, dtyp, entry, args) ->
      let expected_str = Printf.sprintf "UB expected on line %d" expected_line_no in
-     let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in     
      let result () =
-       match run t_void entry args ll_ast with
+       match run dtyp entry args ll_ast with
        | Ok dv ->
           let dv_str = Interpreter.string_of_dvalue dv in
           let err_str = Printf.sprintf "%s but got %s" expected_str dv_str in
@@ -331,25 +336,23 @@ let rec make_test_h ?sched ?(finite = false) run name ll_ast t : (string * Asser
      in
      Some (expected_str, result)
 
-  | StuckTest (entry, args) ->
+  | StuckTest (dtyp, entry, args) ->
      let str =
        Printf.sprintf "STUCK %s(%s)" (Interpreter.string_of_function_id entry) (args_str args)
      in
-     let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in
      Some (str, fun () ->
-                match run t_void entry args ll_ast with
+                match run dtyp entry args ll_ast with
                 | Error (Stuck _) -> ()
                 | Error e -> failwith (Result.string_of_exit_condition e)
                 | Ok dv ->
                    failwith (Printf.sprintf "expected to be stuck, but got %s" (Interpreter.string_of_dvalue dv)))
 
-  | OOMTest (entry, args) ->
+  | OOMTest (dtyp, entry, args) ->
      let str =
        Printf.sprintf "OOM %s(%s)" (Interpreter.string_of_function_id entry) (args_str args)
      in
-     let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in
      Some (str, fun () ->
-                match run t_void entry args ll_ast with
+                match run dtyp entry args ll_ast with
                 | Error (OutOfMemory _) -> ()
                 | Error e -> failwith (Result.string_of_exit_condition e)
                 | Ok dv ->
@@ -367,15 +370,14 @@ let rec make_test_h ?sched ?(finite = false) run name ll_ast t : (string * Asser
      Option.map (fun (str, a) -> ("FINITE " ^ str, a))
        (make_test_h ?sched ~finite:true run_sched name ll_ast t)
 
-  | FailsTest (entry, args) ->
+  | FailsTest (dtyp, entry, args) ->
       let str =
         let args_str  = args_str args 
         in
         Printf.sprintf "FAILS %s(%s)" (Interpreter.string_of_function_id entry) args_str
       in
-      let t_void = typ_to_dtyp (LLVMAst.TYPE_Void) in
       Some (str, fun () ->
-                 match run t_void entry args ll_ast with
+                 match run dtyp entry args ll_ast with
                  | Error _ -> ()
                  | exception _ -> ()
                  | Ok dv ->

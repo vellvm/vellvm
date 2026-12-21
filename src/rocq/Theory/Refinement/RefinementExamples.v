@@ -95,8 +95,8 @@ Section JumpRemoved.
 
   (* the body of the block [a], and the returned value *)
   Definition prefix : CFGtop unit := denote_phis a ps;; denote_code c varg.
-  Definition result : CFGtop dvalue :=
-    CTree.bind (denote_exp' (Some dt) op) (fun dv => Ret dv).
+  Definition result : CFGtop (dtyp * dvalue) :=
+    CTree.bind (denote_exp' (Some dt) op) (fun dv => Ret (dt, dv)).
 
   Lemma eq_ret :
     denote_cfg_map bmap2 f2 varg ≅ CTree.bind prefix (fun _ => result).
@@ -108,7 +108,7 @@ Section JumpRemoved.
 
   Lemma eq_b :
     denote_ocfg_map bmap1 varg (a, b)
-    ≅ CTree.bind (denote_exp' (Some dt) op) (fun dv => Ret (inr dv)).
+    ≅ CTree.bind (denote_exp' (Some dt) op) (fun dv => Ret (inr (dt, dv))).
   Proof.
     rewrite denote_ocfg_map_unfold, F1b. cbn -[denote_ocfg_map].
     norm. reflexivity.
@@ -252,7 +252,7 @@ Section Unreachable.
     denote_block blkU from varg ≅ denote_terminator (iid, TERM_Unreachable, md).
   Proof. unfold denote_block. cbn. norm. reflexivity. Qed.
 
-  Theorem unreachable_refined (RR : rel dvalue dvalue) (t : CFGtop dvalue) :
+  Theorem unreachable_refined (RR : rel (dtyp * dvalue) (dtyp * dvalue)) (t : CFGtop (dtyp * dvalue)) :
     refine_cfg RR t (denote_cfg_map bmap f varg).
   Proof.
     unfold refine_cfg. apply wsim_ub.

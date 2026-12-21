@@ -578,8 +578,9 @@ Section I2F.
   Proof.
     destruct t as [[iid t] md]. destruct t.
     - (* ret *)
-      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros v v' HV]. cblk.
-    - cbn. cblk.
+      destruct v; cbn. cbind; [apply F2I_denote_exp' | intros v v' HV].
+      cret. cbn. split; [reflexivity | exact HV].
+    - cbn. cret. cbn. split; [reflexivity | repeat constructor].
     - (* br *)
       destruct v; cbn. cbind; [apply F2I_denote_exp' | intros c c' HC].
       inversion HC as [b b' HB | |]; subst; [inversion HB; subst | |]; cbn; try cfin.

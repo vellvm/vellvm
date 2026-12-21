@@ -913,9 +913,13 @@ Section Denotation.
   Defined.
 
   (* A [terminator] either returns from a function call, producing a [dvalue],
-         or jumps to a new [block_id]. *)
+         or jumps to a new [block_id].  A value is returned with the type
+         of the [ret]: a [dvalue] does not determine its type, and the
+         function fails where this is not the type that the call names
+         (see [denote_function]), as a local read at another type than
+         it was written at does. *)
   Definition denote_terminator
-    (trm: (instr_id * terminator dtyp * list (metadata dtyp))) : CFGtop (block_id + dvalue) :=
+    (trm: (instr_id * terminator dtyp * list (metadata dtyp))) : CFGtop (block_id + dtyp * dvalue) :=
     let '(iid, t, md) := trm in
     (* Same lazy-location scheme as [denote_instr]. *)
     let bogus := set_loc (get_file_info md) in
@@ -924,10 +928,10 @@ Section Denotation.
 
     | TERM_Ret (dt, op) =>
       dv <- denote_exp' (Some dt) op ;;
-      ret (inr dv)
+      ret (inr (dt, dv))
 
     | TERM_Ret_void =>
-        ret (inr NONE)
+        ret (inr (DTYPE_Base DTYPE_Void, NONE))
 
     | TERM_Br (dt,op) br1 br2 =>
       v <- denote_exp' (Some dt) op ;;
@@ -1050,7 +1054,7 @@ Section Denotation.
 
   (* A block ends with a terminator, it either jumps to another block,
          or returns a dynamic value *)
-  Definition denote_block (b: block dtyp) (bid_from : block_id) (varargs : option ptr) : CFGtop (block_id + dvalue) :=
+  Definition denote_block (b: block dtyp) (bid_from : block_id) (varargs : option ptr) : CFGtop (block_id + dtyp * dvalue) :=
     denote_phis bid_from (blk_phis b);;
     denote_code (blk_code b) varargs;;
     denote_terminator (blk_term b).
@@ -1074,7 +1078,7 @@ Section Denotation.
      with [find_block]. The map is passed in so [denote_function] can build
      it once per function definition rather than once per call. *)
   Definition denote_ocfg_map (bmap : rmap (block dtyp)) (varargs : option ptr)
-    : (block_id * block_id) -> CFGtop ((block_id * block_id) + dvalue) :=
+    : (block_id * block_id) -> CFGtop ((block_id * block_id) + dtyp * dvalue) :=
     (* [iterS]: a jump to a block is a [Step], a visible silent transition.
        With a [Guard] here a loop that runs forever without an event would
        be a tree with no transition, that is, the same as [Stuck]. *)
@@ -1091,18 +1095,18 @@ Section Denotation.
          end).
 
   Definition denote_ocfg (bks: ocfg dtyp)
-    : option ptr -> (block_id * block_id) -> CFGtop ((block_id * block_id) + dvalue) :=
+    : option ptr -> (block_id * block_id) -> CFGtop ((block_id * block_id) + dtyp * dvalue) :=
     denote_ocfg_map (ocfg_map bks).
 
   Definition denote_cfg_map (bmap : rmap (block dtyp)) (f: cfg dtyp) (varargs : option ptr)
-    : CFGtop dvalue :=
+    : CFGtop (dtyp * dvalue) :=
     r <- denote_ocfg_map bmap varargs (init f,init f) ;;
     match r with
     | inl bid => raise FK_unclassified ("Can't find block in denote_cfg " ++ show (snd bid))
     | inr uv  => ret uv
     end.
 
-  Definition denote_cfg (f: cfg dtyp) (varargs : option ptr) : CFGtop dvalue :=
+  Definition denote_cfg (f: cfg dtyp) (varargs : option ptr) : CFGtop (dtyp * dvalue) :=
     denote_cfg_map (ocfg_map (blks f)) f varargs.
 
   (** ** Catching a frame-local unwind
@@ -1211,6 +1215,15 @@ Section Denotation.
          frame is always torn down before the (value-carried) unwind continues. *)
       rv <- run_exc (denote_cfg_map bmap (df_instrs df) (Some varg));;
       pop_call_frame;;
+      (* the value is returned at the type the call names, or the call
+         fails: poison is a value of both types, and a number in its
+         place is not *)
+      rv <- match rv with
+            | inl e => ret (inl e)
+            | inr (t, v) =>
+                if dtyp_eqb t ret_t then ret (inr v)
+                else raise FK_unclassified (fname ++ " returns at another type than the call names.")
+            end;;
       check_call_return (dc_attrs (df_prototype df)) ret_attrs None fname ret_t (List.map snd args) rv.
 
   (* We now turn to the second knot to be tied: a top-level LLVM program is a set

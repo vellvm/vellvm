@@ -316,7 +316,7 @@ Section withParams.
    - [Qb] and [Qv] are preserved by the denotation of any blocks in the open cfg, assuming [Qb]
      *)
     Lemma denote_ocfg_has_post_strong :
-      forall vararg (bks : ocfg _) fto (Qb : block_id * block_id -> Prop) (Qv : dvalue -> Prop)
+      forall vararg (bks : ocfg _) fto (Qb : block_id * block_id -> Prop) (Qv : dtyp * dvalue -> Prop)
         (INIT : Qb fto)
         (IND : forall fto (b : block dtyp),
             Qb fto ->
@@ -339,7 +339,7 @@ Section withParams.
    then we get [Qb/Qv], and ignore the origin of the jump.
      *)
     Lemma denote_ocfg_has_post :
-      forall vararg (bks : ocfg _) fto (Qb : block_id -> Prop) (Qv : dvalue -> Prop)
+      forall vararg (bks : ocfg _) fto (Qb : block_id -> Prop) (Qv : dtyp * dvalue -> Prop)
         (ENTER : In (snd fto) (inputs bks))
         (IND : forall fto (b : block dtyp),
             find_block bks (snd fto) = Some b ->
@@ -363,7 +363,7 @@ Section withParams.
         cbn in abs; rewrite abs in Heqo; inv Heqo.
     Qed.
 
-    Definition exits_in_outputs {t} ocfg : block_id * block_id + dvalue -> Prop :=
+    Definition exits_in_outputs {t} ocfg : block_id * block_id + dtyp * dvalue -> Prop :=
       (fun fto => In (snd fto) (@outputs t ocfg)) ⊕ TT1.
 
     Lemma denote_ocfg_exits_in_outputs :
@@ -415,7 +415,7 @@ Section withParams.
   (** Where the block is found, the body of the loop of [denote_ocfg] either
       jumps or returns a value: it does not hand the jump over. *)
   #[local] Abbreviation no_exit :=
-    (fun x y : block_id * block_id + (block_id * block_id + dvalue) =>
+    (fun x y : block_id * block_id + (block_id * block_id + dtyp * dvalue) =>
        x = y /\ forall a', x <> inr (inl a')).
 
   Lemma denote_ocfg_body_no_exit :
@@ -424,7 +424,7 @@ Section withParams.
        match bd with
        | inr dv => Ret (inr (inr dv))
        | inl bid_target => Ret (inl (to, bid_target))
-       end : ctree _ _ (block_id * block_id + (block_id * block_id + dvalue)))
+       end : ctree _ _ (block_id * block_id + (block_id * block_id + dtyp * dvalue)))
         (≃[no_exit])
       (bd <- ⟦ bk ⟧b f vararg;;
        match bd with

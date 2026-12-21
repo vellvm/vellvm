@@ -46,9 +46,13 @@ Section I2F.
   Abbreviation PI := (PInf dl).
   Abbreviation PF := (PFin dl).
 
+  (* a returned value, with the type of the [ret] *)
+  Definition tv_rel : rel (dtyp * @dvalue PF) (dtyp * @dvalue PI) :=
+    fun p q => fst p = fst q /\ F2I_dvalue (dl := dl) (snd p) (snd q).
+
   (* what a block returns: the block to jump to, or the returned value *)
-  Definition blk_rel : rel (block_id + @dvalue PF) (block_id + @dvalue PI) :=
-    sum_rel Logic.eq (@F2I_dvalue dl).
+  Definition blk_rel : rel (block_id + dtyp * @dvalue PF) (block_id + dtyp * @dvalue PI) :=
+    sum_rel Logic.eq tv_rel.
 
   Definition unit_rel : rel unit unit := fun _ _ => True.
 
@@ -101,8 +105,8 @@ Section I2F.
           (denote_block (Pa := PF) b from v1) (denote_block (Pa := PI) b from v2).
 
     Definition ocfg_rel :
-      rel (block_id * block_id + @dvalue PF) (block_id * block_id + @dvalue PI) :=
-      sum_rel Logic.eq (@F2I_dvalue dl).
+      rel (block_id * block_id + dtyp * @dvalue PF) (block_id * block_id + dtyp * @dvalue PI) :=
+      sum_rel Logic.eq tv_rel.
 
     Theorem F2I_denote_ocfg_map x :
       F2I_cfg (dl := dl) ocfg_rel
@@ -121,7 +125,7 @@ Section I2F.
     Qed.
 
     Theorem F2I_denote_cfg_map (f : cfg dtyp) :
-      F2I_cfg (dl := dl) (@F2I_dvalue dl)
+      F2I_cfg (dl := dl) tv_rel
         (denote_cfg_map (Pa := PF) bmap f v1) (denote_cfg_map (Pa := PI) bmap f v2).
     Proof.
       unfold denote_cfg_map.
@@ -307,7 +311,16 @@ Section I2F.
     intros rv rv' HR.
     eapply F2I_cfg_bind; [apply F2I_pop_call_frame |].
     intros _ _ _.
-    apply HCR; [exact (F2I_targs_snd HA') | exact HR].
+    eapply F2I_cfg_bind with (SS := @F2I_exc_dvalue dl).
+    { destruct rv as [e | [t v]], rv' as [e' | [t' v']]; cbn in HR; try contradiction.
+      - apply F2I_cfg_ret. exact HR.
+      - destruct HR as [E HV']. cbn in E, HV'. subst t'.
+        destruct (dtyp_eqb t dt).
+        + apply F2I_cfg_ret. exact HV'.
+        + refine (F2I_cfg_lift (dl := dl) (c := raise_error _) (c' := raise_error _) _).
+          constructor. }
+    intros q q' HQ.
+    apply HCR; [exact (F2I_targs_snd HA') | exact HQ].
   Qed.
 
   (** ** The knot of the calls *)
