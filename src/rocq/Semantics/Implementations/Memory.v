@@ -396,13 +396,14 @@ Section MemoryModel.
     | _ => merr "Free: invalid arguments."
     end.
 
-  (* LangRef: "The argument is either a pointer to an alloca instruction or
-     a poison value."  The older signature has a leading size argument. *)
+  (* The older signature has a leading size argument.  A marker on the
+     literal [poison], which the LangRef allows, does not reach the handler
+     ([marker_of_poison]); a value that is poison here is not the result of
+     an [alloca], and fails like any other. *)
   Definition handle_lifetime (alive : bool) (args : list dvalue_base) : memM unit :=
     match args with
     | [DVALUE_Pointer p] | [_; DVALUE_Pointer p] => set_lifetime alive p
-    | [DVALUE_Poison] | [_; DVALUE_Poison] => ret tt
-    | _ => merr "lifetime marker: invalid arguments."
+    | _ => merr "lifetime marker: the argument is not the result of an alloca."
     end.
 
   (* A computation of the memory, at the types of its signature only. *)

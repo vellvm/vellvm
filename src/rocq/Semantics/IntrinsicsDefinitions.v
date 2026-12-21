@@ -541,6 +541,26 @@ Definition intrinsic_exp {T} (e:exp T) : option string :=
   | _ => None
   end.
 
+(** A marker of a lifetime on the literal [poison], at the types of a
+    marker.  LangRef: "The argument is either a pointer to an alloca
+    instruction or a poison value."  The marker on the literal does nothing,
+    and it is recognised here, in the syntax of the call: a marker on a
+    value that is poison when the call is made is not one on the result of
+    an [alloca], and fails ([handle_lifetime]).  Were poison a no-op there,
+    a marker would not be monotone: on a pointer in the place of poison it
+    resets the object. *)
+Definition marker_of_poison {A} (name : string) (t : dtyp) (args : list (texp dtyp * A))
+  : bool :=
+  match lookup_intrinsic name with
+  | Some (Intr_lifetime_start | Intr_lifetime_end) =>
+      sig_lifetime t (List.map (fun a => fst (fst a)) args)
+      && match args with
+         | [((_, EXP_Poison), _)] | [_; ((_, EXP_Poison), _)] => true
+         | _ => false
+         end
+  | _ => false
+  end.
+
 
 
 (* This functor module provides a way to (extensibly) add the semantic behavior

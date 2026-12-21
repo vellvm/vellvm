@@ -1368,11 +1368,10 @@ Proof.
   intros alive args1 args2 Hargs; unfold handle_lifetime.
   destruct Hargs as [ | a1 a2 l1 l2 Ha Hargs]; [apply I2F_Merr_l |].
   destruct Hargs as [ | b1 b2 l1 l2 Hb Hargs].
-  - destruct Ha; try apply I2F_Merr_l; [now apply I2F_Set_lifetime | constructor; auto].
+  - destruct Ha; try apply I2F_Merr_l; now apply I2F_Set_lifetime.
   - destruct Hargs; [| destruct Ha, Hb; apply I2F_Merr_l].
     destruct Hb; try (destruct Ha; apply I2F_Merr_l).
-    + destruct Ha; now apply I2F_Set_lifetime.
-    + destruct Ha; constructor; auto.
+    destruct Ha; now apply I2F_Set_lifetime.
 Qed.
 
 Lemma F2I_targs_snd_flip (args2 : list (dtyp * @dvalue PFin)) (args1 : list (dtyp * @dvalue PInf)) :

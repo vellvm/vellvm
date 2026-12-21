@@ -1289,8 +1289,7 @@ Section State.
     triple SR (handle_lifetime alive args) (handle_lifetime alive args) (post Logic.eq).
   Proof.
     apply ls_triple_unit. unfold handle_lifetime.
-    destruct args as [| [] [| [] []]];
-      first [apply I2F_Merr_l | apply ls_Set_lifetime | constructor; auto].
+    destruct args as [| [] [| [] []]]; first [apply I2F_Merr_l | apply ls_Set_lifetime].
   Qed.
 
 End State.

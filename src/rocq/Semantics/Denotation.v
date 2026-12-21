@@ -826,7 +826,10 @@ Section Denotation.
         denote_operand_bundles (err_loc tt) f obs ;;
         res <-
           match intrinsic_exp f with
-          | Some s => intrinsic dt s vs varargs
+          | Some s =>
+              (* a lifetime marker on the literal [poison] does nothing *)
+              if marker_of_poison s dt args then ret (inr (DVALUE_Base DVALUE_None))
+              else intrinsic dt s vs varargs
           | None =>
               fv <- denote_exp' None f;;
               call dt (anns_cconv anns) fv vs

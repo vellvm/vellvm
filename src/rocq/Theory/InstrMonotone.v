@@ -672,7 +672,8 @@ Section Instr.
          cubind; [apply denote_operand_bundles_mono | intros _ _ _];
          eapply mono_cfg_bind with (SS := ret_to dt);
          [destruct (IntrinsicsDefinitions.intrinsic_exp f);
-          [apply intrinsic_mono; assumption
+          [destruct (IntrinsicsDefinitions.marker_of_poison _ _ _);
+           [cret; cbn; now right | apply intrinsic_mono; assumption]
           | cbind; [apply (denote_exp'_mono None) | intros fv' fv HF];
             apply call_mono; [eapply res_at_vref; exact HF | assumption]]
          | intros r' r HR];

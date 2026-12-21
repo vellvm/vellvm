@@ -473,7 +473,8 @@ Section I2F.
          cubind; [apply F2I_denote_operand_bundles | intros _ _ _];
          eapply F2I_cfg_bind with (SS := @F2I_exc_dvalue dl);
          [destruct (intrinsic_exp e);
-          [apply F2I_intrinsic; assumption
+          [destruct (marker_of_poison _ _ _);
+           [cret; cbn; repeat constructor | apply F2I_intrinsic; assumption]
           | cbind; [apply F2I_denote_exp' | intros fv fv' HF]; apply F2I_call; assumption]
          | intros r r' HRr];
          cbind; [apply F2I_check_call_return; [apply F2I_targs_snd; exact HVS | exact HRr]
