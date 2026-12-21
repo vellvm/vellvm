@@ -123,6 +123,7 @@
 ./rocq/Theory/ExpMonotone.v
 ./rocq/Theory/AttributesMonotone.v
 ./rocq/Theory/InstrMonotone.v
+./rocq/Theory/IntrinsicsMonotone.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
