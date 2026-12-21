@@ -253,9 +253,8 @@ Proof.
   rewrite (I2F_dvalue_well_defined H), IH; reflexivity.
 Qed.
 
-(** The noreturn/nounwind/nocreateundeforpoison check sees related call
-    results, which are both returns or both unwinds, and related arguments:
-    both sides agree on which are well defined. *)
+(** The noreturn/nounwind check sees related call results, which are
+    both returns or both unwinds. *)
 Lemma I2F_check_call_result fattrs msg args1 args2 r1 r2 :
   Forall2 I2F_dvalue args2 args1 ->
   sum_rel I2F_dvalue I2F_dvalue r2 r1 ->
@@ -263,9 +262,7 @@ Lemma I2F_check_call_result fattrs msg args1 args2 r1 r2 :
     (@check_call_result PFin fattrs msg args2 r2) (@check_call_result PInf fattrs msg args1 r1).
 Proof.
   intros HA H; unfold check_call_result.
-  rewrite (I2F_forallb_well_defined HA).
   destruct H as [e1 e2 He | v1 v2 Hv];
-    [| rewrite (I2F_dvalue_well_defined Hv)];
     repeat break_match_goal; now constructor.
 Qed.
 

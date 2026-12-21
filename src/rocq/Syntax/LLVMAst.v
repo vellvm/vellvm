@@ -892,9 +892,6 @@ Definition fn_attr_is_noreturn (f : fn_attr) : bool :=
 Definition fn_attr_is_nounwind (f : fn_attr) : bool :=
   match f with FNATTR_Nounwind => true | _ => false end.
 
-Definition fn_attr_is_nocreateundeforpoison (f : fn_attr) : bool :=
-  match f with FNATTR_Nocreateundeforpoison => true | _ => false end.
-
 Definition ann_atomic (a:annotation) : option unit :=
   match a with
   | ANN_atomic => Some tt

@@ -268,11 +268,13 @@ Section Attributes.
       LangRef (noreturn): "This produces undefined behavior at runtime if the
       function ever does dynamically return."  (nounwind): "If the function
       does raise an exception, its runtime behavior is undefined."
-      (nocreateundeforpoison): "the result of the function (prior to
-      application of return attributes/metadata) will not be undef or poison
-      if all arguments are not undef and not poison. Otherwise, it is
-      undefined behavior."  So this runs before the return attributes (see
-      [check_call_return]). *)
+
+      [nocreateundeforpoison] is not checked.  LangRef: "the result of the
+      function (prior to application of return attributes/metadata) will
+      not be undef or poison if all arguments are not undef and not poison.
+      Otherwise, it is undefined behavior."  Checked at a call, that is not
+      monotone: a function that returns poison is undefined on a number and
+      returns on poison in its place (notes/langref-questions.md). *)
   Definition check_call_result (fattrs : list fn_attr) (msg : string) (args : list dvalue)
              (res : exc + dvalue) : EOU unit :=
     match res with
@@ -283,9 +285,6 @@ Section Attributes.
     | inr v =>
         if existsb fn_attr_is_noreturn fattrs
         then raise_ub (msg ++ ": returning from a noreturn function.")
-        else if existsb fn_attr_is_nocreateundeforpoison fattrs
-                && forallb dvalue_well_defined args && negb (dvalue_well_defined v)
-        then raise_ub (msg ++ ": a nocreateundeforpoison function returned undef or poison for well-defined arguments.")
         else ret tt
     end.
 

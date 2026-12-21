@@ -261,6 +261,56 @@ since. The LangRef and the paper were read on 2026-12-18. The
 copy of Alive2 read is `~/Research/alive2` at `fcf72f8` (2020-11-18),
 older than the byte type; its present code was not read.
 
+## 7. `nocreateundeforpoison`, checked at a call, is not monotone
+
+*The sources.* The LangRef, under the function attributes: "This
+attribute indicates that the result of the function (prior to
+application of return attributes/metadata) will not be undef or poison
+if all arguments are not undef and not poison. Otherwise, it is
+undefined behavior." Under poison values: "It is correct to replace a
+poison value with an undef value or any value of the type."
+
+*The problem.* Take a function that returns poison whatever it is
+given, and a call of it with the attribute:
+
+    define i32 @f(i32 %a) {
+      %x = add i32 poison, 0
+      ret i32 %x
+    }
+
+    %r = call i32 @f(i32 %a) nocreateundeforpoison
+
+Where `%a` is poison the attribute asks nothing, and the call returns
+poison. Where `%a` is `5` the arguments are well defined and the result
+is poison, which is undefined behaviour. So to put `5` in the place of
+a poison argument, which the second sentence allows, turns a program
+that returns into one that is undefined. The two sentences agree only
+if the attribute is read as a claim about the function at every
+argument, so that the first program is undefined too; a semantics that
+checks the attribute when the call returns sees one argument and
+cannot tell.
+
+*What Vellvm does.* It checked the attribute as written, at each
+return of a call, and the denotation was then not monotone in the
+order of refinement on values: a target whose values refine the
+source's could be undefined where the source is not. No test on the
+values of one call repairs that: the check is undefined behaviour for
+arguments that are more defined, and a monotone check can be
+undefined for less defined ones only.
+
+*Decided* (Steve, 2026-12-21): the attribute is not checked
+(`check_call_result` in `Semantics/Attributes.v`). A program that
+relies on a wrong `nocreateundeforpoison` is then defined in Vellvm
+where the LangRef calls it undefined; the attribute is a promise to
+the optimizer, and Vellvm proves nothing from it.
+
+*Established:* the two programs (`ncp_poison.ll`, `ncp_5.ll` in
+`notes/hand-run-pairs/`) were run in the interpreter on 2026-12-21,
+before the change: the first returned and the second stopped with "a
+nocreateundeforpoison function returned undef or poison for
+well-defined arguments". The LangRef was read the same day. What
+`opt` does with the attribute was not looked at.
+
 ## Not ambiguous, but Vellvm departs from it
 
 One place where the LangRef is clear and Vellvm does otherwise on
