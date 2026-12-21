@@ -119,6 +119,7 @@
 ./rocq/Theory/DenotationRelations.v
 ./rocq/Theory/DenotationRules.v
 ./rocq/Theory/FreezeMonotone.v
+./rocq/Theory/ExpMonotone.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
