@@ -1828,4 +1828,31 @@ Section ReadMono.
     destruct (dtyp_readable dt) eqn:R; cbn [negb]; [| constructor].
     now apply memory_bytes_to_dvalue_mono.
   Qed.
+
+  (** ** A [bitcast] through the bytes
+
+      The value is written and the bytes are read at the other type.
+      Both steps are monotone, and what is read is a value of the type
+      on both sides. *)
+  Theorem bitcast_mono t_from t_to v' v :
+    dvalue_refine_at RP t_from v' v ->
+    eou_rel (dvalue_refine_at RP t_to)
+      (bytes <- dvalue_to_memory_bytes t_from v' None ;; read_memory_bytes bytes t_to)
+      (bytes <- dvalue_to_memory_bytes t_from v None ;; read_memory_bytes bytes t_to).
+  Proof.
+    intros HV.
+    pose proof (dvalue_to_memory_bytes_mono None HV) as M.
+    destruct (dvalue_to_memory_bytes t_from v' None) as [| | | bs'] eqn:E',
+             (dvalue_to_memory_bytes t_from v None) as [| | | bs] eqn:E;
+      inversion M; subst; cbn; try constructor.
+    pose proof (dvalue_to_memory_bytes_wf _ _ _ E') as W'.
+    pose proof (dvalue_to_memory_bytes_wf _ _ _ E) as W.
+    pose proof (read_memory_bytes_mono t_to W ltac:(eassumption)) as R.
+    destruct (read_memory_bytes bs' t_to) as [| | | r'] eqn:R',
+             (read_memory_bytes bs t_to) as [| | | r] eqn:Rr;
+      inversion R; subst; constructor.
+    split; [assumption | split].
+    - exact (read_memory_bytes_has_dtyp _ W' R').
+    - exact (read_memory_bytes_has_dtyp _ W Rr).
+  Qed.
 End ReadMono.
