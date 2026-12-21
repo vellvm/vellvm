@@ -997,6 +997,9 @@ Section Implementation.
     al <- get_allocs ;;
     ret (option_map (fun '(_, r) => (r.(ar_base), r.(ar_size))) (alloc_of_ptr p al)).
 
+  (* The object [p] is based on becomes read-only.  A pointer based on
+     no object is a failure: only the initialization of a constant global
+     seals, with the pointer its allocation gave. *)
   Definition Seal_object (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
@@ -1004,7 +1007,7 @@ Section Implementation.
         app_allocs (set_alloc aid
                       (mkAllocRecord r.(ar_base) r.(ar_size) r.(ar_kind) false r.(ar_alive)
                          r.(ar_exposed)))
-    | None => ret tt
+    | None => merr "Sealing a pointer that is based on no object."
     end.
 
   (* LangRef (Object Lifetime): after [llvm.lifetime.start] the object is
