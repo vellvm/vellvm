@@ -29,12 +29,17 @@ Section Relations.
 
   (** ** Values
 
-      Pointers are related by equality, as in the stage of the memory;
-      the clause for provenance is for C36. *)
-  Definition vref : dvalue -> dvalue -> Prop := dvalue_refine Logic.eq.
+      [RP] relates the pointers.  It is not equality: where the source
+      has poison at a pointer type, [freeze] gives it a pointer without
+      provenance, and the target may have a pointer with provenance
+      there.  What is asked of [RP] is stated where it is used; the
+      clause for provenance of C36 is to be an instance. *)
+  Variable RP : ptr -> ptr -> Prop.
+
+  Definition vref : dvalue -> dvalue -> Prop := dvalue_refine RP.
 
   (* at a type: both sides are values of it *)
-  Definition vat (t : dtyp) : dvalue -> dvalue -> Prop := dvalue_refine_at Logic.eq t.
+  Definition vat (t : dtyp) : dvalue -> dvalue -> Prop := dvalue_refine_at RP t.
 
   (** The relation on the answers of events.  A simulation asks, for
       every answer of the target, a related answer of the source, so the
@@ -188,9 +193,10 @@ Section Relations.
     end.
 
   (* The questions are those of [memE_refine] in the stage of the
-     memory, at two result types.  A value that is stored or converted
-     is at the type of the event; where the operands of a bounds check
-     differ, the source's address is poison already. *)
+     memory, at two result types, with the pointers related by [RP].
+     A value that is stored or converted is at the type of the event;
+     where the indices of a bounds check differ, the source's address
+     is poison already. *)
   Definition ask_Memory [A B] (e : MemoryE A) (f : MemoryE B) : Prop :=
     match e, f with
     | MemPush, MemPush => True
@@ -202,8 +208,8 @@ Section Relations.
         c1 = c2 /\ tf1 = tf2 /\ vat tf1 v1 v2 /\ tt1 = tt2
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
         t1 = t2 /\ vref r1 r2
-        /\ ((a1 = a2 /\ vs1 = vs2) \/ r2 = DVALUE_Base DVALUE_Poison)
-    | Seal a1, Seal a2 => a1 = a2
+        /\ ((vref a1 a2 /\ vs1 = vs2) \/ r2 = DVALUE_Base DVALUE_Poison)
+    | Seal a1, Seal a2 => vref a1 a2
     | Callee a1, Callee a2 => vref a1 a2
     | _, _ => False
     end.
@@ -279,18 +285,6 @@ Section Relations.
 
   (** ** First facts *)
 
-  Lemma vref_refl v : vref v v.
-  Proof. now apply dvalue_refine_refl. Qed.
-
-  Lemma ref_to_refl t v : ref_to t v v.
-  Proof. split; [apply vref_refl | auto]. Qed.
-
-  Lemma ref_opt_refl top v : ref_opt top v v.
-  Proof. destruct top; [apply ref_to_refl | apply vref_refl]. Qed.
-
-  Lemma gref_refl v : gref v v.
-  Proof. apply ref_to_refl. Qed.
-
   Lemma vat_ref_to t v' v : vat t v' v -> ref_to t v' v.
   Proof. intros (R & T' & _). split; auto. Qed.
 
@@ -299,4 +293,22 @@ Section Relations.
 
   Lemma res_at_vref ot v' v : res_at ot v' v -> vref v' v.
   Proof. destruct ot; [apply vat_vref | auto]. Qed.
+
+  (* a pointer is related to itself: the answer that the source gives
+     for an answer of the target is the same answer *)
+  Section Refl.
+    Hypothesis RP_refl : forall p, RP p p.
+
+    Lemma vref_refl v : vref v v.
+    Proof. now apply dvalue_refine_refl. Qed.
+
+    Lemma ref_to_refl t v : ref_to t v v.
+    Proof. split; [apply vref_refl | auto]. Qed.
+
+    Lemma ref_opt_refl top v : ref_opt top v v.
+    Proof. destruct top; [apply ref_to_refl | apply vref_refl]. Qed.
+
+    Lemma gref_refl v : gref v v.
+    Proof. apply ref_to_refl. Qed.
+  End Refl.
 End Relations.
