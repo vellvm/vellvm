@@ -112,9 +112,10 @@ Instance ProvenanceV : Provenance :=
     access_allowed pr aid :=
       match pr with
        | None => true (* Wildcard can access anything; *)
+       | Some [] => false (* No provenance allows nothing; *)
        | Some prset =>
            match aid with
-           | None => true (* Wildcard, can be accessed by anything; *)
+           | None => true (* Wildcard, can be accessed by anything else; *)
            | Some aid =>
                negb (N.eqb (N.of_nat (length prset)) 0) && forallb (N.eqb aid) prset
            end

@@ -109,6 +109,17 @@ Class ProvenanceTheory {P : Provenance} : Prop :=
       forall pr,
         allocation_id_to_prov (provenance_to_allocation_id pr) = provenance_to_prov pr;
 
+    (* No provenance is the provenance of no object: it is based on none,
+       has no members and allows no access. *)
+    prov_allocation_id_nil :
+      prov_allocation_id nil_prov = None;
+
+    prov_keys_nil :
+      prov_keys nil_prov = [];
+
+    access_allowed_nil :
+      forall aid, access_allowed nil_prov aid = false;
+
     prov_join_idem :
       forall pr, prov_join pr pr = pr;
 
