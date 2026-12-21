@@ -1389,13 +1389,19 @@ Proof.
   destruct e1 as [t1 f1 args1 va1]; destruct e2 as [t2 f2 args2 va2].
   cbn in H.
   destruct H as [Ht [Hf [Hargs Hva]]]; subst.
-  unfold handle_intrinsicM.
+  assert (ET : List.map fst args2 = List.map fst args1)
+    by (clear - Hargs; induction Hargs as [| a b l l' [E _] _ IH]; cbn; congruence).
+  unfold handle_intrinsicM. cbv zeta. rewrite ET.
   mbind.
   { apply I2F_memS_lift.
     eapply eou_rel_map_monad2; [exact (F2I_targs_snd_flip Hargs) |].
     intros a1 a2 Ha; apply I2F_dvalue_to_dvalue_base; auto. }
   intros args1' args2' Hargs'.
-  destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr_l.
+  destruct (lookup_intrinsic f1) as [[] | ]; try apply I2F_Merr_l;
+    unfold mem_at_sig;
+    try match goal with
+      | |- context [if ?c then _ else _] => destruct c; [| apply I2F_Merr_l]
+      end.
   - mbind; [apply I2F_handle_memcpy; auto |].
     intros _ _ _; apply I2F_Mret; cbn; repeat constructor.
   - mbind; [apply I2F_handle_memmove; auto |].

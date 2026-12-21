@@ -405,17 +405,26 @@ Section MemoryModel.
     | _ => merr "lifetime marker: invalid arguments."
     end.
 
+  (* A computation of the memory, at the types of its signature only. *)
+  Definition mem_at_sig {X} (sg : intrinsic_sig) (t : dtyp) (tys : list dtyp) (m : memM X)
+    : memM X :=
+    if sg t tys then m else merr "an intrinsic at types it is not defined at".
+
   Definition NONE := DVALUE_Base DVALUE_None.
   
   Definition handle_intrinsicM : IntrinsicE ~> memM :=
     fun T e =>
       match e with
       | Intrinsic t name args _ =>
+          let tys := List.map fst args in
           args' <- lift (map_monad dvalue_to_dvalue_base (List.map snd args)) ;;
           match lookup_intrinsic name with
-          | Some Intr_memcpy => handle_memcpy args' ;; ret (inr NONE)
-          | Some Intr_memmove => handle_memmove args' ;; ret (inr NONE)
-          | Some Intr_memset => handle_memset args' ;; ret (inr NONE)
+          | Some Intr_memcpy =>
+              mem_at_sig sig_memtransfer t tys (handle_memcpy args' ;; ret (inr NONE))
+          | Some Intr_memmove =>
+              mem_at_sig sig_memtransfer t tys (handle_memmove args' ;; ret (inr NONE))
+          | Some Intr_memset =>
+              mem_at_sig sig_memset t tys (handle_memset args' ;; ret (inr NONE))
           | Some Intr_malloc =>
               (* NOTE: We are defaulting to 64 for now,
                  it should be implemented as the best alignment
@@ -424,8 +433,10 @@ Section MemoryModel.
               ptr <- handle_malloc args' 8%N;;
               ret (inr (DVALUE_Base (DVALUE_Pointer ptr)))
           | Some Intr_free => handle_free args' ;; ret (inr NONE)
-          | Some Intr_lifetime_start => handle_lifetime true args' ;; ret (inr NONE)
-          | Some Intr_lifetime_end => handle_lifetime false args' ;; ret (inr NONE)
+          | Some Intr_lifetime_start =>
+              mem_at_sig sig_lifetime t tys (handle_lifetime true args' ;; ret (inr NONE))
+          | Some Intr_lifetime_end =>
+              mem_at_sig sig_lifetime t tys (handle_lifetime false args' ;; ret (inr NONE))
           | _ => merr ("Unknown intrinsic: " ++ name)
           end
       end.

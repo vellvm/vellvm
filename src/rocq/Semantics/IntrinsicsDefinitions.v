@@ -354,6 +354,36 @@ Definition sig_fp_binary : intrinsic_sig :=
     | _, _ => false
     end.
 
+(* The memory intrinsics.  [void (ptr, ptr, iN, i1)], the length at [iptr]
+   too *)
+Definition sig_memtransfer : intrinsic_sig :=
+  fun t tys =>
+    match t, tys with
+    | DTYPE_Base DTYPE_Void,
+      [DTYPE_Base DTYPE_Pointer; DTYPE_Base DTYPE_Pointer;
+       DTYPE_Base (DTYPE_I _ | DTYPE_Iptr); DTYPE_Base (DTYPE_I 1)] => true
+    | _, _ => false
+    end.
+
+(* [void (ptr, i8, iN, i1)] *)
+Definition sig_memset : intrinsic_sig :=
+  fun t tys =>
+    match t, tys with
+    | DTYPE_Base DTYPE_Void,
+      [DTYPE_Base DTYPE_Pointer; DTYPE_Base (DTYPE_I 8);
+       DTYPE_Base (DTYPE_I _); DTYPE_Base (DTYPE_I 1)] => true
+    | _, _ => false
+    end.
+
+(* [void (ptr)], and the older [void (iN, ptr)] *)
+Definition sig_lifetime : intrinsic_sig :=
+  fun t tys =>
+    match t, tys with
+    | DTYPE_Base DTYPE_Void, [DTYPE_Base DTYPE_Pointer]
+    | DTYPE_Base DTYPE_Void, [DTYPE_Base (DTYPE_I _); DTYPE_Base DTYPE_Pointer] => true
+    | _, _ => false
+    end.
+
 (** The intrinsics with a built-in semantics.  An overloaded intrinsic is one
     family, whatever its type mangling: [llvm.fabs.f32] and [llvm.fabs.f64]
     are both [Intr_fabs]. *)
