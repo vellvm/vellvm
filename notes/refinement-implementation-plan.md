@@ -110,7 +110,7 @@ after that is the plan as first written, kept for the record.
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
 | V | done on 2026-12-21, on `series-V-values` (not merged): C6. The relation; the operations, the bytes and the memory; the denotation, with the intrinsics; the handlers of the states; the top level, to `model_angel_main`. Nothing admitted | nothing in the series. Its theorems from the handlers down are about `interp_mcfg_angel`; that the model the interpreter runs refines it is C36, now in X |
-| X | not started; decided 2026-12-21. `notes/c36-draft/LateDraft.v` (untracked) has late binding as a translation, `late`, with `late_tree` | the design, against the three worlds at once; then C36 |
+| X | designed (2026-12-21), in the section "Series X: the design" below, with Steve's answers. Drafts outside the build: `notes/x-draft/WSimK.v` and `World.v`, the simulation indexed by a world and the world structure; `notes/c36-draft/LateDraft.v`, late binding as a translation | the interpretation theorem is proved in a draft (`notes/x-draft/WSimKInterp.v`, `wsimK_interp_state`); next, Steve's look at the definitions, then the stages listed there |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -1808,6 +1808,9 @@ from:
   provenance of one object and of none; `access_allowed` by keys)
   become laws of the interface or stay hypotheses. Not decided.
 
+A design is proposed in the section "Series X: the design", near the
+end of this file.
+
 Two things the proofs of this round found. `value_nofpclass` is a
 fixpoint on the type and not on the value (Rocq chose the first
 argument that works), so it computes only once the head of the type
@@ -2003,6 +2006,429 @@ no longer compiles after C50); build the file being edited alone with
 a limit of a couple of minutes before its dependents; do not close a
 goal with `eauto` where a relation or an instance is left for the
 search to guess.
+
+## Series X: the design (proposed 2026-12-21; Steve's answers at its end)
+
+*Where series X stands. The reasons for the series are under "Series X,
+and why C36 left this one" above. The proposal is as first written;
+Steve's answers and what they change are at the end, and where the two
+differ the end is right.*
+
+### The example
+
+`%a` is an exposed object, and `%p` is made from its address:
+
+```
+%x = ptrtoint ptr %a to i64
+%p = inttoptr i64 %x to ptr
+%q = getelementptr i8, ptr %p, i64 1
+store i8 1, ptr %q
+```
+
+In the model the angel answers the `inttoptr` with an object, say that
+of `%a`, and `%p` holds its provenance. In the interpreter `%p` holds a
+new variable `v`. The two pointers are related only under the fact "`v`
+stands for the object of `%a`", which is in neither pointer and in
+neither state. Call a set of such facts a *world*. It grows: before
+the cast it did not mention `v`. And `%p` is not always in a state: the
+cast is an event of the memory (`Conv`), its answer is handed to the
+rest of the instruction, and until the write to `%p` the value is held
+by the continuation of the tree. So the relation on trees, and not only
+the relation on states, has to know the world; that is why hiding the
+world under an existential in the relation on states loses it.
+
+### Three parts
+
+**1. A world structure** (Vellvm, one new file). A type `W`; a preorder
+`ext w w'`, "`w'` is later"; a relation on pointers `RP : W -> ptr ->
+ptr -> Prop`, monotone in the world; and a relation on states `RS : W
+-> State -> State -> Prop`, which is not asked to be monotone, since
+states change. The relations of series V are built from `RP` alone
+(`vref`, `vat`, `ref_to`, `byte_refine`, the label relations), so each
+becomes a family by applying it to `RP w`, and each is monotone because
+`RP` is.
+
+**2. A simulation indexed by a world** (in Vellvm; Steve, 2026-12-21). `wsim` with one more
+argument. Three things change in its step, and nothing else:
+
+- a question or a result is related at the current world;
+- at the end of each run of the source the proof may move to a later
+  world. This is where the example grows its world: the target has
+  chosen `v`, the source has heard the angel, and neither is an answer
+  of the environment;
+- an answer of the environment moves the world as the label relation
+  says. The relation on answers has the form `Rrcv w e f x y w'`. For a
+  tree that is still to be interpreted it is "`w'` is later than `w`,
+  and the answers are related at `w'`", for every such `w'`: the
+  handler will choose. For an external call it is "the same answer,
+  the same world".
+
+At the world `unit` the step is that of `wsim`. The draft is
+`notes/x-draft/WSimK.v`: `klrel`, `wsBK`, `wsFK`, `wsimK`, with the
+monotonicity that the greatest fixed point needs. It compiles against
+the installed ctrees library (checked 2026-12-21). Not proved: that at
+`unit` it is `wsim`; the rules; the theorem below.
+
+The theorem the series needs of it is `wsim_interp_state` with a world:
+from trees related at `w` and states in `RS w`, if the handlers answer
+related questions, from states in `RS w`, with states in `RS w'` and
+answers related at `w'` for some later `w'` of their choosing, then the
+interpreted trees are related at `w`, and return in a later world.
+`wsim_mrecS` with a world is the same statement for calls, and is what
+series F needs; it is not part of X.
+
+**3. Three worlds.** Each is an instance of the structure, and they can
+be multiplied.
+
+| | The answers to the angel (C36) | The bijection on ids (C39, C44) | Which blocks have an address (C28) |
+|---|---|---|---|
+| A world | variable ↦ object or none (`world` of `AngelTrial.v`) | a partial bijection on allocation ids | not designed (series M has no sketch) |
+| It grows | at an `inttoptr` | at an allocation; at the return of a call | when an address is observed |
+| `RP w p' p` | one address; every member of `p'` stands under `w` for what `p` allows (`prov_rel`), or `p` has no provenance | one address; the provenances correspond | the provenances correspond; one address once the source's block has one |
+| reflexive | yes | no | no |
+| one address | yes | yes | no |
+
+The other four hypotheses of series V (`RP_int_to_ptr`, `RP_bytes`,
+`RP_strip`, `RP_nil`) are expected to hold in every column, at each
+world. Not checked: `RP_bytes` for the angel, where the interpreter
+puts together a set of variables (O14).
+
+### What the two failing laws cost
+
+*Reflexivity* is used in two ways. The first: a value that both
+sides compute alike is related to itself (`vref_refl`, about 27 uses
+in the tree layer). For a value with no pointer in it that asks
+nothing of `RP`, and for a literal pointer `RP_nil` should do; which
+of the uses are of these two kinds was not sorted. The second: an
+answer is related by `ref_to t`, "at the type, or the same value", and
+a lemma that reads the second case needs reflexivity (`ref_to_vref`,
+`ref_to_test`). The second case is there because `wsim` asks that
+every answer of the target have a related answer of the source, and an
+answer that is not of its type has none at the type. For a bijection
+"the same value" has to read "the same up to the renaming". Two ways:
+the world structure supplies that relation (it is equality for the
+angel), or the indexed simulation stops asking for a related answer at
+events that a handler will interpret, and `ref_to` loses its second
+case. The second is smaller in Vellvm and changes what `wsim` says. It
+is a question for series F; X only has to leave the place open, and
+does: reflexivity is a law of the instance, not of the structure.
+
+*One address* has 18 uses, each a place where the denotation looks at
+an address without asking the memory: a comparison, `ptrtoint`, the
+arithmetic of `getelementptr`, an alignment. In the model of series M
+these are observations, so they become events, and the law is then
+used by a handler, where the world can grow. X keeps the law, since
+the first two columns have it.
+
+### How series V is used
+
+The proofs of series V come in three layers, and the world reaches
+them differently.
+
+- *Values, operations, bytes* (`ValueRefinement`, `OperationMonotone`,
+  `BytesMonotone`, `AggregateMonotone`, `AttributesMonotone`,
+  `FreezeMonotone`, the pure part of `ExpMonotone`): no events, so one
+  world. They are used as they are, at `RP w`.
+- *Trees* (`DenotationRules`, `ExpMonotone`, `InstrMonotone`,
+  `IntrinsicsMonotone`, `TopLevelMonotone`; about 3,500 lines):
+  restated at `wsimK`. The rules (`mono_top_bind`, `mono_top_event`,
+  and the like; about 25 lemmas) are proved once more. After a bind the
+  continuation is in a later world, and what was known of earlier
+  values has to be carried there by monotonicity. That is the work of
+  the port; a tactic that lifts the hypotheses of the context should
+  do most of it.
+- *The memory* (`MemoryMonotone`, `MemIntrinsicsMonotone`; 1,800
+  lines): from `mem_rel` at `SR` to `mem_krel` at `RS w`. Most
+  operations keep the world. `mem_rel_adequate` already gives the
+  trees, since `mem_krel` is a `mem_triple` with an existential in its
+  postcondition.
+
+Two shortcuts were looked at and do not work.
+
+- *Keep the theorems about trees at a fixed `RP`, and derive the
+  indexed simulation from "related at `RP w'` for every later `w'`".*
+  Each instance chooses its own run of the source, and the instances
+  have to agree on it. They would if the source had no choice of its
+  own, but a tree before interpretation branches: `freeze` draws a
+  value (`MCFGtop` is over `DrawB`).
+- *No new simulation: the world as a tag that the source's events
+  carry, and `wsim` unchanged.* It works where the world moves only at
+  an answer, which is the case before interpretation. After the states
+  are interpreted an allocation is silent, and the question of the
+  next internal call has to be related in the world after it. Series F
+  needs that, so there would be two mechanisms.
+
+### C36 in this design
+
+The angel's world needs no bijection, although the interpreter uses up
+provenances that the model does not. An allocation id is a demonic
+choice of any provenance not used so far (`Cfresh_prov` in
+`allocate_bytes`), so the source can take the id the target took, as
+long as the interpreter's counter is not behind the model's. That is
+`rs_prov` of the trial. So `Alloca` is still answered the same on both
+sides.
+
+`RS w` is `SR` with three changes, all from the trial: the bytes
+refine at `RP w`; the counters are ordered and not equal; and for the
+tables of candidates, the model's is empty, each answer in `w` is
+still a candidate of its variable, and only variables have candidates.
+
+The statement: for a module that is well-formed (C51, the clause for
+lifetime markers), the model that reads `inttoptr` by late binding
+(`interp_mcfg`) is simulated by the model with the angel
+(`interp_mcfg_angel`), from the initial state. With `late` and
+`late_tree` of the draft, the memory's part is `mem_krel` between
+`late m` on the target and `m` on the source, at arguments related at
+`w`; `an_angelic`, `late_ok`, `exec_late_ok` and the two `MR_ans` rules
+go. At the bottom the label relation should not mention a world: the
+arguments of an external call have one address on both sides, which
+`RP w` gives at every `w`, so the call can be related by addresses and
+the theorem stated with `wsim`. (Erasing provenance at the boundary is
+series B; this is the same erasure, made by the relation.)
+
+### Stages
+
+Each is a few commits. All are in Vellvm (answer 1 below).
+
+1. The indexed simulation and the rules that Vellvm uses.
+2. `wsim_interp_state` with a world, and the other theorems about
+   interpretation that the stack uses.
+3. *The older refinements at `wsimK`* (Steve, 2026-12-21): `refine_top`,
+   `refine_bot` and `refine_cfg` of `Refinement/InterpRefinement.v`,
+   the relations and theorems of `I2F/`, and `MemRel/MemRelI2F.v`,
+   restated at the structure with one world (`one_world`). Mechanical:
+   no statement changes its meaning. It needs the rest of the
+   library's lemmas that these files use proved for `wsimK`:
+   `wsim_interp`, `wsim_translate`, `wsim_catch_ev`,
+   `wsim_interp_mrecS`. After it nothing in Vellvm mentions `wsim`
+   but the lemma that `wsimK` at one world is `wsim`, which stays as
+   the link to the library's definition by traces (`tref`), until
+   series O decides where that definition lives.
+4. The world structure; the relations of series V as families;
+   monotonicity. No proof of V changes.
+5. The rules of the denotation at `wsimK`, then the four files of the
+   tree layer, one each.
+6. `RS` and the memory at `mem_krel`, with the handlers of the states.
+7. The angel's world: the instance and its laws. The laws of
+   provenances that the trial assumed are laws of the interface
+   (answer 4 below).
+8. `late` enters the semantics; the flag `an_angelic` goes.
+9. C36.
+
+Stages 1, 2 and 4 to 6 are done at an arbitrary world structure, so
+series F starts from them with a second instance. Stage 3 does not
+depend on 4 to 9 and can be reviewed apart.
+
+### Steve's answers (2026-12-21)
+
+1. *Where the indexed simulation lives:* in Vellvm, since the relation
+   is becoming specific to this semantics, and the existing uses are
+   generalized in place. What follows from it: the lemmas of the
+   library that Vellvm uses of `wsim` are proved again for `wsimK`,
+   here. There are about twenty; the large ones are the bind, the
+   iteration, `wsim_interp_state`, `wsim_interp`, `wsim_translate`,
+   `wsim_catch_ev` and `wsim_interp_mrecS`. Confirmed by Steve: Vellvm
+   uses `wsimK` only, and the older refinements, which series X does
+   not otherwise touch, are restated in a stage of their own (stage
+   3). `wsim` stays in the library.
+2. *A related answer is asked at every event,* also one that a handler
+   will interpret: it will be needed in the long run. So `ref_to`
+   keeps its second case, and the structure supplies what "the same
+   value" means (`EP`, below).
+3. *The tree layer is ported.*
+4. *The laws of provenances* are laws of the interface for now; the
+   provenance model has changes still to come.
+5. *The bottom of C36:* to discuss when it is reached.
+
+And one requirement: the structure introduced now has to serve the
+renaming that the removal of an `alloca` needs (`mem2reg`). The next
+part is that check.
+
+### What `mem2reg` asks of the structure
+
+The source has `%a = alloca i32`, stores and loads; the target has
+registers. The pass is proved on bodies whose states are interpreted
+and whose internal calls are events (decision 28), and it asks five
+things.
+
+- *A correspondence of ids that is partial on both sides.* The block
+  of `%a` is in the source only; a spill slot would be in the target
+  only. A world holds a partial bijection, and `RP w` relates two
+  pointers when their provenances correspond. A pointer to the block
+  of `%a` is then related to nothing, which is right: it sits in the
+  source's `%a` only, and the target has no such local. Nothing in
+  the structure asks `RP w` to be total on either side, but for `EP`
+  below, which only needs that a correspondence can be extended.
+- *A frame condition across a call:* the callee leaves the block of
+  `%a` as it was. It is a relation between the world at the call and
+  the world at the return, so it is part of `ext`, and a world has to
+  hold the two memories at the call, as CompCertO's worlds for
+  injections do. So a world is not a set of facts that grows, and
+  `ext` is any preorder. Two consequences for what is built now:
+  `RS w` is not monotone (it is not, in the proposal), and the proof
+  must be able to move the world at each of its own steps, since a
+  step that writes memory makes the snapshot stale. `wsBK` allows the
+  move at the end of every run of the source. A world of the source
+  alone, with no step of the target (the `alloca` of `%a` itself),
+  is taken in the run that answers the target's next step.
+- *A relation on states chosen by the pass.* The contents of the block
+  of `%a` are related to a register of the target, which one depending
+  on the program point. That is the invariant of the pass's own
+  simulation and not `RS`. What the pass needs of the standard `RS` is
+  that it constrains corresponding blocks only, so that the handlers,
+  proved once, apply to the instructions the pass leaves alone. So
+  the `RS` of series F is stated through the correspondence, where the
+  `SR` of series V says that the two states have the same blocks. The
+  angel's `RS` can keep saying so: it is the case of the identity.
+  The interpretation theorem takes `RS` as a parameter and does not
+  care.
+- *No reflexivity, and no "same answer".* An allocation answers with
+  two pointers that correspond in a later world, and an answer that is
+  not of its type is "the same value up to the correspondence". Hence
+  a second relation in the structure, `EP w p' p`: the two are one
+  pointer up to the world. It is included in `RP w`, monotone, and
+  every pointer of the target has one of the source in some later
+  world, which is what a related answer needs. `ref_to` reads its
+  second case with `EP`, and `Alloca` and `Callee` are answered at
+  `EP`. For the angel `EP` is equality. This has to be in the port of
+  the tree layer from the start, or series F ports it again.
+- *The source's block has no address* (decision 29; series M). The law
+  "one address" then holds only of blocks that have one. This is the
+  one thing the structure does not provide for now: series M changes
+  what a pointer is and turns the 18 places that read an address into
+  events, and the law moves to the handlers with them. Until M has a
+  sketch I do not see how to state the law in its final form, so X
+  keeps it and M pays for those 18 places.
+
+No offsets: a block corresponds to a block (O7). The splitting of an
+`alloca` is an invariant of its pass on private blocks, as `mem2reg`
+is.
+
+The draft of the structure is `notes/x-draft/World.v`: `world` (`W`,
+`ext`, `RP`, `EP`), `world_laws`, and `one_world`, a fixed relation as
+the structure with one world. It compiles against the tree (checked
+2026-12-21). `RS` is not a field: each theorem takes it.
+
+*Not settled by this check.* Where reflexivity is used for a value that
+both sides compute alike (`vref_refl`, about 27 uses), each use has to
+be a value with no pointer in it, a literal pointer (`RP_nil`), or a
+value known at `EP`. They were not sorted; a use that is none of the
+three would be a gap in the structure.
+
+### The interpretation theorem, as a draft (2026-12-21)
+
+`notes/x-draft/WSimKInterp.v` has `wsimK_interp_state`, proved, with
+nothing admitted; `Print Assumptions` shows `eq_rect_eq` only, which
+the library's proof has too. `WSimK.v` grew what it needed: the lemmas
+of the step (twenty, each the library's with a world), and the bind
+(`wsimK_bind`). Both files compile against the installed ctrees
+library with `coqc -Q . XDraft`. About 800 lines, of which the library
+has 700 in another form.
+
+The statement. Trees related at `w` before interpretation, states in
+`Rs w`, and handlers such that, for questions related at `w` and
+states in `Rs w`, the two handlers are related from `w` and return in
+a world `w'` with states in `Rs w'` and an answer that `L1` allows
+from `w` to `w'` (`ans_relK`). Then the interpreted trees are related
+at `w`. The hypotheses on results, on running out of memory and on
+undefined behaviour are the library's.
+
+Three things the proof taught, each a correction to the proposal.
+
+1. *Before interpretation the proof must not move the world.* The
+   states are in `Rs w`, and a handler is run where its question is
+   related; were the trees allowed to move to a later `w'` at a silent
+   step or at a question, the states would be known at the wrong
+   world, and `Rs` is not monotone. So the order of worlds is a
+   parameter of `wsimK`, and the trees before interpretation are
+   related with equality for it: only an answer moves their world, to
+   where the relation on answers says (later, for `ext`). After
+   interpretation the order is `ext`. The theorem takes the first and
+   gives the second.
+2. *A tree that is not waiting for an answer is related at every
+   earlier world* (`wsFK_earlier`), since none of its steps reads the
+   world it starts in. The bind needs it: the prefix returns in a
+   later world without a step of the whole, and the continuation is
+   related there. It needs `ext` transitive, and it is the reason a
+   result is related in a later world and not in the current one.
+3. *With equality for the order, a result does not say that its world
+   is later than the one the tree started in.* The port of the tree
+   layer needs that, to carry earlier facts over a bind. It is
+   `wsimK_later` (`WSimK.v`, proved 2026-12-21, nothing admitted): a
+   tree related at `w` is related with results that are, besides, in a
+   world later than `w` (`from_world w`). "Later" is a third relation,
+   a preorder that holds the order the proof moves by and every step
+   an answer makes; before interpretation the first is equality and
+   the second is `ext`, so "later" is `ext`.
+
+Not proved: that at one world `wsimK` is `wsim`.
+
+### Next
+
+The definitions of stages 1, 2 and 4, for Steve to see before they
+enter the tree: `klrel`, `wsBK`, `wsFK`, `wsimK` and `ans_relK` are in
+the drafts as they would enter; the world structure is in `World.v`.
+Steve has seen them (2026-12-21): "a good starting point".
+
+The rules of the denotation at `wsimK` are drafted and proved
+(`notes/x-draft/DenotationRulesK.v`, with the rules of the simulation
+it needs in `WSimK.v`; 2026-12-21): `KL_top`, `mono_topK`, and the
+rules for a result, a bind, an event, a pure computation, a failure
+of the source, a weaker relation, a list, and `tgt_allK`. The same at the signature with calls (`KL_cfg`, `mono_cfgK` and
+its rules) and `mono_withCallK` are drafted and proved too, with
+`wsimK_translate` in `notes/x-draft/WSimKTranslate.v`.
+
+The first file of the tree layer is ported as a draft
+(`notes/x-draft/FreezeMonotoneK.v`, 2026-12-21; `freeze_monoK`
+proved). What it showed: the part of the file on values (all before
+"The draw") is used unchanged at `RP K w`, and only the part on trees
+is restated; a fact goes to a later world by the class `Later` and
+the tactic `later EX` (in `DenotationRulesK.v`, with `tbind`, `tret`,
+`tlift`, `tweaken` and `tnext`, which introduces the continuation of
+a bind and lifts what is known); a hypothesis of an induction on
+trees is asked at every later world (`BOTH`); the laws of the world
+are a class, found by resolution. `notes/x-draft/build.sh` compiles
+the drafts in order.
+
+The file on expressions is ported as a draft
+(`notes/x-draft/ExpMonotoneK.v`, 2026-12-22; `denote_exp_monoK`
+proved).
+
+**"The same value" is gone, and `EP` with it (Steve, 2026-12-22).**
+Series V said "the two answers are the same value" with an equality:
+in the second case of `ref_to`, at the answer of an allocation and at
+the answer of an external call. A first draft kept that as a relation
+`same`, built on `EP`. Steve's aim is that the generalization should
+not ask for the same values anywhere: a store of `5` at `p'` in the
+target may refine a store of poison at `p` in the source. What the
+proofs on trees use of the equality is only that the target's value
+refines the source's and is of the type if the source's is, which is
+`test_at`. So in the drafts:
+
+- `ref_to t` is `test_at RP t` (`notes/x-draft/DenotationRelationsK.v`;
+  in the tree, a change of `DenotationRelations.v` in place), and the
+  answers of an allocation and of an external call are related by it;
+- the world structure has no `EP` (`World.v`: `W`, `ext`, `RP`);
+- the theorem on expressions has one hypothesis beyond the laws,
+  `ref_total`: every value of the target refines, at a type, some
+  value of the source in a later world. It holds at one world with a
+  reflexive `RP` (`ref_total_one`). For the other worlds it is to be
+  proved from what the world says of pointers;
+- equality stays only where it is meant (`Callee`).
+
+Not yet tested: the questions that carry `ref_to` (stores, writes of
+locals and globals, pushed arguments), in `InstrMonotone.v` and in
+the handlers, where series V could use that the two values were
+equal when they were not of the type. The text of the design above
+that speaks of `EP` is from before this decision.
+
+Reflexivity at a literal is replaced by "the literal has no
+provenance" (`np_vref`, from the law `RP_nil`): the integer,
+floating-point and boolean literals, `null`, the default values,
+poison at a type, and the placeholder of metadata. No use of
+`vref_refl` is left in this file. The label relation still reads
+the answers with `RP` alone; `EP` enters with the relations of stage
+4. Shown to Steve; not in the tree.
 
 ## The plan as first written (2026-12-16)
 
