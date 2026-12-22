@@ -275,17 +275,23 @@ Section I2F.
     (fun (x : Z * @function_denotation PF) (y : Z * @function_denotation PI) =>
        fst x = fst y /\ F2I_fd (dl := dl) (snd x) (snd y)).
 
-  (* the two pointers have the same provenance, so the same key *)
+  Lemma F2I_t_callee a a' :
+    F2I_dvalue (dl := dl) a a' ->
+    F2I_top (dl := dl) (@Logic.eq Z)
+      (callee (E := @MCFGEtop PF) (B := @DrawB PF) a)
+      (callee (E := @MCFGEtop PI) (B := @DrawB PI) a').
+  Proof. intros H. unfold callee. tev. intros k. exists k. reflexivity. Qed.
+
+  (* the memory answers the same key on the two sides *)
   Lemma F2I_function_entry fid p p' d d' :
     I2F_Addr (dl := dl) p' p ->
     F2I_fd (dl := dl) d d' ->
     F2I_top (dl := dl) FR
       (function_entry (Pa := PF) fid p' d) (function_entry (Pa := PI) fid p d').
   Proof.
-    destruct p as [z pr], p' as [z' pr']. intros [_ ->] Hd.
-    unfold function_entry. cbn.
-    destruct (prov_key pr'); [| apply F2I_top_raise].
-    apply F2I_top_ret. split; [reflexivity | exact Hd].
+    intros HP Hd. unfold function_entry.
+    eapply F2I_top_bind; [apply F2I_t_callee; red; constructor; constructor; exact HP |].
+    intros k ? <-. apply F2I_top_ret. split; [reflexivity | exact Hd].
   Qed.
 
   Lemma F2I_address_one_function df :

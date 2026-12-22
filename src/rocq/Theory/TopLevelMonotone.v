@@ -220,15 +220,18 @@ Section TopLevel.
     - apply ptr_refine_strip.
   Qed.
 
-  (* the two pointers have one provenance, or the source's has none and
-     the source fails *)
+  Lemma t_callee a' a :
+    vref RP a' a ->
+    mtop (@Logic.eq Z) (callee (E := MCFGEtop) (B := DrawB) a') (callee (E := MCFGEtop) (B := DrawB) a).
+  Proof. intros H. unfold callee. tev. Qed.
+
+  (* the memory answers the same key on the two sides *)
   Lemma function_entry_mono fid p' p d :
     RP p' p -> fdm d -> mtop FR (function_entry fid p' d) (function_entry fid p d).
   Proof.
-    intros [_ [N | E]] Hd; unfold function_entry.
-    - rewrite N. unfold prov_key. rewrite prov_allocation_id_nil. apply mono_top_fail.
-    - rewrite E. destruct (prov_key _); [| apply mono_top_fail].
-      apply mono_top_ret. split; [reflexivity | exact Hd].
+    intros HP Hd; unfold function_entry.
+    eapply mono_top_bind; [apply t_callee; apply dvalue_refine_Base; constructor; exact HP |].
+    intros k ? <-. apply mono_top_ret. split; [reflexivity | exact Hd].
   Qed.
 
   Lemma address_mono fid d (k := fun fv : dvalue =>

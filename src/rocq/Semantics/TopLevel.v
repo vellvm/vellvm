@@ -252,14 +252,14 @@ Section withParams.
    *)
 
   (* The entry of a function in the table of [denote_mcfg]: under the key
-     of the allocation id of its object, which is the provenance of the
-     pointer [build_global_environment] gave it. *)
+     of its object.  The memory is asked for the key, as a call through
+     the pointer asks it ([Callee]); the key is not read off the
+     provenance of the pointer, which need not name the object (it may
+     hold a provenance variable). *)
   Definition function_entry (fid : function_id) (p : ptr) (den : function_denotation)
     : MCFGtop (Z * function_denotation) :=
-    match prov_key (ptr_provenance p) with
-    | Some k => ret (k, den)
-    | None => raise FK_unclassified ("function_entry: the address of " ++ show_raw_id fid ++ " names no object, should not happen.")
-    end.
+    k <- callee (DVALUE_Base (DVALUE_Pointer p));;
+    ret (k, den).
 
   Definition address_one_function (df : definition dtyp (CFG.cfg dtyp))
     : MCFGtop (Z * function_denotation) :=

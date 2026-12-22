@@ -481,8 +481,8 @@ Section TopLevel.
     good_den den ->
     nostuck ch_draw (fun p => good_den (snd p)) (function_entry fid p den).
   Proof.
-    intros G. unfold function_entry.
-    destruct (prov_key _); [apply nostuck_ret; exact G | apply nostuck_vis; intros []].
+    intros G. unfold function_entry, callee.
+    eapply nostuck_bind_weak; [apply nostuck_trigger |]. intros k. apply nostuck_ret. exact G.
   Qed.
 
   Lemma good_address_one_function df :
