@@ -93,8 +93,7 @@ Section State.
       sr_heap : Memory_stack_heap (state_memory_stack σ')
                 = Memory_stack_heap (state_memory_stack σ);
       sr_prov : state_provenance σ' = state_provenance σ;
-      sr_allocs : allocs_refine (state_allocs σ') (state_allocs σ);
-      sr_cands : state_exposed_candidates σ' = state_exposed_candidates σ }.
+      sr_allocs : allocs_refine (state_allocs σ') (state_allocs σ) }.
 
   Definition post {X} (R : X -> X -> Prop) : State -> X -> State -> X -> Prop :=
     fun σ' x' σ x => SR σ' σ /\ R x' x.
@@ -230,38 +229,29 @@ Section State.
   Lemma ls_get_framestack : ls Logic.eq get_framestack get_framestack.
   Proof. apply ls_read. intros σ' σ H. exact (sr_frames H). Qed.
 
-  Lemma ls_get_exposed_candidates : ls Logic.eq get_exposed_candidates get_exposed_candidates.
-  Proof. apply ls_read. intros σ' σ H. exact (sr_cands H). Qed.
-
   Lemma ls_app_mem f' f :
     (forall m' m, mem_refine m' m -> mem_refine (f' m') (f m)) ->
     ls (fun _ _ : unit => True) (app_mem f') (app_mem f).
   Proof.
-    intros H. apply ls_app. intros σ' σ [M F Hp P A C]. constructor; cbn; auto.
+    intros H. apply ls_app. intros σ' σ [M F Hp P A]. constructor; cbn; auto.
   Qed.
 
   Lemma ls_app_allocs f' f :
     (forall al' al, allocs_refine al' al -> allocs_refine (f' al') (f al)) ->
     ls (fun _ _ : unit => True) (app_allocs f') (app_allocs f).
   Proof.
-    intros H. apply ls_app. intros σ' σ [M F Hp P A C]. constructor; cbn; auto.
-  Qed.
-
-  Lemma ls_app_exposed_candidates f :
-    ls (fun _ _ : unit => True) (app_exposed_candidates f) (app_exposed_candidates f).
-  Proof.
-    apply ls_app. intros σ' σ [M F Hp P A C]. constructor; cbn; auto. now f_equal.
+    intros H. apply ls_app. intros σ' σ [M F Hp P A]. constructor; cbn; auto.
   Qed.
 
   Lemma ls_app_heap f : ls (fun _ _ : unit => True) (app_heap f) (app_heap f).
   Proof.
-    apply ls_app. intros σ' σ [M F Hp P A C]. constructor; cbn; auto. now f_equal.
+    apply ls_app. intros σ' σ [M F Hp P A]. constructor; cbn; auto. now f_equal.
   Qed.
 
   Lemma ls_app_frame_stack f :
     ls (fun _ _ : unit => True) (app_frame_stack f) (app_frame_stack f).
   Proof.
-    apply ls_app. intros σ' σ [M F Hp P A C]. constructor; cbn; auto. now f_equal.
+    apply ls_app. intros σ' σ [M F Hp P A]. constructor; cbn; auto. now f_equal.
   Qed.
 
   (* a change to the frames and the heap that leaves the bytes alone *)
@@ -274,7 +264,7 @@ Section State.
     frames_only f -> ls (fun _ _ : unit => True) (app_mem_stack f) (app_mem_stack f).
   Proof.
     intros H. apply ls_app.
-    intros [[m1 s1 h1] p1 a1 c1] [[m2 s2 h2] p2 a2 c2] [M F Hp P A C]; cbn in *. subst.
+    intros [[m1 s1 h1] p1 a1] [[m2 s2 h2] p2 a2] [M F Hp P A]; cbn in *. subst.
     destruct (H m1 m2 s2 h2) as (s3 & h3 & E1 & E2).
     constructor; cbn; auto; rewrite E1, E2; auto.
   Qed.
@@ -332,19 +322,7 @@ Section State.
   Lemma ls_check_access p aid msg :
     ls (fun _ _ : unit => True) (check_access p aid msg) (check_access p aid msg).
   Proof.
-    unfold check_access. destruct (access_allowed _ _); [constructor; auto |].
-    destruct (prov_keys _) as [| v vs]; [constructor |].
-    destruct (allocation_id_key aid) as [o |]; [| constructor].
-    mbind; [apply ls_get_exposed_candidates |]. intros ec' ec ->.
-    destruct (forallb _ _); [apply ls_app_exposed_candidates | constructor].
-  Qed.
-
-  Lemma ls_check_access_key p o msg :
-    ls (fun _ _ : unit => True) (check_access_key p o msg) (check_access_key p o msg).
-  Proof.
-    unfold check_access_key. destruct (prov_keys _) as [| v vs]; [constructor |].
-    mbind; [apply ls_get_exposed_candidates |]. intros ec' ec ->.
-    destruct (forallb _ _); [apply ls_app_exposed_candidates | constructor].
+    unfold check_access. destruct (access_allowed _ _); constructor; auto.
   Qed.
 
   (* the records of one object in the two states *)
@@ -664,28 +642,11 @@ Section State.
     - apply IH; [cbn in K; now inversion K | |]; intros; [apply F | apply F']; now right.
   Qed.
 
-  Lemma empty_heap_block_at_refine z al' al :
-    allocs_refine al' al -> empty_heap_block_at z al' = empty_heap_block_at z al.
-  Proof.
-    intros A. unfold empty_heap_block_at. apply IM_Refine_elements in A.
-    induction A as [| [k' r'] [k r] l' l [K (B & Sz & Kd & _)] _ IH]; [reflexivity |].
-    cbn in K, B, Sz, Kd. subst k'. cbn [find]. rewrite B, Sz, Kd.
-    destruct (match ar_kind r with AK_Heap => _ | _ => false end); [reflexivity | exact IH].
-  Qed.
-
   Lemma ls_Free p : ls (fun _ _ : unit => True) (Free p) (Free p).
   Proof.
     unfold Free. mbind; [apply ls_get_allocs |]. intros al' al A.
-    rewrite (empty_heap_block_at_refine _ A).
     destruct (alloc_of_ptr_refine p A) as [| [aid' r'] [aid r] [E (B & _ & K & _)]].
-    - mbind; [apply ls_get_mem |]. intros m' m [M W]. unfold read_byte_raw_mem.
-      pose proof (IM_Refine_lookup _ _ _ M (ptr_to_int p)) as L. unfold lookup in L.
-      destruct L as [| [b' aid'] [b aid] [_ E]].
-      + destruct (empty_heap_block_at _ al) as [o |]; [| constructor].
-        mbind; [apply ls_check_access_key |]. intros _ _ _.
-        mbind; [apply ls_free_block |]. intros _ _ _.
-        apply ls_app_allocs. intros a' a Ha. now apply IM_Refine_remove.
-      + cbn in E. subst. mbind; [apply ls_check_access |]. intros _ _ _. apply ls_free_block.
+    - constructor.
     - cbn in E, B, K. subst. rewrite K, B. destruct (ar_kind r); try constructor.
       destruct (_ =? _)%Z; [| constructor].
       mbind; [apply ls_free_block |]. intros _ _ _.
@@ -777,10 +738,9 @@ Section State.
     SR σ' σ -> alloc_of_ptr p (state_allocs σ') = Some (aid, r') ->
     SR (mkState (state_memory_stack σ') (state_provenance σ')
           (set_alloc aid (mkAllocRecord (ar_base r') (ar_size r') (ar_kind r') (ar_writable r')
-                            (ar_alive r') true) (state_allocs σ'))
-          (state_exposed_candidates σ')) σ.
+                            (ar_alive r') true) (state_allocs σ'))) σ.
   Proof.
-    intros [M F Hp P A C] E. constructor; cbn; auto.
+    intros [M F Hp P A] E. constructor; cbn; auto.
     unfold alloc_of_ptr in E. destruct (prov_allocation_id _) as [aid0 |]; [| discriminate E].
     unfold lookup_alloc in E. unfold set_alloc.
     destruct (allocation_id_key aid0) as [k |] eqn:K; [| discriminate E].
@@ -847,7 +807,7 @@ Section State.
   Proof.
     intros N. unfold Read_byte, read_byte_raw. cbn. apply MR_get_r.
     destruct (read_byte_raw_mem _ _) as [[b aid] |]; cbn; [| apply MR_ub].
-    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+    unfold check_access. rewrite N, access_allowed_nil. apply MR_ub.
   Qed.
 
   Lemma src_Write_byte_nil {X} (m' : memM X) Φ σ' σ p b :
@@ -855,7 +815,7 @@ Section State.
   Proof.
     intros N. unfold Write_byte, read_byte_raw. cbn. apply MR_get_r.
     destruct (read_byte_raw_mem _ _) as [[b0 aid] |]; cbn; [| apply MR_ub].
-    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+    unfold check_access. rewrite N, access_allowed_nil. apply MR_ub.
   Qed.
 
   Lemma src_Function_key_nil {X} (m' : memM X) Φ σ' σ p :
@@ -863,18 +823,14 @@ Section State.
   Proof.
     intros N. unfold Function_key, read_byte_raw. cbn. apply MR_get_r.
     destruct (read_byte_raw_mem _ _) as [[b0 aid] |]; cbn; [| apply MR_ub].
-    unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
+    unfold check_access. rewrite N, access_allowed_nil. apply MR_ub.
   Qed.
 
   Lemma src_Free_nil {X} (m' : memM X) Φ σ' σ p :
     ptr_provenance p = nil_prov -> rel Φ m' σ' (Free p) σ.
   Proof.
-    intros N. unfold Free, get_allocs, get_mem. cbn. apply MR_get_r.
-    rewrite (alloc_of_ptr_nil _ _ N). cbn. apply MR_get_r.
-    destruct (read_byte_raw_mem _ _) as [[b aid] |]; cbn.
-    - unfold check_access. rewrite N, access_allowed_nil, prov_keys_nil. apply MR_ub.
-    - destruct (empty_heap_block_at _ _); cbn; [| apply MR_ub].
-      unfold check_access_key. rewrite N, prov_keys_nil. apply MR_ub.
+    intros N. unfold Free, get_allocs. cbn. apply MR_get_r.
+    rewrite (alloc_of_ptr_nil _ _ N). cbn. apply MR_ub.
   Qed.
 
   Lemma src_expose_by_nil {X Y} conv p (m' : memM X) (k : unit -> memM Y) Φ σ' σ :

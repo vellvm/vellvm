@@ -1,12 +1,12 @@
 (** * The handlers are monotone
 
-    The pass of the states ([interp_state stepping_h_angel]) and the
-    model with the angel ([interp_mcfg_angel]) on trees that are related
-    by [mono_top]: two runs of one program from states of which the
-    target's refines the source's.  It is the model with the angel,
-    since [inttoptr] is monotone at the angel's reading of the choice
-    only ([Theory/MemoryMonotone.v]).  After [Theory/I2F/I2FInterp.v],
-    which does the same across the two models.
+    The pass of the states ([interp_state stepping_h]) and the model
+    ([interp_mcfg]) on trees that are related by [mono_top]: two runs
+    of one program from states of which the target's refines the
+    source's.  The provenance of an [inttoptr] pointer is the answer of
+    an angel on both sides ([Theory/MemoryMonotone.v]).  After
+    [Theory/I2F/I2FInterp.v], which does the same across the two
+    models.
 
     An external call is asked on arguments that refine and on
     observations related by [Ro], and is answered the same on both
@@ -75,45 +75,31 @@ Section Handlers.
   (* C26: what an external call observes of the state is related by [Ro] *)
   Variable Ro : obs -> obs -> Prop.
 
-  Definition ask_bot : forall [A B], MCFGEbot obs A -> MCFGEbot obs B -> Prop :=
+  Definition ask_ext : forall [A B], MCFGEbot obs A -> MCFGEbot obs B -> Prop :=
     sum_ask (ask_ExternalCall RP Ro)
       (sum_ask (@ask_any OOME)
          (sum_ask (ask_Exc RP)
             (sum_ask (@ask_any UBE) (@ask_any FailureE)))).
 
-  Definition ans_bot : forall [A B], MCFGEbot obs A -> MCFGEbot obs B -> A -> B -> Prop :=
+  Definition ans_ext : forall [A B], MCFGEbot obs A -> MCFGEbot obs B -> A -> B -> Prop :=
     sum_rcv (ans_ExternalCall (O := obs))
       (sum_rcv (@ans_none OOME OOME)
          (sum_rcv (@ans_none _ _)
             (sum_rcv (@ans_none UBE UBE) (@ans_none FailureE FailureE)))).
 
-  Definition L_bot {X Y} (RR : rel X Y) : lrel (MCFGEbot obs) (MCFGEbot obs) X Y :=
+  (* the event of the angel is no question: it is angelic on both sides
+     ([ang_bot]) *)
+  Definition ask_bot : forall [A B], MCFGEmodel A -> MCFGEmodel B -> Prop :=
+    sum_ask (fun _ _ (_ : ProvE _) (_ : ProvE _) => False) ask_ext.
+
+  Definition ans_bot : forall [A B], MCFGEmodel A -> MCFGEmodel B -> A -> B -> Prop :=
+    sum_rcv (fun A B (_ : ProvE A) (_ : ProvE B) (_ : A) (_ : B) => False) ans_ext.
+
+  Definition L_bot {X Y} (RR : rel X Y) : lrel MCFGEmodel MCFGEmodel X Y :=
     {| RR := RR; Rask := ask_bot; Rrcv := ans_bot |}.
 
-  Definition mono_bot {X Y} (RR : rel X Y) (t : MCFGbot X) (s : MCFGbot Y) : Prop :=
-    wsim (L_bot RR) oom_bot ub_bot (@no_ang _) (@no_ang _) (Active t) (Active s).
-
-  (* the event of the angel is no question: it is angelic on both sides *)
-  Definition ask_angel : forall [A B], MCFGEangel A -> MCFGEangel B -> Prop :=
-    sum_ask (fun _ _ (_ : ProvE _) (_ : ProvE _) => False) ask_bot.
-
-  Definition ans_angel : forall [A B], MCFGEangel A -> MCFGEangel B -> A -> B -> Prop :=
-    sum_rcv (fun A B (_ : ProvE A) (_ : ProvE B) (_ : A) (_ : B) => False) ans_bot.
-
-  Definition L_angel {X Y} (RR : rel X Y) : lrel MCFGEangel MCFGEangel X Y :=
-    {| RR := RR; Rask := ask_angel; Rrcv := ans_angel |}.
-
-  Definition oom_angel : forall Z, MCFGEangel Z -> Prop :=
-    fun Z e => match e with inl1 _ => False | inr1 e => oom_bot e end.
-
-  Definition ub_angel : forall Z, MCFGEangel Z -> Prop :=
-    fun Z e => match e with inl1 _ => False | inr1 e => ub_bot e end.
-
-  Definition ang_prov : forall Z, MCFGEangel Z -> Prop :=
-    fun Z e => match e with inl1 _ => True | inr1 _ => False end.
-
-  Definition mono_angel {X Y} (RR : rel X Y) (t : MCFGangel X) (s : MCFGangel Y) : Prop :=
-    wsim (L_angel RR) oom_angel ub_angel ang_prov ang_prov (Active t) (Active s).
+  Definition mono_bot {X Y} (RR : rel X Y) (t : MCFGmodel X) (s : MCFGmodel Y) : Prop :=
+    wsim (L_bot RR) oom_bot ub_bot ang_bot ang_bot (Active t) (Active s).
 
   (** ** The states of the interpreter *)
 
@@ -153,28 +139,10 @@ Section Handlers.
   Proof. intros HR. apply wsim_ret. exact HR. Qed.
 
   Lemma mono_bot_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
-    (t : MCFGbot X) (s : MCFGbot Y) (k : X -> MCFGbot X') (k' : Y -> MCFGbot Y') :
+    (t : MCFGmodel X) (s : MCFGmodel Y) (k : X -> MCFGmodel X') (k' : Y -> MCFGmodel Y') :
     mono_bot SS t s -> (forall x y, SS x y -> mono_bot RR (k x) (k' y)) ->
     mono_bot RR (CTree.bind t k) (CTree.bind s k').
   Proof. intros HT HK. eapply wsim_bind with (SS := SS); [exact HK | exact HT]. Qed.
-
-  Lemma mono_angel_ret {X Y} (RR : rel X Y) x y : RR x y -> mono_angel RR (Ret x) (Ret y).
-  Proof. intros HR. apply wsim_ret. exact HR. Qed.
-
-  Lemma mono_angel_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
-    (t : MCFGangel X) (s : MCFGangel Y) (k : X -> MCFGangel X') (k' : Y -> MCFGangel Y') :
-    mono_angel SS t s -> (forall x y, SS x y -> mono_angel RR (k x) (k' y)) ->
-    mono_angel RR (CTree.bind t k) (CTree.bind s k').
-  Proof. intros HT HK. eapply wsim_bind with (SS := SS); [exact HK | exact HT]. Qed.
-
-  (* a tree without the angel's event, among those with it *)
-  Lemma mono_bot_angel {X Y} (RR : rel X Y) (t : MCFGbot X) (s : MCFGbot Y) :
-    mono_bot RR t s -> mono_angel RR (translate inr1 t) (translate inr1 s).
-  Proof.
-    intros H. unfold mono_angel.
-    eapply wsim_translate with (L1 := L_bot RR); [| | | | | | | exact H]; cbn; auto;
-      try tauto; try reflexivity.
-  Qed.
 
   Context {OK : ObsOK}.
 
@@ -281,13 +249,14 @@ Section Handlers.
   (** ** The events that the model does not interpret *)
 
   Lemma fused_trigger_mono A B (e : MCFGEbot obs A) (f : MCFGEbot obs B) σ' σ :
-    ask_bot e f -> fused_ref σ' σ ->
-    (forall x, exists y, ans_bot e f x y) ->
-    mono_bot (res_ref (ans_bot e f))
-      (r <- CTree.trigger e;; Ret (σ', r)) (r <- CTree.trigger f;; Ret (σ, r)).
+    ask_ext e f -> fused_ref σ' σ ->
+    (forall x, exists y, ans_ext e f x y) ->
+    mono_bot (res_ref (ans_ext e f))
+      (r <- CTree.trigger (inr1 e : MCFGEmodel A);; Ret (σ', r))
+      (r <- CTree.trigger (inr1 f : MCFGEmodel B);; Ret (σ, r)).
   Proof.
     intros H HS TOT.
-    eapply mono_bot_bind with (SS := ans_bot e f).
+    eapply mono_bot_bind with (SS := ans_ext e f).
     - unfold CTree.trigger, mono_bot. apply wsim_event; auto.
       intros x y Hxy. apply wsim_ret. exact Hxy.
     - intros x y Hxy. apply mono_bot_ret. split; auto.
@@ -298,11 +267,16 @@ Section Handlers.
       The two sides are answered with the same observation and the same
       value (C26). *)
 
+  Lemma pair_eta_let {S T} (p : S * T) : (let '(a, b) := p in (a, b)) = p.
+  Proof. now destruct p. Qed.
+
   Lemma fused_ext_mono A B (e : ExternalCallE unit A) (f : ExternalCallE unit B) σ' σ :
     ask_ExternalCall RP Ro_top e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_ExternalCall e f)) (fused_ext e σ') (fused_ext f σ).
+    mono_bot (res_ref (ans_ExternalCall e f))
+      (fused_ext (fun σ => σ) (fun σ _ => σ) e σ') (fused_ext (fun σ => σ) (fun σ _ => σ) f σ).
   Proof.
-    intros H HS. destruct e, f; cbn in H; try contradiction.
+    intros H HS. destruct σ' as [m' r'], σ as [m r].
+    destruct e, f; cbn in H; try contradiction.
     - destruct H as (_ & <- & HF & HA). unfold fused_ext.
       eapply mono_bot_bind with (SS := Logic.eq).
       + unfold CTree.trigger, mono_bot. apply wsim_event.
@@ -312,7 +286,8 @@ Section Handlers.
         * intros x. exists x. reflexivity.
         * intros x y Hxy. apply wsim_ret. exact Hxy.
       + intros [o1 v1] ? <-. apply mono_bot_ret.
-        split; cbn; [apply obs_put_ref; assumption | reflexivity].
+        split; cbn; [| reflexivity]. unfold fused_put. cbn.
+        rewrite !pair_eta_let. apply obs_put_ref. exact HS.
     - subst. unfold fused_ext.
       eapply mono_bot_bind with (SS := fun _ _ : unit => True).
       + unfold CTree.trigger, mono_bot. apply wsim_event; cbn; auto.
@@ -335,40 +310,40 @@ Section Handlers.
   Definition st_ref {X Y} (RR : rel X Y) : rel (state * X) (state * Y) :=
     fun a b => SR (fst a) (fst b) /\ RR (snd a) (snd b).
 
-  Lemma memM_angel_mono {X Y} (RR : rel X Y) (m' : memM X) (m : memM Y) σ' σ :
+  Lemma memM_mono {X Y} (RR : rel X Y) (m' : memM X) (m : memM Y) σ' σ :
     mem_rel (A1 := ptr) (A2 := ptr) angel_sem angel_sem
       (fun σ' x' σ x => SR σ' σ /\ RR x' x) m' σ' m σ ->
-    mono_angel (st_ref RR)
-      (memM_angel (E := ProvE +' MCFGEbot obs) (B := ModelB) m' σ')
-      (memM_angel (E := ProvE +' MCFGEbot obs) (B := ModelB) m σ).
+    mono_bot (st_ref RR)
+      (memM_angel (E := MCFGEmodel) (B := ModelB) m' σ')
+      (memM_angel (E := MCFGEmodel) (B := ModelB) m σ).
   Proof.
-    intros H. unfold mono_angel.
+    intros H. unfold mono_bot.
     eapply mem_rel_angel with (Φ := fun σ' x' σ x => SR σ' σ /\ RR x' x);
       [| | | | | | | exact H]; cbn; auto; try (intros; exact I); try (intros ? []).
   Qed.
 
-  Lemma on_mem_angel_mono {X Y} (RR : rel X Y)
-    (t : state -> MCFGangel (state * X)) (s : state -> MCFGangel (state * Y)) σ' σ :
+  Lemma on_mem_mono {X Y} (RR : rel X Y)
+    (t : state -> MCFGmodel (state * X)) (s : state -> MCFGmodel (state * Y)) σ' σ :
     fused_ref σ' σ ->
-    mono_angel (st_ref RR) (t (fst σ')) (s (fst σ)) ->
-    mono_angel (res_ref RR) (on_mem_angel t σ') (on_mem_angel s σ).
+    mono_bot (st_ref RR) (t (fst σ')) (s (fst σ)) ->
+    mono_bot (res_ref RR) (on_mem t σ') (on_mem s σ).
   Proof.
     intros HS HT. destruct σ' as [m' [ls' g']], σ as [m [ls g]].
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
-    unfold on_mem_angel. cbn in *.
-    eapply mono_angel_bind; [exact HT |].
+    unfold on_mem. cbn in *.
+    eapply mono_bot_bind; [exact HT |].
     intros [m1' x] [m1 y] [Hm Hxy]; cbn in Hm, Hxy.
-    apply mono_angel_ret. split; [constructor; cbn; auto | exact Hxy].
+    apply mono_bot_ret. split; [constructor; cbn; auto | exact Hxy].
   Qed.
 
-  Lemma memory_angel_mono A B (e : MemoryE A) (f : MemoryE B) σ' σ :
+  Lemma memory_mono A B (e : MemoryE A) (f : MemoryE B) σ' σ :
     ask_Memory RP e f -> fused_ref σ' σ ->
-    mono_angel (res_ref (ans_Memory RP e f))
-      (on_mem_angel (handle_memory (E := ProvE +' MCFGEbot obs) (B := ModelB) memM_angel e) σ')
-      (on_mem_angel (handle_memory (E := ProvE +' MCFGEbot obs) (B := ModelB) memM_angel f) σ).
+    mono_bot (res_ref (ans_Memory RP e f))
+      (on_mem (handle_memory (E := MCFGEmodel) (B := ModelB) memM_angel e) σ')
+      (on_mem (handle_memory (E := MCFGEmodel) (B := ModelB) memM_angel f) σ).
   Proof.
-    intros H HS. apply on_mem_angel_mono; [exact HS |]. unfold handle_memory.
-    apply memM_angel_mono. pose proof (fs_mem HS) as Hm.
+    intros H HS. apply on_mem_mono; [exact HS |]. unfold handle_memory.
+    apply memM_mono. pose proof (fs_mem HS) as Hm.
     destruct e, f; cbn in H; try contradiction;
       repeat match goal with H : _ /\ _ |- _ => destruct H end; subst;
       try match goal with H : ref_to _ _ _ _ |- _ => destruct H as [H | H]; [| subst] end;
@@ -378,14 +353,14 @@ Section Handlers.
       first [exact I | exact R | left; exact R | right; exact R].
   Qed.
 
-  Lemma intrinsic_angel_mono A B (e : IntrinsicE A) (f : IntrinsicE B) σ' σ :
+  Lemma intrinsic_mono A B (e : IntrinsicE A) (f : IntrinsicE B) σ' σ :
     ask_Intrinsic RP e f -> fused_ref σ' σ ->
-    mono_angel (res_ref (ans_Intrinsic RP e f))
-      (on_mem_angel (handle_intrinsic (E := ProvE +' MCFGEbot obs) (B := ModelB) memM_angel e) σ')
-      (on_mem_angel (handle_intrinsic (E := ProvE +' MCFGEbot obs) (B := ModelB) memM_angel f) σ).
+    mono_bot (res_ref (ans_Intrinsic RP e f))
+      (on_mem (handle_intrinsic (E := MCFGEmodel) (B := ModelB) memM_angel e) σ')
+      (on_mem (handle_intrinsic (E := MCFGEmodel) (B := ModelB) memM_angel f) σ).
   Proof.
-    intros H HS. apply on_mem_angel_mono; [exact HS |]. unfold handle_intrinsic.
-    apply memM_angel_mono.
+    intros H HS. apply on_mem_mono; [exact HS |]. unfold handle_intrinsic.
+    apply memM_mono.
     destruct e as [t n a va], f as [t0 n0 a0 va0]. cbn in H. destruct H as (-> & -> & HA & HV).
     apply handle_intrinsicM_mono; [exact HA | exact (fs_mem HS)].
   Qed.
@@ -394,48 +369,37 @@ Section Handlers.
 
   Theorem state_handlers_mono A B (e : MCFGEtop A) (f : MCFGEtop B) σ' σ :
     ask_top RP e f -> fused_ref σ' σ ->
-    mono_angel (res_ref (ans_top RP e f))
-      (interp_vellvm_h_angel e σ') (interp_vellvm_h_angel f σ).
+    mono_bot (res_ref (ans_top RP e f))
+      (interp_vellvm_h e σ') (interp_vellvm_h f σ).
   Proof.
     intros H HS.
     destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]];
       destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | f]]]]]]]];
       cbn in H; try contradiction.
-    - apply mono_bot_angel. exact (fused_ext_mono e f H HS).
-    - exact (intrinsic_angel_mono e f H HS).
-    - apply mono_bot_angel. exact (fused_global_mono e f H HS).
-    - apply mono_bot_angel. exact (fused_local_mono e f H HS).
-    - apply mono_bot_angel. exact (fused_stack_mono e f H HS).
-    - exact (memory_angel_mono e f H HS).
-    - apply mono_bot_angel.
-      refine (fused_trigger_mono (inr1 (inl1 e)) (inr1 (inl1 f)) H HS _). destruct e. intros [].
-    - apply mono_bot_angel.
-      refine (fused_trigger_mono (inr1 (inr1 (inl1 e))) (inr1 (inr1 (inl1 f))) H HS _).
+    - exact (fused_ext_mono e f H HS).
+    - exact (intrinsic_mono e f H HS).
+    - exact (fused_global_mono e f H HS).
+    - exact (fused_local_mono e f H HS).
+    - exact (fused_stack_mono e f H HS).
+    - exact (memory_mono e f H HS).
+    - refine (fused_trigger_mono (inr1 (inl1 e)) (inr1 (inl1 f)) H HS _). destruct e. intros [].
+    - refine (fused_trigger_mono (inr1 (inr1 (inl1 e))) (inr1 (inr1 (inl1 f))) H HS _).
       destruct e. intros [].
-    - apply mono_bot_angel.
-      refine (fused_trigger_mono (inr1 (inr1 (inr1 (inl1 e)))) (inr1 (inr1 (inr1 (inl1 f)))) H HS _).
+    - refine (fused_trigger_mono (inr1 (inr1 (inr1 (inl1 e)))) (inr1 (inr1 (inr1 (inl1 f)))) H HS _).
       destruct e. intros [].
-    - apply mono_bot_angel.
-      refine (fused_trigger_mono (inr1 (inr1 (inr1 (inr1 e)))) (inr1 (inr1 (inr1 (inr1 f)))) H HS _).
+    - refine (fused_trigger_mono (inr1 (inr1 (inr1 (inr1 e)))) (inr1 (inr1 (inr1 (inr1 f)))) H HS _).
       destruct e. intros [].
   Qed.
 
   (** ** The pass of the states *)
 
-  (* an event that the model does not interpret, among those with the
-     angel's *)
-  Lemma translate_trigger {Z X} (e : MCFGEbot obs Z) (k : Z -> MCFGbot X) :
-    translate (@inr1 ProvE _) (CTree.bind (CTree.trigger e) k)
-      ≅ Vis (inr1 e : MCFGEangel Z) (fun x => translate (@inr1 ProvE _) (CTree.bind (Ret x) k)).
-  Proof. unfold CTree.trigger. rewrite bind_vis, translate_vis. reflexivity. Qed.
-
-  Theorem interp_state_angel_mono {X Y} (RR : rel X Y)
+  Theorem mono_interp_state {X Y} (RR : rel X Y)
     (t : MCFGtop X) (s : MCFGtop Y) σ' σ :
     mono_top RP RR t s -> fused_ref σ' σ ->
-    mono_angel (res_ref RR)
-      (interp_state stepping_h_angel t σ') (interp_state stepping_h_angel s σ).
+    mono_bot (res_ref RR)
+      (interp_state stepping_h t σ') (interp_state stepping_h s σ).
   Proof.
-    unfold mono_top, mono_angel, stepping_h_angel. intros SIM HRs.
+    unfold mono_top, mono_bot, stepping_h. intros SIM HRs.
     eapply wsim_interp_state
       with (L1 := L_top RP RR) (oom1 := @oom_top Pa) (ub1 := @ub_top Pa) (Rs := fused_ref);
       [| | | | exact SIM | exact HRs].
@@ -444,24 +408,28 @@ Section Handlers.
     - intros Z e σ1 O.
       destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]]; try contradiction.
       cbn. unfold fused_trigger.
-      eapply ooms_Seq; [apply equ_Seq_active; symmetry; apply translate_trigger |].
-      apply ooms_vis; [exact I | auto].
+      change (ooms oom_bot ang_bot
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
+      apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U.
       destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]]; try contradiction.
       all: cbn; unfold fused_trigger.
-      all: eapply reaches_ub_Seq; [apply equ_Seq_active; symmetry; apply translate_trigger |].
-      all: apply reaches_ub_vis; exact I.
+      all: change (reaches_ub ub_bot ang_bot
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
+      all: apply reaches_ub_bindS, reaches_ub_vis; exact I.
   Qed.
 
-  (** ** The model with the angel *)
+  (** ** The model *)
 
-  Theorem interp_mcfg_angel_mono {X Y} (RR : rel X Y)
+  Theorem mono_interp_mcfg {X Y} (RR : rel X Y)
     (t : MCFGtop X) (s : MCFGtop Y) σ' σ :
     mono_top RP RR t s -> fused_ref σ' σ ->
-    mono_angel (res_ref RR) (interp_mcfg_angel t σ') (interp_mcfg_angel s σ).
+    mono_bot (res_ref RR) (interp_mcfg t σ') (interp_mcfg s σ).
   Proof.
-    intros SIM HRs. unfold interp_mcfg_angel.
-    apply interp_state_angel_mono; [| exact HRs].
+    intros SIM HRs. unfold interp_mcfg.
+    apply mono_interp_state; [| exact HRs].
     apply interp_intrinsics_mono; [apply ptr_refine_refl | exact SIM].
   Qed.
 

@@ -35,11 +35,11 @@ From Vellvm Require Import
     address of a new block and its provenance.  There are two ways to
     interpret them:
 
-    - [memM_model] makes them choices of the tree: branching nodes over
+    - [memM_angel] makes them choices of the tree: branching nodes over
       [MemB].  This is the model.
     - [mem_sched] is a scheduler for those branches, picking the address
-      and provenance a bump allocator would.  Refining the model with it
-      ([CTree.Interp.Fold.refine]) gives the executable semantics.
+      and provenance a bump allocator would.  Refining with it
+      ([CTree.Interp.Fold.refine]) gives an executable semantics.
 *)
 
 (** ** The choices of the memory model
@@ -97,8 +97,7 @@ Section MemB.
   Definition with_provenance (σ : state) (p : provenance) : state :=
     {| state_memory_stack := σ.(state_memory_stack) ;
        state_provenance := p ;
-       state_allocs := σ.(state_allocs) ;
-       state_exposed_candidates := σ.(state_exposed_candidates) |}.
+       state_allocs := σ.(state_allocs) |}.
 
   Definition state_heap (σ : state) : heap :=
     σ.(state_memory_stack).(Memory_stack_heap).
@@ -250,8 +249,10 @@ Section withParams.
       The demonic choices of [memS] become choices of the tree: branches
       over [MemB] for the address of a block, its placement and a new
       provenance.  The angelic choice, the provenance of an [inttoptr]
-      pointer, has two readings, so it is a parameter: given the state, a
-      reading gives the answer and the state to go on in. *)
+      pointer, is read in the model as an event ([angel_reading]).  An
+      implementation reads it otherwise (MemoryLate.v), so the reading
+      is a parameter: given the state, it gives the answer and the
+      state to go on in. *)
   Definition reading : Type :=
     forall (a : memA) X, state ->
       (@memAType provenance a -> state -> ctree E B X) -> ctree E B X.
@@ -272,18 +273,6 @@ Section withParams.
                   rd a _ σ (fun x σ' => memM_tree rd (k x) σ')
               end.
 
-  (** Late binding answers for the angel: a new provenance variable,
-      whose candidates are the objects exposed now
-      ([with_prov_variable]). *)
-  Definition late_reading `{MemB -< B} : reading :=
-    fun a =>
-      match a with
-      | Aexposed_prov =>
-          fun X σ k =>
-            v <- branch (Choice Cfresh_prov σ) ;;
-            k (Datatypes.Some (proj1_sig v)) (with_prov_variable σ (proj1_sig v))
-      end.
-
   (** The angel: an event, whose answer is the provenance of an exposed
       object, or none.  The state does not change. *)
   Definition angel_reading `{ProvE -< E} : reading :=
@@ -295,13 +284,9 @@ Section withParams.
             k (proj1_sig x) σ
       end.
 
-  (** [memM_model] reads the choice by late binding, and the theorems of
-      the development are about it for now.  [memM_angel] is the model
-      with the angel; that [memM_model] refines it is still to prove
-      (C36). *)
-  Definition memM_model `{MemB -< B} : memM ~> stateT state (ctree E B) :=
-    memM_tree late_reading.
-
+  (** The model: the angel's choice is the event.  The other reading,
+      of an implementation that cannot know the angel's answer, is in
+      MemoryLate.v. *)
   Definition memM_angel `{MemB -< B} `{ProvE -< E} : memM ~> stateT state (ctree E B) :=
     memM_tree angel_reading.
 
@@ -370,11 +355,11 @@ Section PARAMS.
   Definition G_trigger {M} : forall R, G R -> (stateT M (ctree Effout B) R) :=
     fun R e m => r <- trigger e ;; ret (m, r).
   
-  Context `{MemB -< B}.
+  Context `{MemB -< B} `{ProvE -< G}.
 
   Definition interp_memory_h : Effin ~> stateT state (ctree Effout B) :=
     case_ E_trigger
-      (case_ (handle_intrinsic memM_model) (case_ (handle_memory memM_model) G_trigger)).
+      (case_ (handle_intrinsic memM_angel) (case_ (handle_memory memM_angel) G_trigger)).
   
   Definition interp_memory : ctree Effin B ~> stateT state (ctree Effout B) :=
     interp_state interp_memory_h.

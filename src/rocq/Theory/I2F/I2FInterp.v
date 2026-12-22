@@ -98,8 +98,8 @@ Section I2F.
   Proof. intros HR. apply wsim_ret. exact HR. Qed.
 
   Lemma F2I_bot_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
-    (t : @MCFGbot PF ObF X) (s : @MCFGbot PI ObI Y)
-    (k : X -> @MCFGbot PF ObF X') (k' : Y -> @MCFGbot PI ObI Y') :
+    (t : @MCFGmodel PF ObF X) (s : @MCFGmodel PI ObI Y)
+    (k : X -> @MCFGmodel PF ObF X') (k' : Y -> @MCFGmodel PI ObI Y') :
     F2I_bot (dl := dl) SS t s ->
     (forall x y, SS x y -> F2I_bot (dl := dl) RR (k x) (k' y)) ->
     F2I_bot (dl := dl) RR (CTree.bind t k) (CTree.bind s k').
@@ -110,8 +110,8 @@ Section I2F.
 
   Lemma F2I_bot_raise {X Y} (RR : rel X Y) s s' :
     F2I_bot (dl := dl) RR
-      (raise (E := @MCFGEbot PF (@obs PF ObF)) (B := @ModelB PF) FK_unclassified s)
-      (raise (E := @MCFGEbot PI (@obs PI ObI)) (B := @ModelB PI) FK_unclassified s').
+      (raise (E := @MCFGEmodel PF ObF) (B := @ModelB PF) FK_unclassified s)
+      (raise (E := @MCFGEmodel PI ObI) (B := @ModelB PI) FK_unclassified s').
   Proof.
     unfold raise, trigger_cast'. apply wsim_event; auto; try exact I; intros [].
   Qed.
@@ -164,7 +164,8 @@ Section I2F.
   Lemma F2I_fused_global A B (e : @GlobalE PF A) (f : @GlobalE PI B) σ σ' :
     @ask_Global dl _ _ e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (@ans_Global dl _ _ e f))
-      (fused_global e σ) (fused_global f σ').
+      (fused_global (Ob := ObF) (F := @MCFGEmodel PF ObF) e σ)
+      (fused_global (Ob := ObI) (F := @MCFGEmodel PI ObI) f σ').
   Proof.
     intros H HS. destruct σ as [m [ls g]], σ' as [m' [ls' g']].
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
@@ -188,7 +189,8 @@ Section I2F.
   Lemma F2I_fused_local A B (e : @LocalE PF A) (f : @LocalE PI B) σ σ' :
     @ask_Local dl _ _ e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (@ans_Local dl _ _ e f))
-      (fused_local e σ) (fused_local f σ').
+      (fused_local (Ob := ObF) (F := @MCFGEmodel PF ObF) e σ)
+      (fused_local (Ob := ObI) (F := @MCFGEmodel PI ObI) f σ').
   Proof.
     intros H HS. destruct σ as [m [[fr stk] g]], σ' as [m' [[fr' stk'] g']].
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
@@ -232,7 +234,8 @@ Section I2F.
   Lemma F2I_fused_stack A B (e : @StackE PF A) (f : @StackE PI B) σ σ' :
     @ask_Stack dl _ _ e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (@ans_Stack dl _ _ e f))
-      (fused_stack e σ) (fused_stack f σ').
+      (fused_stack (Ob := ObF) (F := @MCFGEmodel PF ObF) e σ)
+      (fused_stack (Ob := ObI) (F := @MCFGEmodel PI ObI) f σ').
   Proof.
     intros H HS. destruct σ as [m [[fr stk] g]], σ' as [m' [[fr' stk'] g']].
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
@@ -261,8 +264,8 @@ Section I2F.
   (** ** Memory and the intrinsics that use it *)
 
   Lemma F2I_on_mem {X Y} (RR : rel X Y)
-    (t : @State PF -> @MCFGbot PF ObF (@State PF * X))
-    (s : @State PI -> @MCFGbot PI ObI (@State PI * Y)) σ σ' :
+    (t : @State PF -> @MCFGmodel PF ObF (@State PF * X))
+    (s : @State PI -> @MCFGmodel PI ObI (@State PI * Y)) σ σ' :
     F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (st_rel RR) (t (fst σ)) (s (fst σ')) ->
     F2I_bot (dl := dl) (RES RR) (on_mem t σ) (on_mem s σ').
@@ -278,9 +281,9 @@ Section I2F.
   Lemma F2I_fused_memory A B (e : @MemoryE PF A) (f : @MemoryE PI B) σ σ' :
     @ask_Memory dl _ _ e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (@ans_Memory dl _ _ e f))
-      (fused_memory e σ) (fused_memory f σ').
+      (on_mem (handle_memory memM_angel e) σ) (on_mem (handle_memory memM_angel f) σ').
   Proof.
-    intros H HS. unfold fused_memory, handle_memory.
+    intros H HS. unfold handle_memory.
     apply F2I_on_mem; [exact HS |].
     apply F2I_memM_model with (RR := @ans_Memory dl _ _ e f).
     - apply I2F_handle_memoryM. exact H.
@@ -290,9 +293,9 @@ Section I2F.
   Lemma F2I_fused_intrinsic A B (e : @IntrinsicE PF A) (f : @IntrinsicE PI B) σ σ' :
     @ask_Intrinsic dl _ _ e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (@ans_Intrinsic dl _ _ e f))
-      (fused_intrinsic e σ) (fused_intrinsic f σ').
+      (on_mem (handle_intrinsic memM_angel e) σ) (on_mem (handle_intrinsic memM_angel f) σ').
   Proof.
-    intros H HS. unfold fused_intrinsic, handle_intrinsic.
+    intros H HS. unfold handle_intrinsic.
     apply F2I_on_mem; [exact HS |].
     apply F2I_memM_model with (RR := @ans_Intrinsic dl _ _ e f).
     - apply I2F_handle_intrinsicM. exact H.
@@ -302,26 +305,32 @@ Section I2F.
   (** ** The events that the model does not interpret *)
 
   Lemma F2I_fused_trigger A B (e : @MCFGEbot PF (@obs PF ObF) A) (f : @MCFGEbot PI (@obs PI ObI) B) σ σ' :
-    @ask_bot dl OR _ _ e f -> F2I_FusedS σ σ' ->
-    (forall x, exists y, @ans_bot dl OR _ _ e f x y) ->
-    F2I_bot (dl := dl) (RES (@ans_bot dl OR _ _ e f))
-      (r <- CTree.trigger e;; Ret (σ, r)) (r <- CTree.trigger f;; Ret (σ', r)).
+    @ask_bot dl OR _ _ (inr1 e) (inr1 f) -> F2I_FusedS σ σ' ->
+    (forall x, exists y, @ans_bot dl OR _ _ (inr1 e) (inr1 f) x y) ->
+    F2I_bot (dl := dl) (RES (@ans_bot dl OR _ _ (inr1 e) (inr1 f)))
+      (r <- CTree.trigger (inr1 e : @MCFGEmodel PF ObF A);; Ret (σ, r))
+      (r <- CTree.trigger (inr1 f : @MCFGEmodel PI ObI B);; Ret (σ', r)).
   Proof.
     intros H HS TOT.
-    eapply F2I_bot_bind with (SS := @ans_bot dl OR _ _ e f).
+    eapply F2I_bot_bind with (SS := @ans_bot dl OR _ _ (inr1 e) (inr1 f)).
     - unfold CTree.trigger, F2I_bot. apply wsim_event; auto.
       intros x y Hxy. apply wsim_ret. exact Hxy.
     - intros x y Hxy. apply F2I_bot_ret. split; auto.
   Qed.
+
+  Lemma pair_eta_let {S T} (p : S * T) : (let '(a, b) := p in (a, b)) = p.
+  Proof. now destruct p. Qed.
 
   (** ** The external calls *)
 
   Lemma F2I_fused_ext A B (e : @ExternalCallE PF unit A) (f : @ExternalCallE PI unit B) σ σ' :
     ask_ExternalCall (dl := dl) Ro_top e f -> F2I_FusedS σ σ' ->
     F2I_bot (dl := dl) (RES (ans_ExternalCall (dl := dl) Ro_top e f))
-      (fused_ext (Pa := PF) (Ob := ObF) e σ) (fused_ext (Pa := PI) (Ob := ObI) f σ').
+      (fused_ext (Pa := PF) (Ob := ObF) (fun σ => σ) (fun σ _ => σ) e σ)
+      (fused_ext (Pa := PI) (Ob := ObI) (fun σ => σ) (fun σ _ => σ) f σ').
   Proof.
-    intros H HS. destruct e, f; cbn in H; try contradiction.
+    intros H HS. destruct σ as [m r], σ' as [m' r'].
+    destruct e, f; cbn in H; try contradiction.
     - destruct H as (_ & <- & HF & HA). unfold fused_ext.
       eapply F2I_bot_bind
         with (SS := fun a b => obs_rel (fst a) (fst b) /\ F2I_dvalue (dl := dl) (snd a) (snd b)).
@@ -335,7 +344,8 @@ Section I2F.
           exists (o2, v2). cbn. auto.
         * intros x y Hxy. apply wsim_ret. exact Hxy.
       + intros [o1 v1] [o2 v2] [Ho Hv]. cbn in Ho, Hv. apply F2I_bot_ret.
-        split; cbn; [apply obs_rel_put; assumption | split; [exact I | exact Hv]].
+        split; cbn; [| split; [exact I | exact Hv]].
+        unfold fused_put. cbn. rewrite !pair_eta_let. apply obs_rel_put; assumption.
     - subst. unfold fused_ext.
       eapply F2I_bot_bind with (SS := fun _ _ : unit => True).
       + unfold CTree.trigger, F2I_bot. apply wsim_event; cbn; auto.

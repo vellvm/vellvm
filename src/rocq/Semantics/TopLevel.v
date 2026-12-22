@@ -340,8 +340,9 @@ Section withParams.
      interpretation (on the correct interpretation level).
 
      [model_gen] interprets the events and keeps the choices: it is the
-     model.  [interpreter_gen] is the executable semantics, which refines
-     it by resolving them (see [interp_mcfg_exec]).
+     model.  [interpreter_gen] is the executable semantics: the
+     implementation of the model's angel by late binding, with the
+     choices resolved (see [interp_mcfg_exec]).
    *)
   Definition denote_gen
     (ret_typ : dtyp)
@@ -362,7 +363,7 @@ Section withParams.
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
-    (prog: ll_toplevel_entities) : MCFGbot (Res dvalue) :=
+    (prog: ll_toplevel_entities) : MCFGmodel (Res dvalue) :=
     interp_mcfg (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
 
   Definition interpreter_gen
@@ -370,8 +371,9 @@ Section withParams.
     (ret_typ : dtyp)
     (entry : function_id)
     (arg_gen : MCFGtop (list (dtyp * dvalue)))
-    (prog: ll_toplevel_entities) : MCFGexec (Res dvalue) :=
-    interp_mcfg_exec ss (denote_gen ret_typ entry arg_gen prog) initial_fused_state.
+    (prog: ll_toplevel_entities) : MCFGexec (ResL dvalue) :=
+    interp_mcfg_exec ss (denote_gen ret_typ entry arg_gen prog)
+      (late_init initial_fused_state).
 
   (**
      Finally, the reference interpreter assumes no user-defined intrinsics and starts

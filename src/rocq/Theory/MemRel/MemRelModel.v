@@ -8,10 +8,9 @@
     computations related by [mem_rel] then have trees related by [wsim]
     ([mem_rel_adequate]).
 
-    There are three ways of running: the model with the angel
-    ([memM_angel], [angel_sem]), the model that reads the provenance of an
-    [inttoptr] pointer by late binding ([memM_model], [model_sem]), and
-    the scheduler ([mem_run], [exec_sem]).
+    The way of running here is the model's ([memM_angel],
+    [angel_sem]): the provenance of an [inttoptr] pointer is the answer
+    of an angel, an event that the relation is told is angelic.
 
     The cut of the source is any set of events that holds undefined
     behaviour and failure; the cut of the target, any that holds running
@@ -35,7 +34,6 @@ From Vellvm Require Import
   Semantics.Implementations.Memory
   Semantics.Handlers.Memory
   Semantics.InterpretationStack
-  Theory.Refinement.MemoryExec
   Theory.MemRel.MemRel.
 
 (** ** The meaning of the choices *)
@@ -60,44 +58,6 @@ Section ChoiceSem.
   Definition angel_sem : choice_sem state provenance :=
     {| ch_ok := choice_ok; ch_upd := choice_upd;
        an_ok := angel_ok; an_upd := angel_upd; an_angelic := fun _ => true |}.
-
-  (** Late binding answers for the angel: a new provenance variable, of
-      which the state remembers the candidates. *)
-  Definition late_ok (a : memA) : state -> @memAType provenance a -> Prop :=
-    match a with
-    | Aexposed_prov =>
-        fun σ x => exists v, x = Datatypes.Some v /\ provenance_lt σ.(state_provenance) v
-    end.
-
-  Definition late_upd (a : memA) : @memAType provenance a -> state -> state :=
-    match a with
-    | Aexposed_prov =>
-        fun x σ => match x with
-                | Datatypes.Some v => with_prov_variable σ v
-                | Datatypes.None => σ
-                end
-    end.
-
-  Definition model_sem : choice_sem state provenance :=
-    {| ch_ok := choice_ok; ch_upd := choice_upd;
-       an_ok := late_ok; an_upd := late_upd; an_angelic := fun _ => false |}.
-
-  (** In the executable semantics: the answer of the scheduler. *)
-  Definition exec_ok (ss : stack_sched) (c : memC)
-    : state -> @memCType provenance c -> Prop :=
-    fun σ a => a = proj1_sig (mem_answer ss (Choice c σ)).
-
-  Definition exec_late_ok (ss : stack_sched) (a : memA)
-    : state -> @memAType provenance a -> Prop :=
-    match a with
-    | Aexposed_prov =>
-        fun σ x => x = Datatypes.Some
-                      (proj1_sig (mem_answer ss (Choice Cfresh_prov σ)))
-    end.
-
-  Definition exec_sem (ss : stack_sched) : choice_sem state provenance :=
-    {| ch_ok := exec_ok ss; ch_upd := choice_upd;
-       an_ok := exec_late_ok ss; an_upd := late_upd; an_angelic := fun _ => false |}.
 
 End ChoiceSem.
 
@@ -207,7 +167,7 @@ Section Adequacy.
     - eapply (src_ans SR); eassumption.
   Qed.
 
-  (** ** The three ways of running *)
+  (** ** The model's way of running *)
 
   (* a choice of the source: the branch of an answer that the state allows *)
   Ltac src_branch a Ha :=
@@ -220,18 +180,6 @@ Section Adequacy.
     eapply wsim_Seq_l with (t := Active (Br _ _));
     [constructor; symmetry; apply bind_branch |];
     apply wsim_br_l.
-
-  (** The model that reads [inttoptr] by late binding, as a source. *)
-  Lemma model_src `{@MemB Pa2 -< B2} :
-    src_rules model_sem (memM_model (E := E2) (B := B2) (T := X2)).
-  Proof.
-    constructor; try reflexivity.
-    - intros. cbn. unfold raiseUB, trigger_cast'. apply wsim_ub_vis, ub_ub.
-    - intros. cbn. unfold raise, trigger_cast'. apply wsim_ub_vis, ub_failure.
-    - intros c k σ a t Ha IH. cbn. src_branch a Ha. exact IH.
-    - intros c k σ t ANG. discriminate ANG.
-    - intros [] k σ a t _ (v & -> & Hv) IH. cbn in *. src_branch v Hv. exact IH.
-  Qed.
 
   (** The model with the angel, as a source.  The relation must know that
       the event is angelic. *)
@@ -248,19 +196,6 @@ Section Adequacy.
         [constructor; symmetry; apply bind_trigger |].
       apply wsim_ang_r; [apply ANGS |]. intros [a Ha]. exact (IH a Ha).
     - intros c k σ a t ANS. discriminate ANS.
-  Qed.
-
-  (** The model that reads [inttoptr] by late binding, as a target. *)
-  Lemma model_tgt `{@MemB Pa1 -< B1} :
-    tgt_rules model_sem (memM_model (E := E1) (B := B1) (T := X1)).
-  Proof.
-    constructor; try reflexivity.
-    - intros. cbn. unfold raiseOOM, trigger_cast'.
-      apply wsim_oom; [apply oom_oom | apply oom_not_ang].
-    - intros c k σ t IH. cbn. tgt_branch. intros [a Ha]. exact (IH a Ha).
-    - intros c k σ a t ANG. discriminate ANG.
-    - intros [] k σ t _ IH. cbn in *. tgt_branch. intros [v Hv].
-      exact (IH (Datatypes.Some v) (ex_intro _ v (conj eq_refl Hv))).
   Qed.
 
   (** The model with the angel, as a target: one answer of the angel is
@@ -280,28 +215,9 @@ Section Adequacy.
     - intros c k σ t ANS. discriminate ANS.
   Qed.
 
-  (** The scheduler, as a target. *)
-  Lemma exec_tgt {Ob : ExtObs} ss :
-    tgt_rules (exec_sem ss)
-      (fun m σ => out_tree (E := E1) (D := B1) (mem_run ss (X := X1) m σ)).
-  Proof.
-    constructor; try reflexivity.
-    - intros. cbn. unfold raiseOOM, trigger_cast'.
-      apply wsim_oom; [apply oom_oom | apply oom_not_ang].
-    - intros c k σ t IH. exact (IH _ eq_refl).
-    - intros c k σ a t ANG. discriminate ANG.
-    - intros [] k σ t _ IH. cbn in *. exact (IH _ eq_refl).
-  Qed.
-
   (** ** Adequacy *)
 
-  (** The model refines the model. *)
-  Theorem mem_rel_model `{@MemB Pa1 -< B1} `{@MemB Pa2 -< B2} m1 σ1 m2 σ2 :
-    mem_rel (A1 := ptr) (A2 := ptr) model_sem model_sem Φ m1 σ1 m2 σ2 ->
-    sim (memM_model m1 σ1) (memM_model m2 σ2).
-  Proof. apply mem_rel_adequate; [apply model_tgt | apply model_src]. Qed.
-
-  (** The model with the angel refines itself. *)
+  (** The model refines itself. *)
   Theorem mem_rel_angel `{@MemB Pa1 -< B1} `{@MemB Pa2 -< B2}
     `{@ProvE Pa1 -< E1} `{@ProvE Pa2 -< E2} m1 σ1 m2 σ2 :
     (forall ex, angt (subevent _ (ExposedProv ex))) ->
@@ -310,36 +226,6 @@ Section Adequacy.
     sim (memM_angel m1 σ1) (memM_angel m2 σ2).
   Proof.
     intros ANGT ANGS. apply mem_rel_adequate; [now apply angel_tgt | now apply angel_src].
-  Qed.
-
-  (** The outcome that the scheduler computes refines the model. *)
-  Theorem mem_rel_exec `{@MemB Pa2 -< B2} {Ob : ExtObs} ss m1 σ1 m2 σ2 :
-    mem_rel (A1 := ptr) (A2 := ptr) (exec_sem ss) model_sem Φ m1 σ1 m2 σ2 ->
-    sim (out_tree (mem_run ss m1 σ1)) (memM_model m2 σ2).
-  Proof.
-    apply (mem_rel_adequate (run1 := fun m σ => out_tree (mem_run ss m σ)));
-      [apply exec_tgt | apply model_src].
-  Qed.
-
-  (** The same two, against the model with the angel. *)
-  Theorem mem_rel_angel_model `{@MemB Pa1 -< B1} `{@MemB Pa2 -< B2} `{@ProvE Pa2 -< E2}
-    m1 σ1 m2 σ2 :
-    (forall ex, angs (subevent _ (ExposedProv ex))) ->
-    mem_rel (A1 := ptr) (A2 := ptr) model_sem angel_sem Φ m1 σ1 m2 σ2 ->
-    sim (memM_model m1 σ1) (memM_angel m2 σ2).
-  Proof.
-    intros ANGS. apply mem_rel_adequate; [apply model_tgt | now apply angel_src].
-  Qed.
-
-  Theorem mem_rel_angel_exec `{@MemB Pa2 -< B2} `{@ProvE Pa2 -< E2} {Ob : ExtObs} ss
-    m1 σ1 m2 σ2 :
-    (forall ex, angs (subevent _ (ExposedProv ex))) ->
-    mem_rel (A1 := ptr) (A2 := ptr) (exec_sem ss) angel_sem Φ m1 σ1 m2 σ2 ->
-    sim (out_tree (mem_run ss m1 σ1)) (memM_angel m2 σ2).
-  Proof.
-    intros ANGS.
-    apply (mem_rel_adequate (run1 := fun m σ => out_tree (mem_run ss m σ)));
-      [apply exec_tgt | now apply angel_src].
   Qed.
 
 End Adequacy.

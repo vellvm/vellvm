@@ -76,6 +76,7 @@
 ./rocq/Semantics/Handlers/Stack.v
 ./rocq/Semantics/Handlers/Intrinsics.v
 ./rocq/Semantics/Handlers/Memory.v
+./rocq/Semantics/Handlers/MemoryLate.v
 ./rocq/Semantics/Handlers/Draw.v
 ./rocq/Semantics/Handlers.v
 ./rocq/Semantics/InterpretationStack.v

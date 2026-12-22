@@ -85,7 +85,6 @@ Section I2F.
         * apply IntMaps.IM_Refine_empty.
       + reflexivity.
       + reflexivity.
-      + reflexivity.
     - constructor; cbn.
       + apply RM_Refine_empty.
       + exact I.
@@ -571,28 +570,12 @@ Section I2F.
       (model_gen (Pa := PI) (Ob := @obsI dl OR) (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog).
   Proof. apply F2I_model_gen, F2I_build_main_args. Qed.
 
-  (** The interpreter in the finite memory refines the model in the
-      infinite one: it resolves the choices of the finite model
-      ([interpreter_gen_refines]), which refines the infinite one. *)
-  Corollary F2I_interpreter_gen ss ret_typ entry arg_gen arg_gen' prog :
-    F2I_top (dl := dl) (@F2I_targs dl) arg_gen arg_gen' ->
-    wsim (L_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
-      (@oom_bot PF _) (@ub_bot PI _) (@no_ang _) (@no_ang _)
-      (Active (interpreter_gen (Pa := PF) (Ob := @obsF dl OR) ss ret_typ entry arg_gen prog))
-      (Active (model_gen (Pa := PI) (Ob := @obsI dl OR) ret_typ entry arg_gen' prog)).
-  Proof.
-    intros HG. eapply ssim_wsim_trans.
-    - apply interpreter_gen_refines.
-    - apply F2I_model_gen, HG.
-  Qed.
-
-  Corollary F2I_interpreter_main ss args prog :
-    wsim (L_bot (dl := dl) (@res_rel2 dl (@F2I_FusedS dl) _ _ (@F2I_dvalue dl)))
-      (@oom_bot PF _) (@ub_bot PI _) (@no_ang _) (@no_ang _)
-      (Active (interpreter_gen (Pa := PF) (Ob := @obsF dl OR) ss (DTYPE_I 32%positive) (Name "main")
-                 (build_main_args args) prog))
-      (Active (model_gen (Pa := PI) (Ob := @obsI dl OR) (DTYPE_I 32%positive) (Name "main")
-                 (build_main_args args) prog)).
-  Proof. apply F2I_interpreter_gen, F2I_build_main_args. Qed.
+  (** The interpreter is not here.  It resolves the choices of the
+      implementation of [inttoptr] by late binding
+      ([interpreter_gen_refines]), not those of the model; that the
+      implementation refines the model is C36 of
+      notes/vellvm-refinement.md.  With it, the interpreter in the
+      finite memory refines the model in the infinite one, by
+      [F2I_model_gen]. *)
 
 End I2F.

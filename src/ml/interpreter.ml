@@ -101,9 +101,12 @@ let coq_stack_sched = function
 
 let current_line = ref (Camlcoq.camlstring_of_coqstring (LLVMEvents.printer_object.printer_get_loc ()))
 
-(* Mirrors [InterpretationStack.Res dvalue] = [FusedS * dvalue]. *)
+(* Mirrors [InterpretationStack.ResL dvalue] = [FusedL * dvalue]: the
+   memory state comes with the table of candidates of the implementation
+   of [inttoptr] ([MemoryLate.LateS]). *)
 type interp_state =
-  (Memory.state * ((Stack.stack_frame * Stack.stack) * Global.global_env)) * DV.dvalue
+  ((Memory.state * MemoryLate.coq_Candidates)
+   * ((Stack.stack_frame * Stack.stack) * Global.global_env)) * DV.dvalue
 
 type exec_tree = ((__, __) coq_MCFGEbot, __, interp_state) ctree
 

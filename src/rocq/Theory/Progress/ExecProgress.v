@@ -37,6 +37,7 @@ From Vellvm Require Import
   Semantics.Interfaces.Memory
   Semantics.Implementations.Memory
   Semantics.Handlers
+  Semantics.Handlers.MemoryLate
   Semantics.InterpretationStack
   Semantics.TopLevel
   Theory.FreezeFacts.
@@ -159,7 +160,7 @@ Section withParams.
     - intros Y c x H. now apply nostuck_branch.
   Qed.
 
-  (** ** The model's handlers, under those answers *)
+  (** ** The implementation's handlers, under those answers *)
 
   Section Model.
     Variable ss : stack_sched.
@@ -170,29 +171,55 @@ Section withParams.
       nostuck chm Q (trigger_cast' e : MCFGbot X).
     Proof. apply nostuck_vis. intros []. Qed.
 
+    #[local] Abbreviation ELate := (LateE +' MCFGEbot obs).
+
     (* The memory monad has no stuck computation: whatever the answers to
        its choices, it returns or raises a visible failure. *)
-    Lemma nostuck_memM_model {X} (m : memM X) σ :
-      nostuck chm (fun _ => True) (memM_model m σ : MCFGbot _).
+    Lemma nostuck_memM_late {X} (m : memM X) σ :
+      nostuck chm (fun _ => True)
+        (memM_tree late_reading m σ : ctree ELate ModelB _).
     Proof.
       revert σ. induction m as [x | s | s | s | k IH | σ' k IH | c k IH | a k IH];
         intros σ; cbn.
       - now apply nostuck_ret.
-      - apply nostuck_trigger_cast.
-      - apply nostuck_trigger_cast.
-      - apply nostuck_trigger_cast.
+      - apply nostuck_vis. intros [].
+      - apply nostuck_vis. intros [].
+      - apply nostuck_vis. intros [].
       - apply IH.
       - apply IH.
       - destruct c; cbn.
         all: eapply nostuck_bind_weak; [| intros; apply IH].
         all: eapply nostuck_br; [reflexivity | now apply nostuck_ret].
       - destruct a; cbn.
-        eapply nostuck_bind_weak; [| intros; apply IH].
-        eapply nostuck_br; [reflexivity | now apply nostuck_ret].
+        eapply nostuck_bind_weak;
+          [eapply nostuck_br; [reflexivity | now apply nostuck_ret] |].
+        intros. eapply nostuck_bind_weak; [apply nostuck_trigger | intros; apply IH].
+    Qed.
+
+    (* Telling the table of candidates what was reserved *)
+    Lemma late_run_nostuck {X} (m : stateT state (ctree ELate ModelB) X) tb σ :
+      nostuck chm (fun _ => True) (m σ) ->
+      nostuck chm (fun _ => True) (late_run m tb σ : MCFGbot _).
+    Proof.
+      intros Hm. unfold late_run.
+      eapply nostuck_bind_weak; [| intros [tb' [σ' x]]; now apply nostuck_ret].
+      eapply nostuck_True.
+      apply (nostuck_fold_state chm chm late_h
+               (fun _ c => mbr (M := stateT Candidates MCFGbot) c) (fun _ => True)).
+      - intros Y e s _. destruct e as [[] | e]; cbn.
+        + now apply nostuck_ret.
+        + eapply nostuck_bind_weak; [apply nostuck_trigger |].
+          intros; now apply nostuck_ret.
+      - intros Y c x s _ H. unfold mbr, MonadBr_stateT. cbn.
+        eapply nostuck_bind with (S := eq x).
+        + apply nostuck_branch. exact H.
+        + intros ? <-. apply nostuck_ret. auto.
+      - exact Hm.
+      - exact I.
     Qed.
 
     (* No invariant of the state is needed. *)
-    Definition gf_fused (s : FusedS) : Prop := True.
+    Definition gf_fused (s : FusedL) : Prop := True.
 
     Ltac ns :=
       repeat (cbn;
@@ -212,20 +239,26 @@ Section withParams.
 
     Lemma handler_nostuck Y (e : MCFGEtop Y) s :
       gf_fused s ->
-      nostuck chm (fun sx => gf_fused (fst sx)) (interp_vellvm_h e s).
+      nostuck chm (fun sx => gf_fused (fst sx)) (interp_vellvm_h_late e s).
     Proof.
-      unfold gf_fused. destruct s as [m [ls g]]. cbn. intros _.
+      unfold gf_fused. destruct s as [[m tb] [ls g]]. cbn. intros _.
       destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]].
       all: cbn.
       all: unfold fused_trigger, fused_intrinsic, fused_global, fused_local,
              fused_stack, fused_memory, on_mem, on_genv, on_ls.
       - unfold fused_ext. destruct e; ns.
-      - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
+      - unfold late_intrinsic. destruct (resolve_intrinsic tb m e) as [e' tb'].
+        eapply nostuck_bind_weak;
+          [eapply nostuck_bind_weak;
+           [apply late_run_nostuck, nostuck_memM_late | intros [m' [tb'' r]]; ns] |].
         intros [m' r]. ns.
       - unfold handle_global_debug, handle_global, update_globals_ref. ns.
       - unfold handle_local_stack, handle_local_debug, handle_local, update_locals_ref. ns.
       - unfold handle_stack. ns.
-      - eapply nostuck_bind_weak; [apply nostuck_memM_model |].
+      - unfold late_memory. destruct (resolve_memory tb m e) as [e' tb'].
+        eapply nostuck_bind_weak;
+          [eapply nostuck_bind_weak;
+           [apply late_run_nostuck, nostuck_memM_late | intros [m' [tb'' r]]; ns] |].
         intros [m' r]. ns.
       - ns.
       - ns.
@@ -233,12 +266,12 @@ Section withParams.
       - ns.
     Qed.
 
-    (* The handler the model runs: a step after each event. *)
+    (* The handler the implementation runs: a step after each event. *)
     Lemma stepping_nostuck Y (e : MCFGEtop Y) s :
       gf_fused s ->
-      nostuck chm (fun sx => gf_fused (fst sx)) (stepping_h e s).
+      nostuck chm (fun sx => gf_fused (fst sx)) (stepping_h_late e s).
     Proof.
-      intros GF. unfold stepping_h.
+      intros GF. unfold stepping_h_late.
       eapply nostuck_bind; [apply handler_nostuck, GF |].
       intros x Hx. apply nostuck_step, nostuck_ret, Hx.
     Qed.
@@ -247,7 +280,7 @@ Section withParams.
     Lemma draw_nostuck Y (c : DrawB Y) x s :
       @ch_draw _ c = Datatypes.Some x ->
       nostuck chm (fun sy => fst sy = s /\ snd sy = x)
-        (mbr (M := stateT FusedS MCFGbot) c s).
+        (mbr (M := stateT FusedL MCFGbot) c s).
     Proof.
       intros H. unfold mbr, MonadBr_stateT. cbn.
       eapply nostuck_bind with (S := eq x).
@@ -255,16 +288,16 @@ Section withParams.
       - intros ? <-. apply nostuck_ret. auto.
     Qed.
 
-    (** The model, followed along the scheduler's answers. *)
+    (** The implementation, followed along the scheduler's answers. *)
     Lemma interp_state_nostuck {R} (Q : R -> Prop) (t : ctree MCFGEtop DrawB R) s :
       nostuck ch_draw Q t ->
       gf_fused s ->
       nostuck chm (fun sx => gf_fused (fst sx) /\ Q (snd sx))
-        (interp_state stepping_h t s).
+        (interp_state stepping_h_late t s).
     Proof.
       intros Ht Is.
-      apply (nostuck_fold_state ch_draw chm stepping_h
-               (fun _ c => mbr (M := stateT FusedS MCFGbot) c) gf_fused
+      apply (nostuck_fold_state ch_draw chm stepping_h_late
+               (fun _ c => mbr (M := stateT FusedL MCFGbot) c) gf_fused
                stepping_nostuck).
       - intros Y c x s' _ H. now apply draw_nostuck.
       - exact Ht.
@@ -278,7 +311,7 @@ Section withParams.
       nostuck ch_none (fun sx => gf_fused (fst sx) /\ Q (snd sx))
         (interp_mcfg_exec ss t s).
     Proof.
-      intros Ht Is. unfold interp_mcfg_exec, interp_mcfg.
+      intros Ht Is. unfold interp_mcfg_exec, interp_mcfg_late.
       apply (nostuck_fold_ctree chm ch_none
                (fun _ e => CTree.trigger e) (exec_sched ss)).
       - intros Y e. apply nostuck_vis. intros; now apply nostuck_ret.
@@ -287,7 +320,7 @@ Section withParams.
     Qed.
 
     (** From the initial state. *)
-    Lemma initial_gf_fused : gf_fused initial_fused_state.
+    Lemma initial_gf_fused : gf_fused (late_init initial_fused_state).
     Proof. exact I. Qed.
 
     Theorem interpreter_gen_nostuck ret_typ entry arg_gen prog :

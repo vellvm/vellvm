@@ -20,7 +20,8 @@ From Vellvm Require Import
      Implementations.Memory.
 
 From Vellvm Require Import
-  Handlers.
+  Handlers
+  Handlers.MemoryLate.
 
 Import MonadNotation.
 #[local] Abbreviation stateT := ITree.Basics.Basics.Monads.stateT.
@@ -44,11 +45,23 @@ Section withParams.
      local/stack and memory states, dispatching every remaining event
      family to the per-family handlers from [Handlers/].
 
-   Neither pass resolves a choice.  The first leaves the choices of the
-   denotation ([DrawB]) in the tree; the second adds those of the memory
-   model ([MemB], see [memM_model]).  So [interp_mcfg] is the _model_.
-   The executable semantics, [interp_mcfg_exec], refines it by resolving
-   all of them with a scheduler ([exec_sched]), in a third pass.
+   There are two stacks, which differ in the memory alone.
+
+   - [interp_mcfg] is the _model_.  Neither pass resolves a choice: the
+     first leaves the choices of the denotation ([DrawB]) in the tree,
+     the second adds those of the memory model ([MemB]), and the
+     provenance of an [inttoptr] pointer is the answer of an angel, an
+     event of the tree ([ProvE], [memM_angel]).
+   - [interp_mcfg_late] is an implementation of the angel by late
+     binding (Handlers/MemoryLate.v).  Its trees have no [ProvE], and
+     its memory state has the table of candidates next to the model's.
+     The executable semantics, [interp_mcfg_exec], is this one with
+     the choices resolved by a scheduler ([exec_sched]), in a third
+     pass.
+
+   So the fused pass is defined once ([fused_h]), for a memory state
+   [M] of which the model's is a part, a signature [F] that holds the
+   events left in the tree, and the two handlers of the memory.
 
    The fused pass replaces the previous chain
    [interp_global ∘ interp_local_stack ∘ interp_memory]:
@@ -64,8 +77,11 @@ Section withParams.
       addresses and provenances of the memory model. *)
   Definition ModelB := DrawB +' MemB.
 
-  (* Product of the three threaded states. *)
-  Definition FusedS := (state * ((stack_frame * stack) * global_env))%type.
+  (* Product of the three threaded states, for a memory state [M]. *)
+  Definition Fused (M : Type) := (M * ((stack_frame * stack) * global_env))%type.
+
+  (* That of the model *)
+  Definition FusedS := Fused state.
 
   (** What an external call observes of the state, and how the state it
       answers with is put back: a lens on [FusedS].  The semantics is
@@ -90,105 +106,108 @@ Section withParams.
 
   Context {Ob : ExtObs}.
 
-  Definition MCFGbot := ctree (MCFGEbot obs) ModelB.
+  (** ** The fused pass *)
+  Section Fused.
+    (* The memory state, and the model's state in it *)
+    Context {M : Type} (view : M -> state) (upd : state -> M -> M).
+    (* The events left in the tree *)
+    Context {F : Type -> Type} {inj : MCFGEbot obs -< F}.
+    Abbreviation T' := (ctree F ModelB).
+    (* an event of the bottom signature is one of [F] *)
+    #[local] Instance sub_F {G} `{sub : G -< MCFGEbot obs} : G -< F :=
+      fun T e => @inj T (@sub T e).
+    (* The handlers of the memory *)
+    Variable hmem : MemoryE ~> stateT M T'.
+    Variable hintr : IntrinsicE ~> stateT M T'.
+
+    (* Lift a handler acting on one component of the state. *)
+    Definition on_mem {T} (f : stateT M T' T) : stateT (Fused M) T' T :=
+      fun '(m, rest) => '(m', r) <- f m;; ret ((m', rest), r).
+
+    Definition on_ls {T} (f : stateT (stack_frame * stack) T' T)
+      : stateT (Fused M) T' T :=
+      fun '(m, (ls, g)) => '(ls', r) <- f ls;; ret ((m, (ls', g)), r).
+
+    Definition on_genv {T} (f : stateT global_env T' T)
+      : stateT (Fused M) T' T :=
+      fun '(m, (ls, g)) => '(g', r) <- f g;; ret ((m, (ls, g')), r).
+
+    (* Events not interpreted here (aborts) are re-emitted unchanged.
+       For the external calls, see [fused_ext]. *)
+    Definition fused_trigger {G} `{G -< MCFGEbot obs}
+      : forall T, G T -> stateT (Fused M) T' T :=
+      fun _ e s => r <- trigger (subevent _ e : MCFGEbot obs _);; ret (s, r).
+
+    (* What an external call observes of the state, and the state with
+       what it answers put back *)
+    Definition fused_get (σ : Fused M) : obs :=
+      obs_get (view (fst σ), snd σ).
+    Definition fused_put (o : obs) (σ : Fused M) : Fused M :=
+      let '(m, rest) := obs_put o (view (fst σ), snd σ) in (upd m (fst σ), rest).
+
+    (* An external call is asked again with what it observes of the state,
+       and the observation it answers with is put back.  The output events
+       have no state. *)
+    Definition fused_ext : ExternalCallE unit ~> stateT (Fused M) T' :=
+      fun T e =>
+        match e in ExternalCallE _ T return stateT (Fused M) T' T with
+        | ExternalCall _ t f args => fun σ =>
+            '(o, v) <- trigger (subevent _ (ExternalCall (fused_get σ) t f args) : MCFGEbot obs _);;
+            ret (fused_put o σ, (tt, v))
+        | IO_stdout str => fun σ =>
+            r <- trigger (subevent _ (IO_stdout (O := obs) str) : MCFGEbot obs _);; ret (σ, r)
+        | IO_stderr str => fun σ =>
+            r <- trigger (subevent _ (IO_stderr (O := obs) str) : MCFGEbot obs _);; ret (σ, r)
+        end.
+
+    Definition fused_intrinsic : IntrinsicE ~> stateT (Fused M) T' :=
+      fun T e => on_mem (hintr e).
+    Definition fused_global : GlobalE ~> stateT (Fused M) T' :=
+      fun T e => on_genv (handle_global_debug e).
+    Definition fused_local : LocalE ~> stateT (Fused M) T' :=
+      fun T e => on_ls (handle_local_stack handle_local_debug e).
+    Definition fused_stack : StackE ~> stateT (Fused M) T' :=
+      fun T e => on_ls (handle_stack e).
+    Definition fused_memory : MemoryE ~> stateT (Fused M) T' :=
+      fun T e => on_mem (hmem e).
+
+    Definition fused_h : MCFGEtop ~> stateT (Fused M) T' :=
+      case_ fused_ext
+     (case_ fused_intrinsic
+     (case_ fused_global
+     (case_ (case_ fused_local fused_stack)
+     (case_ fused_memory
+     (case_ (fused_trigger (G := OOME))
+     (case_ (fused_trigger (G := LLVMExcE))
+     (case_ (fused_trigger (G := UBE))
+            (fused_trigger (G := FailureE))))))))).
+
+    Definition fused_stepping_h : MCFGEtop ~> stateT (Fused M) T' :=
+      stepping (fun T e => fused_h e).
+  End Fused.
+
+  (** ** The model *)
+
+  (* The events of the model's trees: the angel of [inttoptr], and what
+     the fused pass does not interpret. *)
+  Definition MCFGEmodel := ProvE +' MCFGEbot obs.
+  Definition MCFGmodel := ctree MCFGEmodel ModelB.
 
   Definition Res X := (FusedS * X)%type.
 
-  (* Lift a handler acting on one component of [FusedS]. *)
-  Definition on_mem {T} (f : stateT state MCFGbot T)
-    : stateT FusedS MCFGbot T :=
-    fun '(m, rest) => '(m', r) <- f m;; ret ((m', rest), r).
+  Definition interp_vellvm_h : MCFGEtop ~> stateT FusedS MCFGmodel :=
+    fused_h (fun σ => σ) (fun σ _ => σ)
+      (fun T e => handle_memory memM_angel e)
+      (fun T e => handle_intrinsic memM_angel e).
 
-  Definition on_ls {T} (f : stateT (stack_frame * stack) MCFGbot T)
-    : stateT FusedS MCFGbot T :=
-    fun '(m, (ls, g)) => '(ls', r) <- f ls;; ret ((m, (ls', g)), r).
-
-  Definition on_genv {T} (f : stateT global_env MCFGbot T)
-    : stateT FusedS MCFGbot T :=
-    fun '(m, (ls, g)) => '(g', r) <- f g;; ret ((m, (ls, g')), r).
-
-  (* Events not interpreted here (aborts) are re-emitted unchanged.
-     For the external calls, see [fused_ext]. *)
-  Definition fused_trigger {F} `{F -< MCFGEbot obs}
-    : forall T, F T -> stateT FusedS MCFGbot T :=
-    fun _ e s => r <- trigger e;; ret (s, r).
-
-  (* An external call is asked again with what it observes of the state,
-     and the observation it answers with is put back.  The output events
-     have no state. *)
-  Definition fused_ext : ExternalCallE unit ~> stateT FusedS MCFGbot :=
-    fun T e =>
-      match e in ExternalCallE _ T return stateT FusedS MCFGbot T with
-      | ExternalCall _ t f args => fun σ =>
-          '(o, v) <- trigger (ExternalCall (obs_get σ) t f args);;
-          ret (obs_put o σ, (tt, v))
-      | IO_stdout str => fun σ =>
-          r <- trigger (IO_stdout (O := obs) str);; ret (σ, r)
-      | IO_stderr str => fun σ =>
-          r <- trigger (IO_stderr (O := obs) str);; ret (σ, r)
-      end.
-
-  Definition fused_intrinsic : IntrinsicE ~> stateT FusedS MCFGbot :=
-    fun T e => on_mem (handle_intrinsic memM_model e).
-  Definition fused_global : GlobalE ~> stateT FusedS MCFGbot :=
-    fun T e => on_genv (handle_global_debug e).
-  Definition fused_local : LocalE ~> stateT FusedS MCFGbot :=
-    fun T e => on_ls (handle_local_stack handle_local_debug e).
-  Definition fused_stack : StackE ~> stateT FusedS MCFGbot :=
-    fun T e => on_ls (handle_stack e).
-  Definition fused_memory : MemoryE ~> stateT FusedS MCFGbot :=
-    fun T e => on_mem (handle_memory memM_model e).
-
-  Definition interp_vellvm_h : MCFGEtop ~> stateT FusedS MCFGbot :=
-    case_ fused_ext
-   (case_ fused_intrinsic
-   (case_ fused_global
-   (case_ (case_ fused_local fused_stack)
-   (case_ fused_memory
-   (case_ (fused_trigger (F := OOME))
-   (case_ (fused_trigger (F := LLVMExcE))
-   (case_ (fused_trigger (F := UBE))
-          (fused_trigger (F := FailureE))))))))).
-
-  Definition stepping_h : MCFGEtop ~> stateT FusedS MCFGbot :=
+  Definition stepping_h : MCFGEtop ~> stateT FusedS MCFGmodel :=
     stepping (fun T e => interp_vellvm_h e).
 
-  Definition interp_mcfg' {R} (t: MCFGtop R) g l m : MCFGbot (Res R) :=
+  Definition interp_mcfg' {R} (t: MCFGtop R) g l m : MCFGmodel (Res R) :=
     interp_state stepping_h (interp_intrinsics t) (m, (l, g)).
-  
-  Definition interp_mcfg {R} (t: MCFGtop R) s : MCFGbot (Res R) :=
+
+  Definition interp_mcfg {R} (t: MCFGtop R) s : MCFGmodel (Res R) :=
     interp_state stepping_h (interp_intrinsics t) s.
-
-  (** ** The model with the angel
-
-      [interp_mcfg] reads the provenance of an [inttoptr] pointer by late
-      binding.  In the model it is the answer of an angel
-      ([ProvE], [memM_angel]): the same stack over that handler, on trees
-      that have the event.  The handlers that do not touch the memory are
-      those of [interp_mcfg].
-
-      The theorems of the development are about [interp_mcfg] for now;
-      that it refines [interp_mcfg_angel] is still to prove (C36). *)
-  Definition MCFGEangel := ProvE +' MCFGEbot obs.
-  Definition MCFGangel := ctree MCFGEangel ModelB.
-
-  Definition on_mem_angel {T} (f : stateT state MCFGangel T)
-    : stateT FusedS MCFGangel T :=
-    fun '(m, rest) => '(m', r) <- f m;; ret ((m', rest), r).
-
-  Definition interp_vellvm_h_angel : MCFGEtop ~> stateT FusedS MCFGangel :=
-    fun T e =>
-      match e with
-      | inr1 (inl1 i) => on_mem_angel (handle_intrinsic memM_angel i)
-      | inr1 (inr1 (inr1 (inr1 (inl1 m)))) => on_mem_angel (handle_memory memM_angel m)
-      | _ => fun s => translate inr1 (interp_vellvm_h e s)
-      end.
-
-  Definition stepping_h_angel : MCFGEtop ~> stateT FusedS MCFGangel :=
-    stepping (fun T e => interp_vellvm_h_angel e).
-
-  Definition interp_mcfg_angel {R} (t: MCFGtop R) s : MCFGangel (Res R) :=
-    interp_state stepping_h_angel (interp_intrinsics t) s.
 
   (** The same two passes on a tree whose calls are not resolved yet
       ([CFGtop]): the body of a function, or a program that is not linked.
@@ -196,7 +215,7 @@ Section withParams.
       with the state in which it returns ([lift_call]).  Resolving the
       calls of these trees gives the model: see
       Theory/Refinement/CallInterp.v. *)
-  Definition CFGbot := ctree (CFGEbot FusedS obs) ModelB.
+  Definition CFGbot := ctree (callS FusedS CallE +' MCFGEmodel) ModelB.
 
   (* the handler of [interp_intrinsics], at the signature of the model *)
   Definition intrinsics_h : MCFGEtop ~> ctree MCFGEtop DrawB :=
@@ -209,7 +228,32 @@ Section withParams.
     interp_state (lift_call stepping_h)
       (interp (keep_call (D := CallE) intrinsics_h) t) s.
 
-  (** The executable semantics: the model, with its choices resolved. *)
+  (** ** The implementation by late binding
+
+      The same stack over the handlers of Handlers/MemoryLate.v.  An
+      external call observes the model's part of the state. *)
+  Definition MCFGbot := ctree (MCFGEbot obs) ModelB.
+
+  Definition FusedL := Fused LateS.
+  Definition ResL X := (FusedL * X)%type.
+
+  Definition late_upd (σ : state) (m : LateS) : LateS := (σ, snd m).
+
+  Definition interp_vellvm_h_late : MCFGEtop ~> stateT FusedL MCFGbot :=
+    fused_h fst late_upd (fun T e => late_memory e) (fun T e => late_intrinsic e).
+
+  Definition stepping_h_late : MCFGEtop ~> stateT FusedL MCFGbot :=
+    stepping (fun T e => interp_vellvm_h_late e).
+
+  Definition interp_mcfg_late {R} (t: MCFGtop R) s : MCFGbot (ResL R) :=
+    interp_state stepping_h_late (interp_intrinsics t) s.
+
+  (* The state of the implementation that has the model's state [s] and
+     no provenance variable *)
+  Definition late_init (s : FusedS) : FusedL := ((fst s, IntMaps.empty), snd s).
+
+  (** The executable semantics: the implementation, with its choices
+      resolved. *)
   Definition MCFGexec := ctree (MCFGEbot obs) void1.
 
   (* [freeze] gives the default value of the type ([draw_default]); memory
@@ -223,8 +267,9 @@ Section withParams.
 
   (* [ss]: how stack objects are placed (see [mem_sched]); [SS_place] for
      the ordinary executable semantics. *)
-  Definition interp_mcfg_exec (ss : stack_sched) {R} (t: MCFGtop R) s : MCFGexec (Res R) :=
-    refine (exec_sched ss) (interp_mcfg t s).
+  Definition interp_mcfg_exec (ss : stack_sched) {R} (t: MCFGtop R) s : MCFGexec (ResL R) :=
+    refine (exec_sched ss) (interp_mcfg_late t s).
 
 End withParams.
 
+#[export] Hint Extern 1 (_ -< MCFGEmodel) => unfold MCFGEmodel : typeclass_instances.

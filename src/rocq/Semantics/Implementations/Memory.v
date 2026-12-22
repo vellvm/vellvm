@@ -504,17 +504,8 @@ Section Implementation.
 
   Definition Allocs := IntMap AllocRecord.
 
-  (** The provenance of a pointer made by [inttoptr] is a variable: it is
-      the provenance of no object, and stands for one of the objects that
-      were exposed when the pointer was made, or for none.
-      [ExposedCandidates] gives each variable its candidates, the objects
-      it can still stand for.  Variables and objects are named by the keys
-      of their provenances ([allocation_id_key]). *)
-  Definition ExposedCandidates := IntMap (list Z).
-
   (** ** MemState
-      A memory stack enriched with a provenance, the allocation records
-      and the candidates of the provenance variables
+      A memory stack enriched with a provenance and the allocation records
    *)
   Record State :=
     mkState
@@ -522,7 +513,6 @@ Section Implementation.
         (* Used to keep track of allocation ids in use *)
         state_provenance : provenance;
         state_allocs : Allocs;
-        state_exposed_candidates : ExposedCandidates;
       }.
 
   Instance MemoryModelStateV : @MemoryModelState Pa :=
@@ -536,8 +526,8 @@ Section Implementation.
       state_get_provenance := state_provenance ;
       memory_stack_framestack := Memory_stack_frame_stack ;
       memory_stack_heap  := Memory_stack_heap ;
-      state_put_memory s m := let '(mkState m' p a b) := s in mkState m p a b ;
-      initial_state := mkState empty_memory_stack initial_provenance IntMaps.empty IntMaps.empty ;
+      state_put_memory s m := let '(mkState m' p a) := s in mkState m p a ;
+      initial_state := mkState empty_memory_stack initial_provenance IntMaps.empty ;
       initial_frame := [] ;
       initial_heap := heap_empty ;
     |}.
@@ -609,8 +599,7 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := s.(state_memory_stack) ;
           state_provenance := f s.(state_provenance) ;
-          state_allocs := state_allocs s ;
-          state_exposed_candidates := state_exposed_candidates s |}.
+          state_allocs := state_allocs s |}.
    Definition app_state (f : state -> state) : memM unit :=
     s <- get ;;
     put (f s). 
@@ -618,8 +607,7 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := f s.(state_memory_stack) ;
           state_provenance := state_provenance s ;
-             state_allocs := state_allocs s ;
-             state_exposed_candidates := state_exposed_candidates s |}.
+             state_allocs := state_allocs s |}.
   Definition get_allocs : memM Allocs :=
     s <- get ;;
     ret (state_allocs s).
@@ -627,18 +615,8 @@ Section Implementation.
     s <- get ;;
     put {| state_memory_stack := s.(state_memory_stack) ;
           state_provenance := state_provenance s ;
-          state_allocs := f s.(state_allocs) ;
-          state_exposed_candidates := state_exposed_candidates s |}.
+          state_allocs := f s.(state_allocs) |}.
 
-  Definition get_exposed_candidates : memM ExposedCandidates :=
-    s <- get ;;
-    ret (state_exposed_candidates s).
-  Definition app_exposed_candidates (f : ExposedCandidates -> ExposedCandidates) : memM unit :=
-    s <- get ;;
-    put {| state_memory_stack := s.(state_memory_stack) ;
-          state_provenance := state_provenance s ;
-          state_allocs := state_allocs s ;
-          state_exposed_candidates := f s.(state_exposed_candidates) |}.
 
   Definition lookup_alloc (aid : allocationId) (al : Allocs) : option AllocRecord :=
     match allocation_id_key aid with
@@ -672,8 +650,7 @@ Section Implementation.
                Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
              |};
            state_provenance := state_provenance s ;
-             state_allocs := state_allocs s ;
-             state_exposed_candidates := state_exposed_candidates s |}.
+             state_allocs := state_allocs s |}.
   Definition upd_mem (m : memory) : memM unit := app_mem (fun _ => m).
   Definition app_heap (f : heap -> heap) : memM unit :=
     s <- get ;;
@@ -683,8 +660,7 @@ Section Implementation.
                Memory_stack_heap        := f s.(state_memory_stack).(Memory_stack_heap)
              |};
            state_provenance := state_provenance s ;
-             state_allocs := state_allocs s ;
-             state_exposed_candidates := state_exposed_candidates s |}.
+             state_allocs := state_allocs s |}.
   Definition upd_heap (h : heap) : memM unit := app_heap (fun _ => h).
   Definition app_frame_stack (f : Framestack -> Framestack) : memM unit :=
     s <- get ;;
@@ -694,8 +670,7 @@ Section Implementation.
                  Memory_stack_heap        := s.(state_memory_stack).(Memory_stack_heap)
                |};
              state_provenance := state_provenance s ;
-             state_allocs := state_allocs s ;
-             state_exposed_candidates := state_exposed_candidates s |}.
+             state_allocs := state_allocs s |}.
   Definition upd_frame_stack (fs : Framestack) : memM unit := app_frame_stack (fun _ => fs).
   Definition app_frame_stack_eob : (Framestack -> EOU Framestack) -> memM unit :=
     fun f =>
@@ -763,51 +738,21 @@ Section Implementation.
     | _ :: _ => add_ptrs_to_heap ptrs
     end.
 
-  (** ** Provenance variables *)
-
-  Definition candidates (v : Z) (ec : ExposedCandidates) : list Z :=
-    match IM.find v ec with
-    | Some l => l
-    | None => []
-    end.
-
   (* The objects that are exposed, by their keys *)
   Definition exposed_keys (al : Allocs) : list Z :=
     map fst (filter (fun '(_, r) => r.(ar_exposed)) (IM.elements al)).
 
-  (* Can the provenance with key [v] stand for the object with key [o]?
-     It can when it is the provenance of that object, or a provenance
-     variable ([inttoptr]) with the object among its candidates.  The
-     provenance of another object is a variable with no candidates. *)
-  Definition can_stand_for (ec : ExposedCandidates) (o v : Z) : bool :=
-    Z.eqb v o || existsb (Z.eqb o) (candidates v ec).
-
-  (* From now on the provenance variable [v] stands for the object [o]
-     only: its candidates are narrowed to [o].  The provenance of [o]
-     itself is no variable and has no entry. *)
-  Definition narrow_candidates (o v : Z) (ec : ExposedCandidates) : ExposedCandidates :=
-    if Z.eqb v o then ec else IM.add v [o] ec.
-
   (* May the pointer [p] access a byte of the object [aid]?  It may when
-     its provenance is that of the object.  Otherwise its provenance may
-     hold provenance variables: the access is allowed if every member
-     of it can stand for the object, and from then on each of the
-     variables stands for that object only. *)
+     its provenance is that of the object, and that is for the
+     provenances to say. *)
   Definition check_access (p : ptr) (aid : allocationId) (msg : string) : memM unit :=
-    if access_allowed (ptr_provenance p) aid then ret tt
-    else
-      match prov_keys (ptr_provenance p), allocation_id_key aid with
-      | (_ :: _) as vs, Some o =>
-          ec <- get_exposed_candidates ;;
-          if forallb (can_stand_for ec o) vs
-          then app_exposed_candidates (fun ec => fold_right (narrow_candidates o) ec vs)
-          else mub msg
-      | _, _ => mub msg
-      end.
+    if access_allowed (ptr_provenance p) aid then ret tt else mub msg.
 
   (* The key of the heap block with no bytes at the address [z], if there
      is one.  There is at most one: no two blocks of the heap start at
-     the same address. *)
+     the same address.  The model does not use it: [free] finds its
+     block by the provenance of the pointer.  It is for what finds a
+     block by its address (Handlers/MemoryLate.v). *)
   Definition empty_heap_block_at (z : Z) (al : Allocs) : option Z :=
     option_map fst
       (find (fun '(_, r) =>
@@ -816,19 +761,6 @@ Section Implementation.
                | _ => false
                end)
          (IM.elements al)).
-
-  (* [check_access], for an object that has no byte to carry its
-     allocation id: the object is given by its key [o], and the
-     provenance of [p] is known not to be that of the object. *)
-  Definition check_access_key (p : ptr) (o : Z) (msg : string) : memM unit :=
-    match prov_keys (ptr_provenance p) with
-    | (_ :: _) as vs =>
-        ec <- get_exposed_candidates ;;
-        if forallb (can_stand_for ec o) vs
-        then app_exposed_candidates (fun ec => fold_right (narrow_candidates o) ec vs)
-        else mub msg
-    | [] => mub msg
-    end.
 
   Definition Read_byte (p : ptr) : memM memory_byte :=
     '(byte,aid) <- read_byte_raw p "Reading from unallocated memory.";;
@@ -959,20 +891,13 @@ Section Implementation.
 
   (* [free p].  LangRef: [p] must be the pointer [malloc] returned, so it
      is the start of a heap block and has the provenance of that block.
-
-     - The provenance of [p] is that of a known object: that is the object
-       freed, so it must be a heap object and [p] its start.  A pointer of
-       another object that has been moved to the start of a block does not
-       free the block.
-     - Otherwise the provenance is that of no object (a freed one, none),
-       or a variable ([inttoptr]).  The block is the one at the address,
-       and [p] must be allowed to access it ([check_access]): for a
-       variable this makes it stand for the block, as an access does.
+     The object freed is the one the provenance of [p] names, so it must
+     be a heap object and [p] its start.  A pointer of another object
+     that has been moved to the start of a block does not free the
+     block, and neither does a pointer whose provenance names no object.
 
      A heap block of size 0 has no bytes, but it is in the heap map, so
-     it is freed as any other.  Through an [inttoptr] pointer it is not
-     found by a byte at the address but among the allocation records
-     ([empty_heap_block_at]).
+     it is freed as any other.
 
      The record of the block is dropped, so a later use or a second
      [free] is UB.  [free_block] drops the records of the block's bytes,
@@ -988,21 +913,7 @@ Section Implementation.
             else mub "Attempt to free a pointer that is not the start of a heap block."
         | _ => mub "Attempt to free non-heap allocated address."
         end
-    | None =>
-        m <- get_mem ;;
-        match read_byte_raw_mem m (ptr_to_int p) with
-        | Some (_, aid) =>
-            check_access p aid "Attempt to free a block with invalid provenance." ;;
-            free_block p
-        | None =>
-            match empty_heap_block_at (ptr_to_int p) al with
-            | Some o =>
-                check_access_key p o "Attempt to free a block with invalid provenance." ;;
-                free_block p ;;
-                app_allocs (IM.remove o)
-            | None => mub "Attempt to free non-heap allocated address."
-            end
-        end
+    | None => mub "Attempt to free a block with invalid provenance."
     end.
 
   Definition Object_bounds (p : ptr) : memM (option (Z * N)) :=
@@ -1059,8 +970,7 @@ Section Implementation.
 
   (* A call through [p]: the object at its address must be a function,
      and [p] must be allowed to access it ([check_access]), as for a load.
-     So a pointer made by [inttoptr] may call a function that is exposed,
-     and from then on stands for it.  A function object has one byte, so
+     A function object has one byte, so
      a pointer that finds it points to its start. *)
   Definition Function_key (p : ptr) : memM Z :=
     '(_, aid) <- read_byte_raw p "Call through a pointer to no object." ;;
@@ -1079,8 +989,7 @@ Section Implementation.
 
       [ptrtoint] exposes the object its argument is based on.  A pointer
       with no provenance, or with that of an object that no longer
-      exists, has nothing to expose; nor has a pointer made by [inttoptr],
-      since what its provenance can stand for is exposed already. *)
+      exists, has nothing to expose. *)
   Definition Expose (p : ptr) : memM unit :=
     al <- get_allocs ;;
     match alloc_of_ptr p al with
@@ -1100,20 +1009,6 @@ Section Implementation.
         | Some p => provenance_to_prov p
         | None => nil_prov
         end.
-
-  (* Late binding, a way to answer that choice: with a new provenance
-     variable [v], whose candidates are the objects exposed now.  Which of
-     them it stands for is decided by the first access ([check_access]).
-     This is the state once [v] is given. *)
-  Definition with_prov_variable (σ : State) (v : provenance) : State :=
-    {| state_memory_stack := σ.(state_memory_stack) ;
-       state_provenance := v ;
-       state_allocs := σ.(state_allocs) ;
-       state_exposed_candidates :=
-         match allocation_id_key (provenance_to_allocation_id v) with
-         | Some kv => IM.add kv (exposed_keys σ.(state_allocs)) σ.(state_exposed_candidates)
-         | None => σ.(state_exposed_candidates)
-         end |}.
 
   Instance MemoryModelPrimitivesV : @MemoryModelPrimitives Pa :=
     {|

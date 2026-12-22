@@ -1,11 +1,8 @@
-(** * The memory model, scheduled, is a function
+(** * The choices of the memory model under a scheduler
 
-    [memM_model] turns the choices of a memory computation into branches of
-    the tree, and a scheduler ([mem_sched]) resolves them by [refine].  Here:
-    the result is, up to strong bisimilarity, the tree of the outcome
-    computed by the function [mem_run].  An outcome is a result or one of
-    the three visible failures: the scheduled memory model is never
-    [Stuck]. *)
+    A scheduler ([mem_sched]) resolves the branches of the memory model
+    by [refine].  Here: what [refine] does to a failure and to a branch
+    of the memory. *)
 
 From Coinduction Require Import all.
 
@@ -31,60 +28,10 @@ From Vellvm Require Import
 Import EquNotations.
 Import SBisimNotations.
 
-(** ** Running with a scheduler
-
-    [mem_run ss m σ]: the outcome of [m] from [σ] when its choices are
-    answered by the scheduler [mem_answer ss]. *)
-Section MemRun.
-  Context {Pa : Params} {Ob : ExtObs}.
-  Existing Instance MemoryModelPrimitivesV.
-
-  Variant mem_out (X : Type) : Type :=
-    | MO_ret (σ : state) (x : X)
-    | MO_oom (s : string)
-    | MO_ub (s : string)
-    | MO_err (s : string).
-  Arguments MO_ret {X}.
-  Arguments MO_oom {X}.
-  Arguments MO_ub {X}.
-  Arguments MO_err {X}.
-
-  Fixpoint mem_run (ss : stack_sched) {X} (m : memM X) (σ : state) : mem_out X :=
-    match m with
-    | Mret x => MO_ret σ x
-    | Moom s => MO_oom s
-    | Mub s => MO_ub s
-    | Merr s => MO_err s
-    | Mget k => mem_run ss (k σ) σ
-    | Mput σ' k => mem_run ss (k tt) σ'
-    | Mchoose c k =>
-        let a := proj1_sig (mem_answer ss (Choice c σ)) in
-        mem_run ss (k a) (choice_upd c a σ)
-    | Mangel Aexposed_prov k =>
-        let v := proj1_sig (mem_answer ss (Choice Cfresh_prov σ)) in
-        mem_run ss (k (Datatypes.Some v)) (with_prov_variable σ v)
-    end.
-
-End MemRun.
-
-Arguments MO_ret {Pa X}.
-Arguments MO_oom {Pa X}.
-Arguments MO_ub {Pa X}.
-Arguments MO_err {Pa X}.
-
 Section MemoryExec.
   Context {Pa : Params} {Ob : ExtObs}.
   Context {E B D : Type -> Type}.
   Context `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemB -< B}.
-
-  (** The tree of an outcome. *)
-  Definition out_tree {X} (o : mem_out X) : ctree E D (state * X) :=
-    match o with
-    | MO_ret σ x => Ret (σ, x)
-    | MO_oom s => raiseOOM s
-    | MO_ub s => raiseUB s
-    | MO_err s => raise FK_unclassified s
-    end.
 
   Lemma refine_trigger_cast (g : B ~> ctree E D) {X} (e : E void) :
     refine g (trigger_cast' e : ctree E B X) ≃ (trigger_cast' e : ctree E D X).
@@ -106,21 +53,6 @@ Section MemoryExec.
     rewrite refine_bind. unfold branch.
     rewrite refine_br, g_mem, Equ.bind_ret_l, sbisim_guard, refine_ret, Equ.bind_ret_l.
     reflexivity.
-  Qed.
-
-  Theorem refine_memM_model : forall {X} (m : memM X) σ,
-      refine g (memM_model m σ : ctree E B _) ≃ out_tree (mem_run ss m σ).
-  Proof.
-    intros X m. induction m as [x | s | s | s | k IH | σ' k IH | c k IH | a k IH];
-      intros σ; cbn.
-    - now rewrite refine_ret.
-    - apply refine_trigger_cast.
-    - apply refine_trigger_cast.
-    - apply refine_trigger_cast.
-    - apply IH.
-    - apply IH.
-    - rewrite refine_branch_mem; apply IH.
-    - destruct a; cbn. rewrite refine_branch_mem; apply IH.
   Qed.
 
 End MemoryExec.

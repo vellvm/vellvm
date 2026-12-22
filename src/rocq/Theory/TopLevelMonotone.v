@@ -2,9 +2,9 @@
 
     The initialization of a program, the table of its functions and the
     library functions, at the signature of the denotation
-    ([denote_vellvm_mono]); then the model with the angel, from states
+    ([denote_vellvm_mono]); then the model, from states
     of which the target's refines the source's and on arguments that
-    refine ([model_angel_mono]).  After [Theory/I2F/I2FTopLevel.v],
+    refine ([model_mono]).  After [Theory/I2F/I2FTopLevel.v],
     which does the same across the two models.
 
     The two sides are two runs of one program: an allocation answers
@@ -499,20 +499,20 @@ Section TopLevel.
     - apply mono_top_ret. exact Hrv.
   Qed.
 
-  (** ** The model with the angel *)
+  (** ** The model *)
 
   Context {Ob : ExtObs} {Ro : rel obs obs} {OK : ObsOK Ro}.
 
   (** Two runs of one program, from states of which the target's
       refines the source's and on arguments that refine: the final
       states are related, and so are the results. *)
-  Theorem model_angel_mono ret_typ entry arg_gen' arg_gen prog σ' σ :
+  Theorem model_mono ret_typ entry arg_gen' arg_gen prog σ' σ :
     mtop (targs RP) arg_gen' arg_gen -> fused_ref σ' σ ->
-    mono_angel Ro (res_ref (ref_to RP ret_typ))
-      (interp_mcfg_angel (denote_gen ret_typ entry arg_gen' prog) σ')
-      (interp_mcfg_angel (denote_gen ret_typ entry arg_gen prog) σ).
+    mono_bot Ro (res_ref (ref_to RP ret_typ))
+      (interp_mcfg (denote_gen ret_typ entry arg_gen' prog) σ')
+      (interp_mcfg (denote_gen ret_typ entry arg_gen prog) σ).
   Proof.
-    intros HG HS. apply interp_mcfg_angel_mono; [exact OK | | exact HS].
+    intros HG HS. apply mono_interp_mcfg; [exact OK | | exact HS].
     unfold denote_gen. eapply mono_top_bind; [exact HG |].
     intros args' args HA. apply denote_vellvm_mono. exact HA.
   Qed.
@@ -531,13 +531,13 @@ Section TopLevel.
 
   (** A program from [main], with the arguments of the command line,
       from the initial state: the model refines itself. *)
-  Corollary model_angel_main args prog :
-    mono_angel Ro (res_ref (ref_to RP (DTYPE_I 32%positive)))
-      (interp_mcfg_angel
+  Corollary model_main args prog :
+    mono_bot Ro (res_ref (ref_to RP (DTYPE_I 32%positive)))
+      (interp_mcfg
          (denote_gen (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog)
          initial_fused_state)
-      (interp_mcfg_angel
+      (interp_mcfg
          (denote_gen (DTYPE_I 32%positive) (Name "main") (build_main_args args) prog)
          initial_fused_state).
-  Proof. apply model_angel_mono; [apply build_main_args_mono | apply initial_fused_ref]. Qed.
+  Proof. apply model_mono; [apply build_main_args_mono | apply initial_fused_ref]. Qed.
 End TopLevel.

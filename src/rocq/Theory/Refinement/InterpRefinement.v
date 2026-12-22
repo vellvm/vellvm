@@ -61,10 +61,10 @@ Section Generic.
     dependent destruction HR. dependent destruction HR0. reflexivity.
   Qed.
 
-  Lemma wsim_Lvrel_refl {C} (SS : rel X X) (oom ub : forall Z, E Z -> Prop)
+  Lemma wsim_Lvrel_refl {C} (SS : rel X X) (oom ub ang : forall Z, E Z -> Prop)
     (t : S E C X) :
     Reflexive SS ->
-    wsim (Lvrel SS) oom ub (@no_ang E) (@no_ang E) t t.
+    wsim (Lvrel SS) oom ub ang ang t t.
   Proof.
     intros HR. apply wsim_refl.
     - apply Lvrel_fun.
@@ -133,21 +133,32 @@ Definition ub_top : forall Z, MCFGEtop Z -> Prop :=
     | _ => False
     end.
 
-(** ... and after. *)
-Definition oom_bot : forall Z, (MCFGEbot obs) Z -> Prop :=
+(** ... and after, of what the fused pass leaves ... *)
+Definition oom_ext : forall Z, (MCFGEbot obs) Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inl1 _) => True
     | _ => False
     end.
 
-Definition ub_bot : forall Z, (MCFGEbot obs) Z -> Prop :=
+Definition ub_ext : forall Z, (MCFGEbot obs) Z -> Prop :=
   fun Z e =>
     match e with
     | inr1 (inr1 (inr1 (inl1 _))) => True
     | inr1 (inr1 (inr1 (inr1 _))) => True
     | _ => False
     end.
+
+(** ... and of the model, whose trees also have the angel of [inttoptr]:
+    it is no cut, and it is angelic. *)
+Definition oom_bot : forall Z, MCFGEmodel Z -> Prop :=
+  fun Z e => match e with inl1 _ => False | inr1 e => oom_ext e end.
+
+Definition ub_bot : forall Z, MCFGEmodel Z -> Prop :=
+  fun Z e => match e with inl1 _ => False | inr1 e => ub_ext e end.
+
+Definition ang_bot : forall Z, MCFGEmodel Z -> Prop :=
+  fun Z e => match e with inl1 _ => True | inr1 _ => False end.
 
 (** Refinement of trees of the denotation, with returned values related
     by [RR]... *)
@@ -160,9 +171,8 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
   Definition res_rel {R} (RR : rel R R) : rel (Res R) (Res R) :=
     fun a b => fst a = fst b /\ RR (snd a) (snd b).
 
-  Definition refine_bot {R} (RR : rel (Res R) (Res R)) (t s : MCFGbot (Res R)) : Prop :=
-    wsim (Lvrel RR) oom_bot ub_bot (@no_ang (MCFGEbot obs)) (@no_ang (MCFGEbot obs))
-      (Active t) (Active s).
+  Definition refine_bot {R} (RR : rel (Res R) (Res R)) (t s : MCFGmodel (Res R)) : Prop :=
+    wsim (Lvrel RR) oom_bot ub_bot ang_bot ang_bot (Active t) (Active s).
 
   (** *** The pass of the intrinsics *)
   Lemma interp_intrinsics_mono {R} (RR : rel R R) (t s : MCFGtop R) :
@@ -202,17 +212,17 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       cbn. unfold fused_trigger.
-      change (ooms oom_bot (@no_ang (MCFGEbot obs))
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree (MCFGEbot obs) ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
+      change (ooms oom_bot ang_bot
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
       all: cbn; unfold fused_trigger.
-      all: change (reaches_ub ub_bot (@no_ang (MCFGEbot obs))
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree (MCFGEbot obs) ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree (MCFGEbot obs) ModelB (FusedS * Z))))).
+      all: change (reaches_ub ub_bot ang_bot
+                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
+                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
       all: apply reaches_ub_bindS, reaches_ub_vis; exact I.
   Qed.
 

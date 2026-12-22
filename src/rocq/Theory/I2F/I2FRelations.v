@@ -302,22 +302,36 @@ Section I2F.
 
   Context {OR : ObsRel}.
 
-  Abbreviation EbotF := (@MCFGEbot PFin (@obs PFin obsF)).
-  Abbreviation EbotI := (@MCFGEbot PInf (@obs PInf obsI)).
+  Abbreviation EbotF := (@MCFGEmodel PFin obsF).
+  Abbreviation EbotI := (@MCFGEmodel PInf obsI).
+
+  (** The angel of [inttoptr]: the same objects are exposed in the two
+      models, and the angel gives the same answer. *)
+  Definition ask_Prov [A B] (e : @ProvE PFin A) (f : @ProvE PInf B) : Prop :=
+    match e, f with
+    | ExposedProv ex1, ExposedProv ex2 => ex1 = ex2
+    end.
+
+  Definition ans_Prov [A B] (e : @ProvE PFin A) (f : @ProvE PInf B) : A -> B -> Prop :=
+    match e in ProvE A, f in ProvE B return A -> B -> Prop with
+    | ExposedProv _, ExposedProv _ => fun a b => proj1_sig a = proj1_sig b
+    end.
 
   (** ** The three signatures *)
 
   Definition ask_bot : forall [A B], EbotF A -> EbotI B -> Prop :=
-    sum_ask (ask_ExternalCall obs_rel)
-      (sum_ask (@ask_any OOME)
-         (sum_ask ask_Exc
-            (sum_ask (@ask_any UBE) (@ask_any FailureE)))).
+    sum_ask ask_Prov
+      (sum_ask (ask_ExternalCall obs_rel)
+         (sum_ask (@ask_any OOME)
+            (sum_ask ask_Exc
+               (sum_ask (@ask_any UBE) (@ask_any FailureE))))).
 
   Definition ans_bot : forall [A B], EbotF A -> EbotI B -> A -> B -> Prop :=
-    sum_rcv (ans_ExternalCall obs_rel)
-      (sum_rcv (@ans_none OOME OOME)
-         (sum_rcv (@ans_none _ _)
-            (sum_rcv (@ans_none UBE UBE) (@ans_none FailureE FailureE)))).
+    sum_rcv ans_Prov
+      (sum_rcv (ans_ExternalCall obs_rel)
+         (sum_rcv (@ans_none OOME OOME)
+            (sum_rcv (@ans_none _ _)
+               (sum_rcv (@ans_none UBE UBE) (@ans_none FailureE FailureE))))).
 
   Definition ask_top : forall [A B], @MCFGEtop PFin A -> @MCFGEtop PInf B -> Prop :=
     sum_ask (ask_ExternalCall Ro_top)
@@ -364,9 +378,9 @@ Section I2F.
       (@no_ang _) (@no_ang _) (Active t) (Active s).
 
   Definition F2I_bot {X Y} (RR : rel X Y)
-    (t : @MCFGbot PFin obsF X) (s : @MCFGbot PInf obsI Y) : Prop :=
+    (t : @MCFGmodel PFin obsF X) (s : @MCFGmodel PInf obsI Y) : Prop :=
     wsim (L_bot RR) (@oom_bot PFin obsF) (@ub_bot PInf obsI)
-      (@no_ang _) (@no_ang _) (Active t) (Active s).
+      (@ang_bot PFin obsF) (@ang_bot PInf obsI) (Active t) (Active s).
 
   (** ** The knot of the calls
 
@@ -479,7 +493,7 @@ Section I2F.
     - intros Z Z' e f σ1 σ2 HA HS. now apply HH.
     - intros Z e σ1 O. split_top e; try contradiction.
       cbn. unfold fused_trigger.
-      change (ooms (@oom_bot PFin obsF) (@no_ang EbotF)
+      change (ooms (@oom_bot PFin obsF) (@ang_bot PFin obsF)
                 (WBisim.bindS
                    (Active (Vis (subevent Z e) (fun x => Ret x)
                             : ctree EbotF (@ModelB PFin) Z))
@@ -488,7 +502,7 @@ Section I2F.
       apply ooms_bindS, ooms_vis; [exact I | auto].
     - intros Z e σ1 U. split_top e; try contradiction.
       all: cbn; unfold fused_trigger.
-      all: change (reaches_ub (@ub_bot PInf obsI) (@no_ang EbotI)
+      all: change (reaches_ub (@ub_bot PInf obsI) (@ang_bot PInf obsI)
                 (WBisim.bindS
                    (Active (Vis (subevent Z e) (fun x => Ret x)
                             : ctree EbotI (@ModelB PInf) Z))

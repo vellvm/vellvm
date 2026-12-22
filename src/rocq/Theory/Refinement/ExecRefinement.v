@@ -49,29 +49,35 @@ Section withParams.
     - unfold mem_sched. eapply ssim_br_r. now apply ssim_ret.
   Qed.
 
+  (** Every behaviour of the executable semantics is one of the
+      implementation by late binding, whose choices it resolves.  That
+      the implementation refines the model, in which the provenance of
+      an [inttoptr] pointer is the answer of an angel, is another
+      statement, about the handlers of the memory
+      (notes/vellvm-refinement.md, C36). *)
   Theorem interp_mcfg_exec_refines ss {R} (t : MCFGtop R) s :
-    interp_mcfg_exec ss t s ≲ interp_mcfg t s.
+    interp_mcfg_exec ss t s ≲ interp_mcfg_late t s.
   Proof.
     apply refine_ctree_ssim. intros. apply exec_sched_ssim.
   Qed.
 
-  (** For a whole program: every behaviour of the interpreter is a
-      behaviour of the model. *)
+  (** For a whole program. *)
   Corollary interpreter_gen_refines ss ret_typ entry arg_gen prog :
     interpreter_gen ss ret_typ entry arg_gen prog
-    ≲ model_gen ret_typ entry arg_gen prog.
+    ≲ interp_mcfg_late (denote_gen ret_typ entry arg_gen prog)
+        (late_init initial_fused_state).
   Proof. apply interp_mcfg_exec_refines. Qed.
 
   (** The executable semantics as one fold: scheduling commutes with the
       interpretation of events ([refine_interp_state], in the ctrees library), so
       [interp_mcfg_exec] is the interpreter whose handlers are those of the
-      model with their choices resolved, and which resolves the choices of
+      implementation with their choices resolved, and which resolves the choices of
       the denotation ([freeze]) as it meets them. *)
-  Definition exec_h ss : MCFGEtop ~> stateT FusedS MCFGexec :=
-    fun _ e s => refine (exec_sched ss) (stepping_h e s).
+  Definition exec_h ss : MCFGEtop ~> stateT FusedL MCFGexec :=
+    fun _ e s => refine (exec_sched ss) (stepping_h_late e s).
 
-  Definition exec_g ss : DrawB ~> stateT FusedS MCFGexec :=
-    fun _ c s => refine (exec_sched ss) (mbr (M := stateT FusedS MCFGbot) c s).
+  Definition exec_g ss : DrawB ~> stateT FusedL MCFGexec :=
+    fun _ c s => refine (exec_sched ss) (mbr (M := stateT FusedL MCFGbot) c s).
 
   Theorem interp_mcfg_exec_fold ss {R} (t : MCFGtop R) s :
     interp_mcfg_exec ss t s
