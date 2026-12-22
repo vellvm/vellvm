@@ -144,7 +144,8 @@ Section TopLevel.
       eapply mono_top_bind with (SS := ref_to RP (g_typ g)).
       + destruct (g_exp g).
         * eapply mono_top_weaken; [| apply denote_exp_mono_ptr]. cbn. intros ? ? ?. now left.
-        * apply mono_top_ret. now right.
+        * apply mono_top_lift. eapply eou_rel_mono; [| apply eou_rel_refl].
+          intros ? ? <-. now right.
       + intros uv' uv Huv.
         eapply mono_top_bind; [apply t_store; [eapply ref_vref'; eassumption | exact Huv] |].
         intros _ _ _. destruct (g_constant g).
@@ -182,7 +183,9 @@ Section TopLevel.
     { eapply t_map_monad2 with (RA := Logic.eq) (RR := Logic.eq).
       - clear. induction args; constructor; auto.
       - intros a ? <-. apply allocate_arg_mono. }
-    intros vs ? E. apply Forall2_eq_same in E. subst.
+    intros vs ? E. apply Forall2_eq_same in E. subst. cbn zeta.
+    eapply mono_top_bind with (SS := Logic.eq); [apply mono_top_lift, eou_rel_refl |].
+    intros arr ? <-.
     eapply mono_top_bind; [apply t_store; [apply vref_same | now right] |].
     intros _ _ _. apply mono_top_ret. reflexivity.
   Qed.

@@ -159,8 +159,11 @@ Section withParams.
     let len := N.of_nat (Datatypes.length args) in
       v <- alloca AK_Global DTYPE_Pointer len None;;
       arg_addrs <- map_monad allocate_arg args;;
-      store (DTYPE_Array false len DTYPE_Pointer) v
-            (DVALUE_Array false arg_addrs);;
+      (* what is stored is of the type: the addresses are answers of the
+         memory, and an answer is tested before it is used *)
+      let t := DTYPE_Array false len DTYPE_Pointer in
+      arr <- EOU_to_ctree (assert_typed (Some t) (DVALUE_Array false arg_addrs));;
+      store t v arr;;
       ret v.
 
   Definition build_main_args (args : list string) : MCFGtop (list (dtyp * dvalue)) :=
@@ -212,7 +215,8 @@ Section withParams.
     let dt := (g_typ g) in
     a <- gread (g_ident g);;
     uv <- match (g_exp g) with
-         | None => ret (poison_of_dtyp dt)
+         (* what is stored is of the type *)
+         | None => EOU_to_ctree (assert_typed (Some dt) (poison_of_dtyp dt))
          | Some e => denote_exp (Some dt) e
          end ;;
     store dt a uv ;;

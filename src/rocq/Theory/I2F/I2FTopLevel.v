@@ -202,7 +202,7 @@ Section I2F.
       eapply F2I_top_bind with (SS := @F2I_dvalue dl).
       + destruct (g_exp g).
         * apply F2I_denote_exp, F2I_freeze_all.
-        * apply F2I_top_ret. apply I2F_poison_of_dtyp.
+        * apply F2I_top_lift, I2F_assert_typed, I2F_poison_of_dtyp.
       + intros uv uv' Huv.
         eapply F2I_top_bind; [apply F2I_t_store; eassumption |]. intros _ _ _.
         destruct (g_constant g).
@@ -249,10 +249,12 @@ Section I2F.
     unfold allocate_args. tstep F2I_t_alloca.
     eapply F2I_top_bind;
       [apply F2I_top_map_monad; intros; apply F2I_allocate_arg |].
-    intros vs vs' HVs.
-    eapply F2I_top_bind; [apply F2I_t_store; [eassumption |] |].
-    - red. constructor. apply F2I_Forall2. exact HVs.
-    - intros _ _ _. apply F2I_top_ret. assumption.
+    intros vs vs' HVs. cbn zeta.
+    eapply F2I_top_bind with (SS := @F2I_dvalue dl).
+    { apply F2I_top_lift, I2F_assert_typed. constructor. apply F2I_Forall2. exact HVs. }
+    intros arr arr' HA.
+    eapply F2I_top_bind; [apply F2I_t_store; eassumption |].
+    intros _ _ _. apply F2I_top_ret. assumption.
   Qed.
 
   Lemma F2I_build_main_args args :
