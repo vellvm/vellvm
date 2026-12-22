@@ -159,6 +159,7 @@ Instance ProvenanceV : Provenance :=
       | Some l => List.map Z.of_N l
       | None => []
       end;
+    key_to_prov k := Some [Z.to_N k];
 
     initial_provenance := 0%N;
     next_provenance pr := N.succ pr;
@@ -214,5 +215,7 @@ Proof.
   - cbn; repeat intro; lia.
   - cbn; repeat intro; lia.
   - cbn; repeat intro; lia.
+  - intros [n |] k E; cbn in *; inversion E; subst.
+    now rewrite N2Z.id.
 Qed.
 

@@ -54,6 +54,9 @@ Class Provenance :=
     prov_allocation_id : prov -> option allocationId;
     (* The keys of the members of the provenance of a pointer *)
     prov_keys : prov -> list Z;
+    (* The provenance of the object whose record the memory keeps under
+       this key *)
+    key_to_prov : Z -> prov;
 
     (* provenance allocation *)
     initial_provenance : provenance;
@@ -162,6 +165,11 @@ Class ProvenanceTheory {P : Provenance} : Prop :=
     next_provenance_neq :
       forall pr,
         pr <> next_provenance pr;
+
+    (* [key_to_prov] is the provenance of the object with that key *)
+    key_to_prov_key :
+      forall aid k, allocation_id_key aid = Some k ->
+               key_to_prov k = allocation_id_to_prov aid;
   }.
 
 
