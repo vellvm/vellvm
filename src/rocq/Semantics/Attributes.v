@@ -423,6 +423,9 @@ Section MemoryChecks.
     match res with
     | inl _ => ret res
     | inr v =>
+        (* the result is of the type the call names, or the call fails:
+           tested before its metadata and attributes are applied *)
+        v <- lift (assert_typed (Some ret_t) v);;
         v' <- apply_attrs ret_attrs (loc ++ " return value violates noundef.")
                 ret_t (value_metadata_range ranges ret_t v);;
         ret (inr v')

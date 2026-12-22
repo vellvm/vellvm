@@ -266,6 +266,19 @@ Section Instr.
     cret. reflexivity.
   Qed.
 
+  (* an answer is tested: the two are related at the type and pass, or
+     they are the same value *)
+  Lemma assert_typed_ref_to dt v' v :
+    ref_to dt v' v ->
+    eou_rel (ref_to dt) (assert_typed (Some dt) v') (assert_typed (Some dt) v).
+  Proof.
+    intros [H | ->].
+    - eapply eou_rel_mono; [| apply assert_typed_mono with (top := Some dt)].
+      + intros x' x HX. left. exact HX.
+      + destruct H as (R & T' & T). split; [exact R | intros _; exact T'].
+    - eapply eou_rel_mono; [| apply eou_rel_refl]. intros x' x ->. now right.
+  Qed.
+
   (** The result of a call.  The two answers are related at the type,
       and then so are the results; or they are the same value, and the
       two sides are the same tree. *)
@@ -284,6 +297,7 @@ Section Instr.
       { clift (fun _ _ : unit => True). unfold check_call_result.
         destruct (existsb fn_attr_is_noreturn fattrs); now constructor. }
       intros _ _ _.
+      cbind; [clift (ref_to dt); apply assert_typed_ref_to; exact HW | clear w' w HW; intros w' w HW].
       eapply mono_cfg_bind with (SS := ref_to dt); [| intros x' x HX; cret; exact HX].
       destruct HW as [HW | ->].
       + eapply mono_cfg_weaken;
@@ -468,13 +482,14 @@ Section Instr.
   Proof.
     destruct p as [du ptr], x;
       cbn -[apply_value_attrs value_metadata_range assert_load_dereferenceable
-            assert_access_alignment]; try cfin.
+            assert_access_alignment assert_typed]; try cfin.
     cbind; [apply (denote_exp'_mono (Some du)) | intros a' a HA].
     cbn in HA. destruct HA as (HA & _ & _).
     destruct (dvalue_is_poison a) eqn:NP; [cfin |]. rewrite (not_poison_tgt HA NP).
     cubind; [clift (fun _ _ : unit => True); apply assert_access_alignment_mono; assumption
             | intros _ _ _].
-    cbind; [apply load_mono; exact HA | intros v' v HV].
+    cbind; [apply load_mono; exact HA | intros v0' v0 HV0].
+    cbind; [clift (ref_to dt); apply assert_typed_ref_to; exact HV0 | intros v' v HV].
     cbind; [clift (ref_to dt); apply load_metadata_mono; exact HV | intros w' w HW].
     cubind; [apply assert_load_dereferenceable_mono; exact (ref_to_vref RP_refl HW)
             | intros _ _ _].

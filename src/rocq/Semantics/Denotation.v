@@ -797,6 +797,8 @@ Section Denotation.
       else
       lift (assert_access_alignment dt a anns (err_loc tt ++ ": Load with overestimated alignment."));;
       v <- load dt a;;
+      (* an answer of the memory, tested before its metadata is applied *)
+      v <- lift (assert_typed (Some dt) v);;
       (* the load's !range, then its !nonnull / !align / !noundef metadata,
          which act like the corresponding attributes on the loaded value (so
          a value out of range is UB with !noundef), then !dereferenceable *)

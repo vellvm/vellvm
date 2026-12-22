@@ -190,7 +190,9 @@ Section I2F.
     intros _ _ _.
     destruct res as [e | v], res' as [e' | v']; cbn in H; try contradiction; cbv beta iota.
     - cret. exact H.
-    - cbind; [apply F2I_apply_attrs, I2F_value_metadata_range; exact H | intros x y HXY].
+    - cbind; [clift (@I2F_dvalue dl); apply I2F_assert_typed; exact H
+             | clear v v' H; intros v v' H].
+      cbind; [apply F2I_apply_attrs, I2F_value_metadata_range; exact H | intros x y HXY].
       cret. exact HXY.
   Qed.
 
@@ -498,7 +500,8 @@ Section I2F.
       rewrite (F2I_is_poison HA). destruct (dvalue_is_poison a); [cfin |].
       cubind; [clift (fun _ _ : unit => True); apply I2F_assert_access_alignment; exact HA
               | intros _ _ _].
-      cbind; [apply F2I_load; exact HA | intros v v' HV].
+      cbind; [apply F2I_load; exact HA | intros v0 v0' HV0].
+      cbind; [clift (@I2F_dvalue dl); apply (I2F_assert_typed (Some t)); exact HV0 | intros v v' HV].
       cbind; [clift (@I2F_dvalue dl);
               apply I2F_apply_value_attrs, I2F_value_metadata_range; exact HV
              | intros w w' HW'].
