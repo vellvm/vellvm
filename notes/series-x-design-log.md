@@ -1826,6 +1826,17 @@ The review of entries 20 to 25 is complete.
 possible is stated in `wsimK`.  The two theorems of this entry are
 stated at the world `unit` (`wsim_unit L_bottom`), which is `wsim` by
 `wsim_unit_wsim`; their proofs still go through `wsim`, for
-`wsimK_wsim` and `ssim_wsim_trans`.  Points (1) and (2) of the
-decision above are not done yet: `L_bottom` still relates questions
-and results "at some world".
+`wsimK_wsim` and `ssim_wsim_trans`.
+
+*Added 2026-12-23:* points (1) and (2) are done, with Steve's
+approval of the statement.  `L_bottom` relates questions at
+`same_addr` (two pointers are one address), which every world of the
+angel implies (`ptr_relK_same_addr`), and of the two results says
+only that the returned value refines at `i32`
+(`ref_to same_addr i32`); the final states are not related.  The
+result is `ref_to`, not "equal, or the model's is poison": that is
+false when the model returns an ill-typed value that holds a pointer.
+Both are weakenings of the statement at a world, by the lemmas that
+the relations grow with the relation on pointers
+(`dvalue_refine_sub` in `ValueRefinement.v`, `ask_ExternalCall_sub`
+and the others in `DenotationRelations.v`).
