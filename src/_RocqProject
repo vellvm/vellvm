@@ -116,6 +116,7 @@
 ./rocq/Theory/MemRel/MemRel.v
 ./rocq/Theory/MemRel/MemRelModel.v
 ./rocq/Theory/MemoryMonotone.v
+./rocq/Theory/MemoryInvariant.v
 ./rocq/Theory/OperationTyped.v
 ./rocq/Theory/DenotationRelations.v
 ./rocq/Theory/DenotationRules.v
