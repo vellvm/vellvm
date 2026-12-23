@@ -1,7 +1,9 @@
 (** * Refinement of Vellvm trees, and interpretation
 
-    The refinement of the ctrees library ([CTree.Eq.WSim]) at the events
-    of Vellvm: undefined behaviour is [UBE], out of memory is [OOME].
+    The simulation indexed by a world (Theory/WSimK/) at the events of
+    Vellvm, at the world [unit] ([wsim_unit]): undefined behaviour is
+    [UBE], out of memory is [OOME].  At that world it is the refinement
+    of the ctrees library ([CTree.Eq.WSim]; Theory/WSimK/WSimKForget.v).
 
     The first theorem is that the model is monotone: two related trees
     of the denotation ([MCFGtop]), interpreted from the same state, are
@@ -37,7 +39,9 @@ From Vellvm Require Import
   Semantics.Attributes
   Semantics.Handlers
   Semantics.Denotation
-  Semantics.InterpretationStack.
+  Semantics.InterpretationStack
+  Theory.WSimK.WSimK Theory.WSimK.WSimKInterp Theory.WSimK.WSimKRec
+  Theory.WSimK.WSimKCatch Theory.WSimK.WSimKForget.
 
 From CTree Require Import
   Interp.WSimCatch.
@@ -64,11 +68,27 @@ Section Generic.
   Lemma wsim_Lvrel_refl {C} (SS : rel X X) (oom ub ang : forall Z, E Z -> Prop)
     (t : S E C X) :
     Reflexive SS ->
-    wsim (Lvrel SS) oom ub ang ang t t.
+    wsim_unit (Lvrel SS) oom ub ang ang t t.
   Proof.
-    intros HR. apply wsim_refl.
+    intros HR. apply wsim_wsim_unit, wsim_refl.
     - apply Lvrel_fun.
     - now apply Lvrel_refl.
+  Qed.
+
+  (* the same, where the relation on results is one that an answer or a
+     state gave *)
+  Lemma wsim_Lvrel_refl_upd {C R0} (RR0 : rel R0 R0) (SS : unit -> rel X X)
+    (oom ub ang : forall Z, E Z -> Prop) (t : S E C X) :
+    (forall x, SS tt x x) ->
+    wsimK eq (upd_klrel (unit_klrel (Lvrel (E := E) RR0)) SS) oom ub ang ang tt t t.
+  Proof.
+    intros HR.
+    eapply wsimK_labels
+      with (L1 := unit_klrel (Lvrel (E := E) (fun x y => SS tt x y)));
+      [| | | apply wsim_Lvrel_refl; intros x; apply HR].
+    - intros [] x y H. exact H.
+    - intros [] A B e f H. exact H.
+    - intros [] A B e f x y w'. split; intros H; exact H.
   Qed.
 
   (* an event of [oom], then anything *)
@@ -96,14 +116,11 @@ Section Generic.
     (angt : forall Z, E Z -> Prop) (angs : forall Z, F Z -> Prop)
     (t : ctree E C X) (s : ctree F D Y) :
     (forall x y, RR1 x y -> RR2 x y) ->
-    wsim (upd_rel L RR1) oom ub angt angs (Active t) (Active s) ->
-    wsim (upd_rel L RR2) oom ub angt angs (Active t) (Active s).
+    wsim_unit (upd_rel L RR1) oom ub angt angs (Active t) (Active s) ->
+    wsim_unit (upd_rel L RR2) oom ub angt angs (Active t) (Active s).
   Proof.
-    intros SUB SIM.
-    eapply wsim_Seq_l; [apply equ_Seq_active, Equ.bind_ret_r |].
-    eapply wsim_Seq_r; [apply equ_Seq_active, Equ.bind_ret_r |].
-    eapply wsim_bind with (SS := RR1); [| exact SIM].
-    intros x y HXY. apply wsim_ret. now apply SUB.
+    intros SUB SIM. unfold wsim_unit in *.
+    eapply wsimK_labels; [| | | exact SIM]; cbn; auto.
   Qed.
 
 End Generic.
@@ -163,7 +180,7 @@ Definition ang_bot : forall Z, MCFGEmodel Z -> Prop :=
 (** Refinement of trees of the denotation, with returned values related
     by [RR]... *)
 Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
-  wsim (Lvrel RR) oom_top ub_top (@no_ang MCFGEtop) (@no_ang MCFGEtop)
+  wsim_unit (Lvrel RR) oom_top ub_top (@no_ang MCFGEtop) (@no_ang MCFGEtop)
     (Active t) (Active s).
 
   (** ... and of trees of the model: the same final state, and returned
@@ -172,19 +189,22 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     fun a b => fst a = fst b /\ RR (snd a) (snd b).
 
   Definition refine_bot {R} (RR : rel (Res R) (Res R)) (t s : MCFGmodel (Res R)) : Prop :=
-    wsim (Lvrel RR) oom_bot ub_bot ang_bot ang_bot (Active t) (Active s).
+    wsim_unit (Lvrel RR) oom_bot ub_bot ang_bot ang_bot (Active t) (Active s).
 
   (** *** The pass of the intrinsics *)
   Lemma interp_intrinsics_mono {R} (RR : rel R R) (t s : MCFGtop R) :
     refine_top RR t s ->
     refine_top RR (interp_intrinsics t) (interp_intrinsics s).
   Proof.
-    unfold refine_top, interp_intrinsics. intros SIM.
-    eapply wsim_interp with (L1 := Lvrel RR) (oom1 := oom_top) (ub1 := ub_top);
-      [| | | | exact SIM].
+    unfold refine_top, wsim_unit, interp_intrinsics. intros SIM.
+    eapply wsimK_interp
+      with (L1 := unit_klrel (Lvrel RR)) (oom1 := oom_top) (ub1 := ub_top);
+      [| | | | | | exact SIM].
+    - reflexivity.
+    - intros ? ? ? -> ->. reflexivity.
     - auto.
-    - intros Z Z' e f HA. dependent destruction HA.
-      apply wsim_Lvrel_refl. intros x. constructor.
+    - intros [] Z Z' e f HA. cbn in HA. dependent destruction HA.
+      apply wsim_Lvrel_refl_upd. intros x. constructor.
     - intros Z e O.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
@@ -201,13 +221,16 @@ Definition refine_top {R} (RR : rel R R) (t s : MCFGtop R) : Prop :=
     refine_bot (res_rel RR)
       (interp_state stepping_h t σ) (interp_state stepping_h s σ).
   Proof.
-    unfold refine_top, refine_bot, stepping_h. intros SIM.
-    eapply wsim_interp_state
-      with (L1 := Lvrel RR) (oom1 := oom_top) (ub1 := ub_top) (Rs := eq);
-      [| | | | exact SIM | reflexivity].
-    - intros x y σ1 σ2 HR ->. split; auto.
-    - intros Z Z' e f σ1 σ2 HA ->. dependent destruction HA.
-      apply wsim_Lvrel_refl. intros [σ' x]. split; [reflexivity | constructor].
+    unfold refine_top, refine_bot, wsim_unit, stepping_h. intros SIM.
+    eapply wsimK_interp_state
+      with (L1 := unit_klrel (Lvrel RR)) (oom1 := oom_top) (ub1 := ub_top)
+           (Rs := fun _ => eq);
+      [| | | | | | exact SIM | reflexivity].
+    - reflexivity.
+    - intros ? ? ? -> ->. reflexivity.
+    - intros [] x y σ1 σ2 HR ->. split; auto.
+    - intros [] Z Z' e f σ1 σ2 HA ->. cbn in HA. dependent destruction HA.
+      apply wsim_Lvrel_refl_upd. intros [σ' x]. split; [reflexivity | constructor].
     - intros Z e σ1 O.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]];
         try contradiction.
@@ -251,7 +274,7 @@ Section Denotation.
     fun Z e => match e with inl1 _ => False | inr1 e => ub_top e end.
 
   Definition refine_cfg {R} (RR : rel R R) (t s : CFGtop R) : Prop :=
-    wsim (Lvrel RR) oom_cfg ub_cfg (@no_ang CFGEtop) (@no_ang CFGEtop)
+    wsim_unit (Lvrel RR) oom_cfg ub_cfg (@no_ang CFGEtop) (@no_ang CFGEtop)
       (Active t) (Active s).
 
   Lemma refine_cfg_refl {R} (RR : rel R R) (t : CFGtop R) :
@@ -270,11 +293,12 @@ Section Denotation.
   Lemma run_exc_mono {A} (RR : rel A A) (t s : CFGtop A) :
     refine_cfg RR t s -> refine_cfg (exc_rel RR) (run_exc t) (run_exc s).
   Proof.
-    unfold refine_cfg. intros SIM.
+    unfold refine_cfg, wsim_unit. intros SIM.
     change (run_exc t) with (catch_ev (fun X => @exc_of_event Pa X) t).
     change (run_exc s) with (catch_ev (fun X => @exc_of_event Pa X) s).
-    apply (@wsim_catch_ev _ _ _ _ _ _ _ _ (Lvrel RR) (exc_rel RR)); auto.
-    - intros Z Z' e f HA. dependent destruction HA.
+    apply (@wsimK_catch_ev _ _ _ _ _ _ _ _ _ eq (unit_klrel (Lvrel RR)) (fun _ => exc_rel RR));
+      auto.
+    - intros [] Z Z' e f HA. cbn in HA. dependent destruction HA.
       destruct (exc_of_event e); cbn; auto.
     - intros Z e O.
       destruct e as [e | [e | [e | [e | [e | [e | [e | [e | [e | e]]]]]]]]];
@@ -319,11 +343,11 @@ Section Denotation.
     table_refine fd1 fd2 ->
     refine_cfg eq (call_body fd1 c) (call_body fd2 c).
   Proof.
-    intros TR. destruct c as [dt cc fv args]. unfold call_body, refine_cfg.
-    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros [] ? <-.
-    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros k ? <-. specialize (TR k).
+    intros TR. destruct c as [dt cc fv args]. unfold call_body, refine_cfg, wsim_unit.
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] [] ? <-.
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] k ? <-. specialize (TR k).
     destruct (fn_table_find k fd1), (fn_table_find k fd2); try contradiction.
     - apply TR.
     - apply wsim_Lvrel_refl. intros ?; reflexivity.
@@ -333,21 +357,22 @@ Section Denotation.
     table_refine fd1 fd2 ->
     refine_top eq (denote_mcfg fd1 dt fv args) (denote_mcfg fd2 dt fv args).
   Proof.
-    intros TR. unfold refine_top.
+    intros TR. unfold refine_top, wsim_unit.
     change (denote_mcfg fd1 dt fv args)
       with (interp_mrecS (call_body fd1) (call_body fd1 (Call dt CC_Ccc fv args))).
     change (denote_mcfg fd2 dt fv args)
       with (interp_mrecS (call_body fd2) (call_body fd2 (Call dt CC_Ccc fv args))).
-    eapply wsim_interp_mrecS
-      with (L1 := Lvrel eq) (oom1 := oom_cfg) (ub1 := ub_cfg).
+    eapply wsimK_interp_mrecS
+      with (L1 := unit_klrel (Lvrel eq)) (oom1 := oom_cfg) (ub1 := ub_cfg); unit_ord.
     - auto.
-    - intros Z Z' d f HA. dependent destruction HA. now exists d.
-    - intros Z Z' e f HA. dependent destruction HA. exists e. split; constructor.
-    - intros Z Z' e f x y. split; intros H; dependent destruction H; constructor.
-    - intros Z Z' d d' HA. dependent destruction HA.
-      apply (@wsim_RR_mono _ _ _ _ _ _ (Lvrel (@eq X)) (@eq X)).
-      + intros x y <-. constructor.
-      + now apply call_body_mono.
+    - intros [] Z Z' d f HA. cbn in HA. dependent destruction HA. now exists d.
+    - intros [] Z Z' e f HA. cbn in HA. dependent destruction HA. exists e. split; constructor.
+    - intros [] Z Z' e f x y []. cbn. split; intros H; dependent destruction H; constructor.
+    - intros [] Z Z' d d' HA. cbn in HA. dependent destruction HA.
+      eapply wsimK_labels; [| | | apply call_body_mono; exact TR].
+      + intros [] x y <-. constructor.
+      + intros [] A B e f H. exact H.
+      + intros [] A B e f x y w'. split; intros H; exact H.
     - intros Z d [].
     - intros Z e O. exact O.
     - intros Z d [].
@@ -371,15 +396,15 @@ Section Denotation.
     destruct df1 as [p1 a1 i1], df2 as [p2 a2 i2]. cbn. intros <- <- HB.
     unfold denote_function. cbn.
     destruct (dc_param_attrs p1) as [ret_attrs args_attrs].
-    intros cc dt args. unfold refine_cfg.
-    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros [] ? <-.
-    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros args' ? <-.
-    eapply wsim_bind with (SS := eq); [| apply wsim_Lvrel_refl; intros ?; reflexivity].
-    intros varg ? <-.
-    eapply wsim_bind with (SS := exc_rel eq); [| apply run_exc_mono, HB].
-    intros [x | x] [y | y] HR; cbn in HR; try contradiction; subst;
+    intros cc dt args. unfold refine_cfg, wsim_unit.
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] [] ? <-.
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] args' ? <-.
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] varg ? <-.
+    unit_bind (exc_rel eq); [| apply run_exc_mono, HB].
+    intros [] [x | x] [y | y] HR; cbn in HR; try contradiction; subst;
       apply wsim_Lvrel_refl; intros ?; reflexivity.
   Qed.
 

@@ -26,7 +26,7 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.Denotation
   Semantics.InterpretationStack
-  Theory.Refinement.InterpRefinement.
+  Theory.Refinement.InterpRefinement Theory.WSimK.WSimK.
 
 From CTree Require Import
   Eq.IterSFacts.
@@ -126,22 +126,24 @@ Section JumpRemoved.
   Theorem jump_removed :
     refine_cfg eq (denote_cfg_map bmap2 f2 varg) (denote_cfg_map bmap1 f1 varg).
   Proof.
-    unfold refine_cfg.
-    eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; apply eq_ret |].
-    eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; apply eq_jump |].
-    eapply wsim_bind with (SS := eq); [| apply refine_cfg_refl; intros ?; reflexivity].
-    intros [] ? <-. apply wsim_step_r. apply refine_cfg_refl. intros ?; reflexivity.
+    unfold refine_cfg, wsim_unit.
+    eapply wsimK_Seq_l; unit_ord; [apply equ_Seq_active; symmetry; apply eq_ret |].
+    eapply wsimK_Seq_r; unit_ord; [apply equ_Seq_active; symmetry; apply eq_jump |].
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] [] ? <-. apply wsimK_step_r; unit_ord.
+    apply refine_cfg_refl. intros ?; reflexivity.
   Qed.
 
   (** Adding it: one more. *)
   Theorem jump_added :
     refine_cfg eq (denote_cfg_map bmap1 f1 varg) (denote_cfg_map bmap2 f2 varg).
   Proof.
-    unfold refine_cfg.
-    eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; apply eq_jump |].
-    eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; apply eq_ret |].
-    eapply wsim_bind with (SS := eq); [| apply refine_cfg_refl; intros ?; reflexivity].
-    intros [] ? <-. apply wsim_step_l. apply refine_cfg_refl. intros ?; reflexivity.
+    unfold refine_cfg, wsim_unit.
+    eapply wsimK_Seq_l; unit_ord; [apply equ_Seq_active; symmetry; apply eq_jump |].
+    eapply wsimK_Seq_r; unit_ord; [apply equ_Seq_active; symmetry; apply eq_ret |].
+    unit_bind eq; [| apply wsim_Lvrel_refl_upd; intros ?; reflexivity].
+    intros [] [] ? <-. apply wsimK_step_l; unit_ord.
+    apply refine_cfg_refl. intros ?; reflexivity.
   Qed.
 
   End Maps.
@@ -255,7 +257,7 @@ Section Unreachable.
   Theorem unreachable_refined (RR : rel (dtyp * dvalue) (dtyp * dvalue)) (t : CFGtop (dtyp * dvalue)) :
     refine_cfg RR t (denote_cfg_map bmap f varg).
   Proof.
-    unfold refine_cfg. apply wsim_ub.
+    unfold refine_cfg, wsim_unit. apply wsimK_ub; unit_ord.
     unfold denote_cfg_map. rewrite If.
     apply reaches_ub_bind.
     eapply reaches_ub_Seq;
