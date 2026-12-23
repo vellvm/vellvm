@@ -45,7 +45,8 @@ From Vellvm Require Import
   Theory.I2F.I2FAttributes
   Theory.I2F.I2FExp
   Theory.I2F.I2FFreeze
-  Theory.I2F.I2FDenotation.
+  Theory.I2F.I2FDenotation
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -75,7 +76,7 @@ Section I2F.
   (* undefined behaviour of the source *)
   Lemma F2I_cfg_ub {X Y} (RR : rel X Y) (t : @CFGtop PF X) s :
     F2I_cfg (dl := dl) RR t (raiseUB (E := @CFGEtop PI) (B := @DrawB PI) s).
-  Proof. unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I. Qed.
+  Proof. unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I. Qed.
 
   Lemma F2I_cfg_map_monad {A X Y} (RR : rel X Y)
     (f : A -> @CFGtop PF X) (g : A -> @CFGtop PI Y) (l : list A) :

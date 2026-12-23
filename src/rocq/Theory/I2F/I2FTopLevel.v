@@ -58,7 +58,8 @@ From Vellvm Require Import
   Theory.I2F.I2FInstr
   Theory.I2F.I2FFreeze
   Theory.I2F.I2FInterp
-  Theory.I2F.I2FIntrinsics.
+  Theory.I2F.I2FIntrinsics
+  Theory.WSimK.WSimK Theory.WSimK.WSimKIter.
 
 Import ListNotations.
 
@@ -134,7 +135,7 @@ Section I2F.
 
   Lemma F2I_t_ub {X Y} (RR : rel X Y) (t : @MCFGtop PF X) s :
     F2I_top (dl := dl) RR t (raiseUB (E := @MCFGEtop PI) (B := @DrawB PI) s).
-  Proof. unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I. Qed.
+  Proof. unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I. Qed.
 
   Lemma F2I_t_loop {A X Y} (f : A -> @MCFGtop PF X) (g : A -> @MCFGtop PI Y) l :
     (forall a, F2I_top (dl := dl) (fun _ _ => True) (f a) (g a)) ->
@@ -365,8 +366,8 @@ Section I2F.
         as [F | (a & a' & Ha & EQ2 & EQ2')]
     end end.
     - left. unfold F2I_cfg.
-      eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; exact EQ1 |].
-      eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; exact EQ1' |].
+      eapply wsimK_Seq_l; unit_ord; [apply equ_Seq_active; symmetry; exact EQ1 |].
+      eapply wsimK_Seq_r; unit_ord; [apply equ_Seq_active; symmetry; exact EQ1' |].
       exact F.
     - right. do 6 eexists. split; [| split; [| split; [| split]]].
       + etransitivity; [exact EQ1 |]. etransitivity; [exact EQ2 |].
@@ -397,9 +398,11 @@ Section I2F.
     - eapply F2I_cfg_bind with (SS := fun _ _ => False); [exact F | intros ? ? []].
     - eapply F2I_cfg_bind with (SS := @Logic.eq _); [| intros c ? <-; apply HK].
       unfold F2I_cfg.
-      eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; exact EQ |].
-      eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; exact EQ' |].
-      apply wsim_event; auto.
+      eapply wsimK_Seq_l; unit_ord; [apply equ_Seq_active; symmetry; exact EQ |].
+      eapply wsimK_Seq_r; unit_ord; [apply equ_Seq_active; symmetry; exact EQ' |].
+      apply wsimK_event; unit_ord; auto.
+      + intros x. destruct (EX x) as [y H]. exists y, tt. exact H.
+      + intros x y [] H. now apply ALL.
   Qed.
 
   #[local] Arguments Pos.eq_dec : simpl never.
@@ -448,15 +451,16 @@ Section I2F.
     apply F2I_i8_bind; [exact HQ |]. intros c.
     eapply F2I_cfg_bind with (SS := @Logic.eq _).
     - (* the loop: an iteration ends it, or reads memory *)
-      unfold F2I_cfg.
-      eapply wsim_iter_event with (Ra := @Logic.eq _) (Rb := @Logic.eq _);
-        [intros ? ? H; exact H | | reflexivity].
-      intros [[c0 bytes] off] ? <-.
+      unfold F2I_cfg, wsim_unit.
+      eapply wsimK_iter_event
+        with (Ra := fun _ : unit => @Logic.eq _) (Rb := fun _ : unit => @Logic.eq _);
+        unit_ord; [intros [] ? ? H; exact H | | reflexivity].
+      intros [] [[c0 bytes] off] ? <-.
       match goal with |- context [if ?b then _ else _] => destruct b end.
-      + apply ib_end. apply wsim_ret. cbn. reflexivity.
+      + apply ibk_end. apply wsimK_ret; unit_ord. cbn. reflexivity.
       + destruct (@F2I_i8_shape _ _ off HQ)
           as [F | (T & T' & e & f & k1 & k1' & EQ & EQ' & HA & EX & ALL)].
-        * apply ib_end.
+        * apply ibk_end.
           eapply F2I_cfg_bind with (SS := fun _ _ => False); [exact F | intros ? ? []].
         * pose (g := fun n : @Integers.bit_int 8 =>
                        (Ret (inl (n, c0 :: bytes, (off + 1)%Z))
@@ -466,10 +470,11 @@ Section I2F.
                         (Ret (inl (n, c0 :: bytes, (off + 1)%Z))
                          : @CFGtop PI ((@Integers.bit_int 8 * list (@Integers.bit_int 8) * Z)
                                        + list (@Integers.bit_int 8)))).
-          eapply ib_event with (e := e) (f := f)
+          eapply ibk_event with (e := e) (f := f)
                                (k := fun x => CTree.bind (k1 x) g)
                                (k' := fun x => CTree.bind (k1' x) g');
-            [ | | exact HA | intros [] | intros [] | exact EX | ].
+            [ | | exact HA | intros [] | intros []
+            | intros x; destruct (EX x) as [y H]; exists y, tt; exact H | ].
           -- transitivity (CTree.bind (Vis e k1) g);
                [apply equ_clo_bind with (S := @Logic.eq _);
                 [exact EQ | intros ? ? <-; reflexivity]
@@ -478,7 +483,7 @@ Section I2F.
                [apply equ_clo_bind with (S := @Logic.eq _);
                 [exact EQ' | intros ? ? <-; reflexivity]
                | apply Equ.bind_vis].
-          -- intros x y Hxy.
+          -- intros x y [] Hxy.
              eapply F2I_cfg_bind with (SS := @Logic.eq _); [apply ALL; exact Hxy |].
              intros n ? <-. apply F2I_cfg_ret. cbn. reflexivity.
     - intros bytes ? <-.
@@ -495,7 +500,7 @@ Section I2F.
     F2I_fd (dl := dl) (unsupported_intrinsic (Pa := PF) s) (unsupported_intrinsic (Pa := PI) s).
   Proof.
     intros cc dt args args' _. unfold unsupported_intrinsic, F2I_cfg, raise, trigger_cast'.
-    apply wsim_ub_vis. exact I.
+    apply wsimK_ub_vis; unit_ord. exact I.
   Qed.
 
   Lemma F2I_unsupported_intrinsics defined decls :

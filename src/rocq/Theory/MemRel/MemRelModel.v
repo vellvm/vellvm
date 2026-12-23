@@ -5,8 +5,10 @@
     each side ([choice_sem]); a way of running the computations, to a
     tree, respects such a meaning when it satisfies the rules of
     [src_rules] (on the source) or [tgt_rules] (on the target).  Two
-    computations related by [mem_rel] then have trees related by [wsim]
-    ([mem_rel_adequate]).
+    computations related by [mem_rel] then have trees related by the
+    simulation indexed by a world ([wsimK], Theory/WSimK/), at any one
+    world ([mem_rel_adequate]): a computation of the memory monad does
+    not wait for an answer, so the world does not move.
 
     The way of running here is the model's ([memM_angel],
     [angel_sem]): the provenance of an [inttoptr] pointer is the answer
@@ -34,7 +36,8 @@ From Vellvm Require Import
   Semantics.Implementations.Memory
   Semantics.Handlers.Memory
   Semantics.InterpretationStack
-  Theory.MemRel.MemRel.
+  Theory.MemRel.MemRel
+  Theory.WSimK.WSimK.
 
 (** ** The meaning of the choices *)
 Section ChoiceSem.
@@ -78,13 +81,23 @@ Section Adequacy.
   Abbreviation tree2 := (ctree E2 B2 (state2 * X2)).
   Abbreviation tree1 := (ctree E1 B1 (state1 * X1)).
 
-  Variable L : lrel E1 E2 (state1 * X1) (state2 * X2).
+  (* the worlds, their order, and the world the computations run at *)
+  Context {W : Type}.
+  Variable ext : W -> W -> Prop.
+  Hypothesis ext_refl : forall w, ext w w.
+  Hypothesis ext_trans : forall w1 w2 w3, ext w1 w2 -> ext w2 w3 -> ext w1 w3.
+  Variable L : @klrel E1 E2 (state1 * X1) (state2 * X2) W.
+  Variable w : W.
   Variable oom : forall Z, E1 Z -> Prop.
   Variable ub : forall Z, E2 Z -> Prop.
   Variable angt : forall Z, E1 Z -> Prop.
   Variable angs : forall Z, E2 Z -> Prop.
 
-  Abbreviation sim t s := (wsim L oom ub angt angs (Active (t : tree1)) (Active (s : tree2))).
+  Abbreviation sim t s :=
+    (wsimK ext L oom ub angt angs w (Active (t : tree1)) (Active (s : tree2))).
+
+  (* the goals on the order that a rule leaves *)
+  Ltac ord := first [exact ext_refl | exact ext_trans].
 
   (** ** The rules
 
@@ -137,7 +150,7 @@ Section Adequacy.
   Hypothesis oom_not_ang : forall u, ~ angt (subevent void (ThrowOOM u)).
 
   Variable Φ : state1 -> X1 -> state2 -> X2 -> Prop.
-  Hypothesis Φ_RR : forall σ1 x1 σ2 x2, Φ σ1 x1 σ2 x2 -> RR L (σ1, x1) (σ2, x2).
+  Hypothesis Φ_RR : forall σ1 x1 σ2 x2, Φ σ1 x1 σ2 x2 -> KRR L w (σ1, x1) (σ2, x2).
 
   Theorem mem_rel_adequate sem1 run1 sem2 run2 m1 σ1 m2 σ2 :
     tgt_rules sem1 run1 -> src_rules sem2 run2 ->
@@ -151,7 +164,7 @@ Section Adequacy.
                    | c k1 σ1 m2 σ2 _ IH | m1 σ1 c k2 σ2 a Ha _ IH
                    | m1 σ1 c k2 σ2 ANG _ IH | c k1 σ1 m2 σ2 a ANG Ha _ IH
                    | c k1 σ1 m2 σ2 ANS _ IH | m1 σ1 c k2 σ2 a ANS Ha _ IH].
-    - rewrite (src_ret SR), (tgt_ret TR). apply wsim_ret. now apply Φ_RR.
+    - rewrite (src_ret SR), (tgt_ret TR). apply wsimK_ret; try ord. now apply Φ_RR.
     - apply (src_ub SR).
     - apply (src_err SR).
     - apply (tgt_oom TR).
@@ -171,15 +184,15 @@ Section Adequacy.
 
   (* a choice of the source: the branch of an answer that the state allows *)
   Ltac src_branch a Ha :=
-    eapply wsim_Seq_r with (s := Active (Br _ _));
+    eapply wsimK_Seq_r with (s := Active (Br _ _)); try ord;
     [constructor; symmetry; apply bind_branch |];
-    eapply wsim_br_r with (x := exist _ a Ha).
+    eapply wsimK_br_r with (x := exist _ a Ha); try ord.
 
   (* a choice of the target: every branch *)
   Ltac tgt_branch :=
-    eapply wsim_Seq_l with (t := Active (Br _ _));
+    eapply wsimK_Seq_l with (t := Active (Br _ _)); try ord;
     [constructor; symmetry; apply bind_branch |];
-    apply wsim_br_l.
+    apply wsimK_br_l; try ord.
 
   (** The model with the angel, as a source.  The relation must know that
       the event is angelic. *)
@@ -188,13 +201,13 @@ Section Adequacy.
     src_rules angel_sem (memM_angel (E := E2) (B := B2) (T := X2)).
   Proof.
     intros ANGS. constructor; try reflexivity.
-    - intros. cbn. unfold raiseUB, trigger_cast'. apply wsim_ub_vis, ub_ub.
-    - intros. cbn. unfold raise, trigger_cast'. apply wsim_ub_vis, ub_failure.
+    - intros. cbn. unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; try ord. apply ub_ub.
+    - intros. cbn. unfold raise, trigger_cast'. apply wsimK_ub_vis; try ord. apply ub_failure.
     - intros c k σ a t Ha IH. cbn. src_branch a Ha. exact IH.
     - intros [] k σ t _ IH. cbn in *.
-      eapply wsim_Seq_r with (s := Active (Vis _ _));
+      eapply wsimK_Seq_r with (s := Active (Vis _ _)); try ord;
         [constructor; symmetry; apply bind_trigger |].
-      apply wsim_ang_r; [apply ANGS |]. intros [a Ha]. exact (IH a Ha).
+      apply wsimK_ang_r; try ord; [apply ANGS |]. intros [a Ha]. exact (IH a Ha).
     - intros c k σ a t ANS. discriminate ANS.
   Qed.
 
@@ -206,12 +219,12 @@ Section Adequacy.
   Proof.
     intros ANGT. constructor; try reflexivity.
     - intros. cbn. unfold raiseOOM, trigger_cast'.
-      apply wsim_oom; [apply oom_oom | apply oom_not_ang].
+      apply wsimK_oom; try ord; [apply oom_oom | apply oom_not_ang].
     - intros c k σ t IH. cbn. tgt_branch. intros [a Ha]. exact (IH a Ha).
     - intros [] k σ a t _ Ha IH. cbn in *.
-      eapply wsim_Seq_l with (t := Active (Vis _ _));
+      eapply wsimK_Seq_l with (t := Active (Vis _ _)); try ord;
         [constructor; symmetry; apply bind_trigger |].
-      eapply wsim_ang_l with (x := exist _ a Ha); [apply ANGT | exact IH].
+      eapply wsimK_ang_l with (x := exist _ a Ha); try ord; [apply ANGT | exact IH].
     - intros c k σ t ANS. discriminate ANS.
   Qed.
 

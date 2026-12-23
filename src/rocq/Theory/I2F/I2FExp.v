@@ -37,7 +37,8 @@ From Vellvm Require Import
   Theory.I2F.I2FRelations
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues
-  Theory.I2F.I2FCanonical.
+  Theory.I2F.I2FCanonical
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -51,7 +52,7 @@ Section I2F.
 
   Lemma F2I_top_ret {X Y} (RR : rel X Y) x y :
     RR x y -> F2I_top (dl := dl) RR (Ret x) (Ret y).
-  Proof. intros HR. apply wsim_ret. exact HR. Qed.
+  Proof. intros HR. apply wsimK_ret; unit_ord. exact HR. Qed.
 
   Lemma F2I_top_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
     (t : @MCFGtop PF X) (s : @MCFGtop PI Y)
@@ -61,7 +62,7 @@ Section I2F.
     F2I_top (dl := dl) RR (CTree.bind t k) (CTree.bind s k').
   Proof.
     intros HT HK. unfold F2I_top.
-    eapply wsim_bind with (SS := SS); [exact HK | exact HT].
+    unit_bind SS; [intros [] x y HS; now apply HK | exact HT].
   Qed.
 
   Lemma F2I_top_vis {X Y A B} (RR : rel X Y)
@@ -72,7 +73,9 @@ Section I2F.
     (forall x y, Rrcv (L_top dl RR) e f x y -> F2I_top (dl := dl) RR (k x) (k' y)) ->
     F2I_top (dl := dl) RR (Vis e k) (Vis f k').
   Proof.
-    intros HA EX HK. apply wsim_event; auto.
+    intros HA EX HK. apply wsimK_event; unit_ord; auto.
+    - intros x. destruct (EX x) as [y H]. exists y, tt. exact H.
+    - intros x y [] H. now apply HK.
   Qed.
 
   (* one event on each side *)
@@ -93,9 +96,9 @@ Section I2F.
   Proof.
     intros [y x HR | s m | s m | m s]; cbn.
     - apply F2I_top_ret. exact HR.
-    - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
-    - unfold raise, trigger_cast'. apply wsim_ub_vis. exact I.
-    - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
+    - unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
+    - unfold raise, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
+    - unfold raiseOOM, trigger_cast'. apply wsimK_oom; unit_ord; [exact I | intros []].
   Qed.
 
   Lemma F2I_top_raise {X Y} (RR : rel X Y) s s' :

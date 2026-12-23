@@ -52,7 +52,8 @@ From Vellvm Require Import
   Theory.I2F.I2FMemory
   Theory.I2F.I2FExp
   Theory.I2F.I2FDenotation
-  Theory.I2F.I2FInstr.
+  Theory.I2F.I2FInstr
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -217,7 +218,7 @@ Section I2F.
       - intros _ _ _. apply F2I_top_ret. cbn. repeat constructor. }
     red in Ha. destruct Ha as [b b' Hb | |]; try exact ST.
     destruct Hb; try exact ST.
-    unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
+    unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
   Qed.
 
   Lemma F2I_llvm_va_copy args args' va va' :

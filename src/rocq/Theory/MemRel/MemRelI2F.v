@@ -5,7 +5,7 @@
     relation on states: an answer that the target's state allows is allowed
     by the source's, and leaves the states related.  For the two models
     this is the case, so the trees of computations related by [I2F_memS]
-    are related by [wsim], by [mem_rel_angel]. *)
+    are related at the world [unit], by [mem_rel_angel]. *)
 
 From Stdlib Require Import List ZArith.
 
@@ -31,7 +31,8 @@ From Vellvm Require Import
   Theory.I2F.I2FMemS
   Theory.I2F.I2FMemory
   Theory.MemRel.MemRel
-  Theory.MemRel.MemRelModel.
+  Theory.MemRel.MemRelModel
+  Theory.WSimK.WSimK.
 
 Existing Instance MemoryModelStateV.
 Existing Instance MemoryModelPrimitivesV.
@@ -162,9 +163,10 @@ Section I2F_Model.
            (E := @MCFGEmodel (PInf dl) (@obsI dl OR))
            (B := @ModelB (PInf dl)) m2 σ2).
   Proof.
-    intros HM σ1 σ2 Hσ. unfold F2I_bot.
+    intros HM σ1 σ2 Hσ. unfold F2I_bot, wsim_unit.
     eapply mem_rel_angel
       with (Φ := fun σ1 x1 σ2 x2 => @I2F_State dl σ1 σ2 /\ RR x1 x2);
+      unit_ord;
       [intros; exact I | intros; exact I | intros; exact I | intros ? [] | | | |].
     - intros ? ? ? ? [? ?]. split; auto.
     - intros; exact I.

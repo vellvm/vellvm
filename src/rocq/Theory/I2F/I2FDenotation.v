@@ -35,7 +35,8 @@ From Vellvm Require Import
   Semantics.InterpretationStack
   Theory.Refinement.InterpRefinement
   Theory.I2F.I2FRelations
-  Theory.I2F.I2FBasics.
+  Theory.I2F.I2FBasics
+  Theory.WSimK.WSimK Theory.WSimK.WSimKCatch.
 
 Import ListNotations.
 
@@ -112,16 +113,16 @@ Section I2F.
       F2I_cfg (dl := dl) ocfg_rel
         (denote_ocfg_map (Pa := PF) bmap v1 x) (denote_ocfg_map (Pa := PI) bmap v2 x).
     Proof.
-      unfold F2I_cfg, denote_ocfg_map.
-      eapply wsim_iterS with (Ra := Logic.eq) (Rb := ocfg_rel);
-        [auto | | reflexivity].
-      intros [from src] ? <-.
+      unfold F2I_cfg, wsim_unit, denote_ocfg_map.
+      eapply wsimK_iterS with (Ra := fun _ : unit => Logic.eq) (Rb := fun _ : unit => ocfg_rel);
+        unit_ord; [intros [] ? ? H; exact H | | reflexivity].
+      intros [] [from src] ? <-.
       destruct (RM.find src bmap) as [b |].
-      - eapply wsim_bind with (SS := blk_rel); [| apply H_block].
-        intros [bid | dv] [bid' | dv'] HR; cbn in HR; try contradiction.
-        + subst. apply wsim_ret. cbn. reflexivity.
-        + apply wsim_ret. cbn. exact HR.
-      - apply wsim_ret. cbn. reflexivity.
+      - unit_bind blk_rel; [| apply H_block].
+        intros [] [bid | dv] [bid' | dv'] HR; cbn in HR; try contradiction.
+        + subst. apply wsimK_ret; unit_ord. cbn. reflexivity.
+        + apply wsimK_ret; unit_ord. cbn. exact HR.
+      - apply wsimK_ret; unit_ord. cbn. reflexivity.
     Qed.
 
     Theorem F2I_denote_cfg_map (f : cfg dtyp) :

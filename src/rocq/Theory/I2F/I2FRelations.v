@@ -8,15 +8,16 @@
 
     This file has the relations: values, events and their answers, at
     the three signatures of the semantics, packaged as label relations
-    for [wsim].  The refinement is
+    for the simulation indexed by a world ([wsimK], Theory/WSimK/), at
+    the world [unit] ([wsim_unit]).  The refinement is
 
-      wsim L oom ub (target, finite) (source, infinite)
+      wsim_unit L oom ub (target, finite) (source, infinite)
 
     with [oom] the [OOME] events of the target and [ub] the [UBE] events
     of the source.
 
-    Every relation is written target first ([I2F_x fin inf]), as [wsim]
-    takes them: the relations on values, and those on events and
+    Every relation is written target first ([I2F_x fin inf]), as the
+    simulation takes them: the relations on values, and those on events and
     answers. *)
 
 From Stdlib Require Import Program.Equality List String ZArith.
@@ -50,7 +51,9 @@ From Vellvm Require Import
   Semantics.Handlers
   Semantics.Denotation
   Semantics.InterpretationStack
-  Theory.Refinement.InterpRefinement.
+  Theory.Refinement.InterpRefinement
+  Theory.WSimK.WSimK Theory.WSimK.WSimKInterp Theory.WSimK.WSimKTranslate
+  Theory.WSimK.WSimKRec Theory.WSimK.WSimKCatch.
 
 From CTree Require Import
   Interp.WSimCatch.
@@ -369,17 +372,17 @@ Section I2F.
       The finite tree first: it is the target. *)
   Definition F2I_cfg {X Y} (RR : rel X Y)
     (t : @CFGtop PFin X) (s : @CFGtop PInf Y) : Prop :=
-    wsim (L_cfg RR) (ext_oom (@oom_top PFin)) (ext_ub (@ub_top PInf))
+    wsim_unit (L_cfg RR) (ext_oom (@oom_top PFin)) (ext_ub (@ub_top PInf))
       (@no_ang _) (@no_ang _) (Active t) (Active s).
 
   Definition F2I_top {X Y} (RR : rel X Y)
     (t : @MCFGtop PFin X) (s : @MCFGtop PInf Y) : Prop :=
-    wsim (L_top RR) (@oom_top PFin) (@ub_top PInf)
+    wsim_unit (L_top RR) (@oom_top PFin) (@ub_top PInf)
       (@no_ang _) (@no_ang _) (Active t) (Active s).
 
   Definition F2I_bot {X Y} (RR : rel X Y)
     (t : @MCFGmodel PFin obsF X) (s : @MCFGmodel PInf obsI Y) : Prop :=
-    wsim (L_bot RR) (@oom_bot PFin obsF) (@ub_bot PInf obsI)
+    wsim_unit (L_bot RR) (@oom_bot PFin obsF) (@ub_bot PInf obsI)
       (@ang_bot PFin obsF) (@ang_bot PInf obsI) (Active t) (Active s).
 
   (** ** The knot of the calls
@@ -395,9 +398,20 @@ Section I2F.
       F2I_cfg RR t s ->
       F2I_top RR (interp_mrecS ctx1 t) (interp_mrecS ctx2 s).
   Proof.
-    intros HB X Y RR t s SIM.
-    apply (wsim_interp_mrecS_sum ask_Call ans_Call ask_top ans_top
-             (@oom_top PFin) (@ub_top PInf) ctx1 ctx2 HB RR t s SIM).
+    intros HB X Y RR t s SIM. unfold F2I_top, F2I_cfg, wsim_unit in *.
+    eapply wsimK_interp_mrecS
+      with (L1 := unit_klrel (L_cfg RR))
+           (oom1 := ext_oom (@oom_top PFin)) (ub1 := ext_ub (@ub_top PInf));
+      unit_ord; [.. | exact SIM].
+    - intros [] x y H. exact H.
+    - intros [] Z Z' d [d' | f] H; [now exists d' | destruct H].
+    - intros [] Z Z' e [d' | f] H; [destruct H | now exists f].
+    - intros [] Z Z' e f x y []. split; intros H; exact H.
+    - intros [] Z Z' d d' HA. exact (HB _ _ d d' HA).
+    - intros Z d [].
+    - intros Z e O. exact O.
+    - intros Z d [].
+    - intros Z e U. exact U.
   Qed.
 
   (** ** Embedding the events of expressions
@@ -408,8 +422,8 @@ Section I2F.
     (t : @MCFGtop PFin X) (s : @MCFGtop PInf Y) :
     F2I_top RR t s -> F2I_cfg RR (withCall t) (withCall s).
   Proof.
-    intros SIM. unfold F2I_cfg, withCall.
-    eapply wsim_translate with (L1 := L_top RR); [.. | exact SIM]; cbn; auto.
+    intros SIM. unfold F2I_cfg, F2I_top, wsim_unit, withCall in *.
+    eapply wsimK_translate with (L1 := unit_klrel (L_top RR)); [.. | exact SIM]; cbn; auto.
   Qed.
 
   (** ** Catching an unwind *)
@@ -422,11 +436,12 @@ Section I2F.
     F2I_cfg RR t s ->
     F2I_cfg (sum_rel F2I_dvalue RR) (run_exc t) (run_exc s).
   Proof.
-    unfold F2I_cfg. intros SIM.
+    unfold F2I_cfg, wsim_unit. intros SIM.
     change (run_exc t) with (catch_ev (fun X => @exc_of_event PFin X) t).
     change (run_exc s) with (catch_ev (fun X => @exc_of_event PInf X) s).
-    apply (@wsim_catch_ev _ _ _ _ _ _ _ _ (L_cfg RR) (sum_rel F2I_dvalue RR)); auto.
-    - intros Z Z' e f HA.
+    apply (@wsimK_catch_ev _ _ _ _ _ _ _ _ _ (@Logic.eq unit) (unit_klrel (L_cfg RR))
+             (fun _ => sum_rel F2I_dvalue RR)); auto.
+    - intros [] Z Z' e f HA. cbn in HA.
       split_cfg e; split_cfg f; cbn in HA; try contradiction; cbn; auto.
       destruct e, f. exact HA.
     - intros Z e O. split_cfg e; cbn in O; try contradiction; reflexivity.
@@ -453,12 +468,12 @@ Section I2F.
     F2I_top RR t s ->
     F2I_top RR (interp_intrinsics t) (interp_intrinsics s).
   Proof.
-    unfold F2I_top, interp_intrinsics. intros HH SIM.
-    eapply wsim_interp
-      with (L1 := L_top RR) (oom1 := @oom_top PFin) (ub1 := @ub_top PInf);
-      [| | | | exact SIM].
+    unfold F2I_top, wsim_unit, interp_intrinsics. intros HH SIM.
+    eapply wsimK_interp
+      with (L1 := unit_klrel (L_top RR)) (oom1 := @oom_top PFin) (ub1 := @ub_top PInf);
+      unit_ord; [| | | | exact SIM].
     - auto.
-    - intros Z Z' e f HA. now apply HH.
+    - intros [] Z Z' e f HA. exact (HH _ _ e f HA).
     - intros Z e O. split_top e; try contradiction.
       apply ooms_vis; [exact I | auto].
     - intros Z e U. split_top e; try contradiction.
@@ -485,12 +500,13 @@ Section I2F.
     F2I_bot (res_rel2 RR)
       (interp_state stepping_h t σ) (interp_state stepping_h s σ').
   Proof.
-    unfold F2I_top, F2I_bot, stepping_h. intros HH SIM HRs.
-    eapply wsim_interp_state
-      with (L1 := L_top RR) (oom1 := @oom_top PFin) (ub1 := @ub_top PInf) (Rs := Rs);
-      [| | | | exact SIM | exact HRs].
-    - intros x y σ1 σ2 HR HS. split; auto.
-    - intros Z Z' e f σ1 σ2 HA HS. now apply HH.
+    unfold F2I_top, F2I_bot, wsim_unit, stepping_h. intros HH SIM HRs.
+    eapply wsimK_interp_state
+      with (L1 := unit_klrel (L_top RR)) (oom1 := @oom_top PFin) (ub1 := @ub_top PInf)
+           (Rs := fun _ => Rs);
+      unit_ord; [| | | | exact SIM | exact HRs].
+    - intros [] x y σ1 σ2 HR HS. split; auto.
+    - intros [] Z Z' e f σ1 σ2 HA HS. exact (HH _ _ e f σ1 σ2 HA HS).
     - intros Z e σ1 O. split_top e; try contradiction.
       cbn. unfold fused_trigger.
       change (ooms (@oom_bot PFin obsF) (@ang_bot PFin obsF)

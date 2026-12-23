@@ -38,7 +38,8 @@ From Vellvm Require Import
   Theory.I2F.I2FBasics
   Theory.I2F.I2FValues
   Theory.I2F.I2FCanonical
-  Theory.I2F.I2FExp.
+  Theory.I2F.I2FExp
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -163,18 +164,18 @@ Section I2F.
     destruct (@default_dvalue_of_dtyp PInf dt), (@default_dvalue_of_dtyp PFin dt);
       try contradiction; try (inversion HD; fail).
     - apply F2I_top_raise.
-    - unfold F2I_top, raise, trigger_cast'. apply wsim_ub_vis. exact I.
+    - unfold F2I_top, raise, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
     - unfold F2I_top.
-      eapply wsim_Seq_l with (t := Active (Br _ _));
+      eapply wsimK_Seq_l with (t := Active (Br _ _)); unit_ord;
         [constructor; symmetry; apply bind_branch |].
-      eapply wsim_Seq_r with (s := Active (Br _ _));
+      eapply wsimK_Seq_r with (s := Active (Br _ _)); unit_ord;
         [constructor; symmetry; apply bind_branch |].
-      apply wsim_br_l. intros v.
+      apply wsimK_br_l; unit_ord. intros v.
       destruct (draw_ok dt v) eqn:OK.
       + destruct (F2I_dvalue_total v) as [w HW].
-        eapply wsim_br_r with (x := w).
-        rewrite (I2F_draw_ok dt HW OK). apply wsim_ret. exact HW.
-      + apply wsim_stuck_Seq. reflexivity.
+        eapply wsimK_br_r with (x := w); unit_ord.
+        rewrite (I2F_draw_ok dt HW OK). apply wsimK_ret; unit_ord. exact HW.
+      + apply wsimK_stuck_Seq; unit_ord. reflexivity.
   Qed.
 
   (** ** [freeze] *)

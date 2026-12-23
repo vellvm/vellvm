@@ -19,8 +19,9 @@ For every program, with no hypothesis (`I2FTopLevel.v`):
   theorem after `interpreter_gen_refines` (the interpreter resolves the
   choices of its model).
 
-"Refines" is the weak, divergence-sensitive simulation `wsim` of the
-ctrees library, with the finite side as the target: the finite program
+"Refines" is the weak, divergence-sensitive simulation indexed by a
+world (`wsimK`, `Theory/WSimK/`) at the world `unit`, where it is
+`wsim` of the ctrees library, with the finite side as the target: the finite program
 may run out of memory at any point (the cut of the target), the
 infinite one may have undefined behaviour (the cut of the source), and
 otherwise events, answers and results are related by the injection of

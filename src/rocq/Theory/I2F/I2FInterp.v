@@ -48,7 +48,8 @@ From Vellvm Require Import
   Theory.I2F.I2FValues
   Theory.I2F.I2FMemS
   Theory.I2F.I2FMemory
-  Theory.MemRel.MemRelI2F.
+  Theory.MemRel.MemRelI2F
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -63,24 +64,26 @@ Ltac norm_tree :=
                | progress (cbn beta iota) ].
 
 Ltac norm_l :=
+  unfold wsim_unit;
   match goal with
-  | |- wsim _ _ _ _ _ (Active ?T) _ =>
+  | |- wsimK _ _ _ _ _ _ _ (Active ?T) _ =>
       let EQ := fresh "EQ" in
       eassert (EQ : T ≅ _) by (norm_tree; reflexivity);
-      eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
+      eapply wsimK_Seq_l; unit_ord; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
   end.
 
 Ltac norm_r :=
+  unfold wsim_unit;
   match goal with
-  | |- wsim _ _ _ _ _ _ (Active ?T) =>
+  | |- wsimK _ _ _ _ _ _ _ _ (Active ?T) =>
       let EQ := fresh "EQ" in
       eassert (EQ : T ≅ _) by (norm_tree; reflexivity);
-      eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
+      eapply wsimK_Seq_r; unit_ord; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
   end.
 
 (* both sides fail *)
 Ltac raise_both :=
-  apply wsim_event; cbn; auto; try exact I; intros [].
+  apply wsimK_event; unit_ord; cbn; auto; try exact I; intros [].
 
 Section I2F.
   Variable dl : data_layout.
@@ -95,7 +98,7 @@ Section I2F.
 
   Lemma F2I_bot_ret {X Y} (RR : rel X Y) x y :
     RR x y -> F2I_bot (dl := dl) RR (Ret x) (Ret y).
-  Proof. intros HR. apply wsim_ret. exact HR. Qed.
+  Proof. intros HR. apply wsimK_ret; unit_ord. exact HR. Qed.
 
   Lemma F2I_bot_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
     (t : @MCFGmodel PF ObF X) (s : @MCFGmodel PI ObI Y)
@@ -105,7 +108,7 @@ Section I2F.
     F2I_bot (dl := dl) RR (CTree.bind t k) (CTree.bind s k').
   Proof.
     intros HT HK. unfold F2I_bot.
-    eapply wsim_bind with (SS := SS); [exact HK | exact HT].
+    unit_bind SS; [intros [] x y HS; now apply HK | exact HT].
   Qed.
 
   Lemma F2I_bot_raise {X Y} (RR : rel X Y) s s' :
@@ -113,7 +116,7 @@ Section I2F.
       (raise (E := @MCFGEmodel PF ObF) (B := @ModelB PF) FK_unclassified s)
       (raise (E := @MCFGEmodel PI ObI) (B := @ModelB PI) FK_unclassified s').
   Proof.
-    unfold raise, trigger_cast'. apply wsim_event; auto; try exact I; intros [].
+    unfold raise, trigger_cast'. apply wsimK_event; unit_ord; auto; try exact I; intros [].
   Qed.
 
   (** ** The states of the interpreter *)
@@ -173,7 +176,7 @@ Section I2F.
     - destruct H as [-> Hdv].
       unfold fused_global, on_genv, handle_global_debug, handle_global,
         update_globals_ref, F2I_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
+      norm_l. norm_r. apply wsimK_ret; unit_ord.
       split; [constructor; cbn; auto; apply RM_Refine_add; auto | exact I].
     - subst.
       unfold fused_global, on_genv, handle_global_debug, handle_global,
@@ -181,7 +184,7 @@ Section I2F.
       pose proof (RM_Refine_lookup _ _ _ Hgenv x') as Hlk.
       unfold rid_lookup in Hlk. inversion Hlk as [| v' v Hv E1 E2]; norm_l; norm_r.
       + raise_both.
-      + apply wsim_ret. split; [constructor; cbn; auto | exact Hv].
+      + apply wsimK_ret; unit_ord. split; [constructor; cbn; auto | exact Hv].
   Qed.
 
   (** ** Locals and the stack *)
@@ -199,7 +202,7 @@ Section I2F.
     - destruct H as (-> & -> & Hdv).
       unfold fused_local, on_ls, handle_local_stack, handle_local_debug, handle_local,
         update_locals_ref, F2I_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
+      norm_l. norm_r. apply wsimK_ret; unit_ord.
       split; [| exact I].
       constructor; cbn; auto. constructor; cbn; auto. apply RM_Refine_add; auto.
       split; auto.
@@ -214,7 +217,7 @@ Section I2F.
         destruct t' as [t |]; [destruct t0' as [t0' |]; [destruct (dtyp_eqb t t0') |] |];
           norm_l; norm_r;
           first [ raise_both
-                | apply wsim_ret; split; [| exact Hv];
+                | apply wsimK_ret; unit_ord; split; [| exact Hv];
                   constructor; cbn; auto; constructor; cbn; auto ].
   Qed.
 
@@ -241,22 +244,22 @@ Section I2F.
     destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
     destruct e as [args | | x |]; destruct f as [args' | | x' |]; cbn in H; try contradiction.
     - unfold fused_stack, on_ls, handle_stack, F2I_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
+      norm_l. norm_r. apply wsimK_ret; unit_ord.
       split; [| exact I].
       constructor; cbn; auto.
       constructor; cbn; auto. apply I2F_env_args. exact H.
     - unfold fused_stack, on_ls, handle_stack, F2I_bot. cbn.
       destruct Hstack as [| fr1 fr2 stk1 stk2 Hfr Hstk]; norm_l; norm_r.
       + raise_both.
-      + apply wsim_ret. split; [| exact I]. constructor; cbn; auto.
+      + apply wsimK_ret; unit_ord. split; [| exact I]. constructor; cbn; auto.
     - destruct Hframe as [Hvars Hexc Hloc].
       unfold fused_stack, on_ls, handle_stack, F2I_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
+      norm_l. norm_r. apply wsimK_ret; unit_ord.
       split; [| exact I].
       constructor; cbn; auto. constructor; cbn; auto.
     - destruct Hframe as [Hvars Hexc Hloc].
       unfold fused_stack, on_ls, handle_stack, F2I_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
+      norm_l. norm_r. apply wsimK_ret; unit_ord.
       split; [| exact Hexc].
       constructor; cbn; auto. constructor; cbn; auto.
   Qed.
@@ -313,8 +316,9 @@ Section I2F.
   Proof.
     intros H HS TOT.
     eapply F2I_bot_bind with (SS := @ans_bot dl OR _ _ (inr1 e) (inr1 f)).
-    - unfold CTree.trigger, F2I_bot. apply wsim_event; auto.
-      intros x y Hxy. apply wsim_ret. exact Hxy.
+    - unfold CTree.trigger, F2I_bot. apply wsimK_event; unit_ord; auto.
+      + intros x. destruct (TOT x) as [y Hy]. exists y, tt. exact Hy.
+      + intros x y [] Hxy. apply wsimK_ret; unit_ord. exact Hxy.
     - intros x y Hxy. apply F2I_bot_ret. split; auto.
   Qed.
 
@@ -334,29 +338,29 @@ Section I2F.
     - destruct H as (_ & <- & HF & HA). unfold fused_ext.
       eapply F2I_bot_bind
         with (SS := fun a b => obs_rel (fst a) (fst b) /\ F2I_dvalue (dl := dl) (snd a) (snd b)).
-      + unfold CTree.trigger, F2I_bot. apply wsim_event.
+      + unfold CTree.trigger, F2I_bot. apply wsimK_event; unit_ord.
         * cbn. split; [apply obs_rel_get; exact HS | auto].
         * intros [].
         * intros [].
         * intros [o1 v1].
           destruct (obs_rel_total o1) as [o2 Ho].
           destruct (F2I_dvalue_total (dl := dl) v1) as [v2 Hv].
-          exists (o2, v2). cbn. auto.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
+          exists (o2, v2), tt. cbn. auto.
+        * intros x y [] Hxy. apply wsimK_ret; unit_ord. exact Hxy.
       + intros [o1 v1] [o2 v2] [Ho Hv]. cbn in Ho, Hv. apply F2I_bot_ret.
         split; cbn; [| split; [exact I | exact Hv]].
         unfold fused_put. cbn. rewrite !pair_eta_let. apply obs_rel_put; assumption.
     - subst. unfold fused_ext.
       eapply F2I_bot_bind with (SS := fun _ _ : unit => True).
-      + unfold CTree.trigger, F2I_bot. apply wsim_event; cbn; auto.
-        * intros _. exists tt. exact I.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
+      + unfold CTree.trigger, F2I_bot. apply wsimK_event; unit_ord; cbn; auto.
+        * intros _. exists tt, tt. exact I.
+        * intros x y [] Hxy. apply wsimK_ret; unit_ord. exact Hxy.
       + intros x y Hxy. apply F2I_bot_ret. split; cbn; auto.
     - subst. unfold fused_ext.
       eapply F2I_bot_bind with (SS := fun _ _ : unit => True).
-      + unfold CTree.trigger, F2I_bot. apply wsim_event; cbn; auto.
-        * intros _. exists tt. exact I.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
+      + unfold CTree.trigger, F2I_bot. apply wsimK_event; unit_ord; cbn; auto.
+        * intros _. exists tt, tt. exact I.
+        * intros x y [] Hxy. apply wsimK_ret; unit_ord. exact Hxy.
       + intros x y Hxy. apply F2I_bot_ret. split; cbn; auto.
   Qed.
 

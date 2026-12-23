@@ -40,7 +40,8 @@ From Vellvm Require Import
   Semantics.Denotation
   Semantics.InterpretationStack
   Theory.Refinement.InterpRefinement
-  Theory.I2F.I2FRelations.
+  Theory.I2F.I2FRelations
+  Theory.WSimK.WSimK.
 
 Import ListNotations.
 
@@ -121,7 +122,7 @@ Section I2F.
 
   Lemma F2I_cfg_ret {X Y} (RR : rel X Y) x y :
     RR x y -> F2I_cfg (dl := dl) RR (Ret x) (Ret y).
-  Proof. intros HR. apply wsim_ret. exact HR. Qed.
+  Proof. intros HR. apply wsimK_ret; unit_ord. exact HR. Qed.
 
   Lemma F2I_cfg_bind {X Y X' Y'} (SS : rel X Y) (RR : rel X' Y')
     (t : @CFGtop PF X) (s : @CFGtop PI Y)
@@ -131,13 +132,13 @@ Section I2F.
     F2I_cfg (dl := dl) RR (CTree.bind t k) (CTree.bind s k').
   Proof.
     intros HT HK. unfold F2I_cfg.
-    eapply wsim_bind with (SS := SS); [exact HK | exact HT].
+    unit_bind SS; [intros [] x y HS; now apply HK | exact HT].
   Qed.
 
   (* a silent step on either side, or both *)
   Lemma F2I_cfg_step {X Y} (RR : rel X Y) (t : @CFGtop PF X) (s : @CFGtop PI Y) :
     F2I_cfg (dl := dl) RR t s -> F2I_cfg (dl := dl) RR (Step t) (Step s).
-  Proof. apply wsim_step. Qed.
+  Proof. apply wsimK_step; unit_ord. Qed.
 
   (* an event that both sides ask *)
   Lemma F2I_cfg_vis {X Y A B} (RR : rel X Y)
@@ -148,7 +149,9 @@ Section I2F.
     (forall x y, Rrcv (L_cfg dl RR) e f x y -> F2I_cfg (dl := dl) RR (k x) (k' y)) ->
     F2I_cfg (dl := dl) RR (Vis e k) (Vis f k').
   Proof.
-    intros HA EX HK. apply wsim_event; auto.
+    intros HA EX HK. apply wsimK_event; unit_ord; auto.
+    - intros x. destruct (EX x) as [y H]. exists y, tt. exact H.
+    - intros x y [] H. now apply HK.
   Qed.
 
   Lemma F2I_cfg_trigger {A B} (e : @CFGEtop PF A) (f : @CFGEtop PI B) :
@@ -167,9 +170,9 @@ Section I2F.
   Proof.
     intros [y x HR | s m | s m | m s]; cbn.
     - apply F2I_cfg_ret. exact HR.
-    - unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I.
-    - unfold raise, trigger_cast'. apply wsim_ub_vis. exact I.
-    - unfold raiseOOM, trigger_cast'. apply wsim_oom; [exact I | intros []].
+    - unfold raiseUB, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
+    - unfold raise, trigger_cast'. apply wsimK_ub_vis; unit_ord. exact I.
+    - unfold raiseOOM, trigger_cast'. apply wsimK_oom; unit_ord; [exact I | intros []].
   Qed.
 
 End I2F.
