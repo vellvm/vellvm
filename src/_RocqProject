@@ -110,6 +110,9 @@
 ./rocq/Theory/WSimK/WSimK.v
 ./rocq/Theory/WSimK/WSimKInterp.v
 ./rocq/Theory/WSimK/WSimKTranslate.v
+./rocq/Theory/WSimK/WSimKRec.v
+./rocq/Theory/WSimK/WSimKCatch.v
+./rocq/Theory/WSimK/WSimKIter.v
 ./rocq/Theory/EOURel.v
 ./rocq/Theory/ValueRefinement.v
 ./rocq/Theory/OperationFailure.v
