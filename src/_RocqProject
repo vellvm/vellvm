@@ -143,6 +143,7 @@
 ./rocq/Theory/RefTotalK.v
 ./rocq/Theory/FreezeMonotoneK.v
 ./rocq/Theory/ExpMonotoneK.v
+./rocq/Theory/InstrMonotoneK.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
