@@ -335,7 +335,7 @@ Section MemIntrinsics.
   Proof. destruct (to_base_cases vs) as [[e ->] | (bs & -> & _)]; cbn; apply MR_err. Qed.
 
   Lemma ret_same t (x : dvalue) : ret_to RP t (inr x) (inr x).
-  Proof. cbn. right. reflexivity. Qed.
+  Proof. cbn. split; [apply dvalue_refine_refl, ptr_refine_refl | auto]. Qed.
 
   Ltac sig_inv SG :=
     do 60 (first

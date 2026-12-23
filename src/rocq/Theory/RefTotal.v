@@ -1,11 +1,9 @@
-(** Every value of the target answers for one of
-    the source.
+(** * Every value of the target answers for one of the source
 
-    The tree layer asks, at every event that is left in the tree, that
-    an answer to the target has a related answer to the source in a
-    later world.  That was a hypothesis of each of its files
-    ([ref_total]).  It is a theorem here ([ref_totalK]), from the law of
-    the world on pointers ([RG_total], World.v). *)
+    The proofs on trees ask, at every event that is left in the tree,
+    that an answer to the target has a related answer to the source in
+    a later world.  That is a theorem here ([ref_totalK]), from the law
+    of the world on pointers ([RG_total], Theory/World.v). *)
 
 From Stdlib Require Import Program.Equality List String ZArith Lia.
 
@@ -26,10 +24,10 @@ From Vellvm Require Import
 From Vellvm Require Import Theory.FreezeFacts Theory.MemoryBytesFacts Semantics.MemoryBytes.
 
 From Vellvm Require Import Theory.WSimK.WSimK Theory.WSimK.WSimKTranslate.
-From Vellvm Require Import Theory.World Theory.DenotationRelationsK.
+From Vellvm Require Import Theory.World Theory.DenotationRelations.
 
 Import ListNotations.
-From Vellvm Require Import Theory.DenotationRulesK.
+From Vellvm Require Import Theory.DenotationRules.
 Section RefTotal.
   Context {Pa : Params}.
   Variable K : world.

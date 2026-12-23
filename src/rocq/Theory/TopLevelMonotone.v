@@ -1,10 +1,9 @@
-(** The top level is monotone, at the simulation
-    indexed by a world.
+(** * The top level is monotone
 
-    The port of Theory/TopLevelMonotone.v: the initialization of a
+    At the simulation indexed by a world: the initialization of a
     program and the table of its functions, at the signature of the
     denotation ([denote_vellvm_monoK]), with the library functions;
-    then the model ([model_monoK]), under what HandlersMonotoneK.v
+    then the model ([model_monoK]), under what Theory/HandlersMonotone.v
     asks of the world.
 
     An allocation answers the two sides with two related addresses, so
@@ -29,7 +28,7 @@ From Vellvm Require Import
   Theory.DenotationRelations Theory.DenotationRules Theory.ExpMonotone Theory.InstrMonotone.
 
 From Vellvm Require Import Theory.WSimK.WSimK Theory.WSimK.WSimKRec Theory.WSimK.WSimKCatch Theory.WSimK.WSimKIter.
-From Vellvm Require Import Theory.World Theory.DenotationRelationsK Theory.DenotationRulesK Theory.FreezeMonotoneK Theory.ExpMonotoneK Theory.InstrMonotoneK Theory.IntrinsicsMonotoneK Theory.HandlersMonotoneK.
+From Vellvm Require Import Theory.World Theory.DenotationRelations Theory.DenotationRules Theory.FreezeMonotone Theory.ExpMonotone Theory.InstrMonotone Theory.IntrinsicsMonotone Theory.HandlersMonotone.
 
 Import ListNotations.
 
@@ -53,7 +52,7 @@ Proof.
   - rewrite <- HL. exact (Forall2_length F).
 Qed.
 
-From Vellvm Require Import Theory.RefTotalK.
+From Vellvm Require Import Theory.RefTotal.
 Section TopLevelK.
   Context {Pa : Params}.
   Variable K : world.
@@ -571,7 +570,7 @@ End TopLevelK.
     arguments that refine there: the final states are related in a
     later world, and so are the results.  The relation on memories,
     the relation on external calls after interpretation, and the
-    monotonicity of their handlers are those HandlersMonotoneK.v asks
+    monotonicity of their handlers are those HandlersMonotone.v asks
     of the world. *)
 Section ModelK.
   Context {Pa : Params} {Ob : ExtObs}.

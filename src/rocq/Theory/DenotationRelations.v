@@ -3,8 +3,16 @@
     The same program on both sides, in one model.  The target's values
     refine the source's ([dvalue_refine]): a value of the target may
     stand where the source has poison.  This file has the relations on
-    events and their answers, packaged as label relations for [wsim], as
-    [Theory/I2F/I2FRelations.v] does for the two models.
+    events and their answers, family by family, over a relation [RP]
+    on pointers and a relation [RG] that says two pointers name one
+    object.  Theory/World.v gives the two at a world, and
+    Theory/DenotationRules.v packages the relations of this file as
+    the label relation of the simulation indexed by a world.
+
+    No relation says "the two answers are the same value": with a
+    world the two sides do not have the same pointers.  An answer of
+    the target refines the source's and is of the type if the source's
+    is ([ref_to]).
 
     Every relation has the target first. *)
 
@@ -41,27 +49,9 @@ Section Relations.
   (* at a type: both sides are values of it *)
   Definition vat (t : dtyp) : dvalue -> dvalue -> Prop := dvalue_refine_at RP t.
 
-  (** The relation on the answers of events.  A simulation asks, for
-      every answer of the target, a related answer of the source, so the
-      relation on answers has to be total on the target's side, and
-      [vat t] is not.  What is total: the two answers are related at the
-      type, or they are the same value.  The second is for an answer
-      that is not of the type: what the denotation computes from it is
-      then the same on both sides, and where it tests the answer against
-      the type ([assert_typed]) both sides fail. *)
-  Definition ref_to (t : dtyp) (v' v : dvalue) : Prop :=
-    vat t v' v \/ v' = v.
-
-  Definition ref_opt (top : option dtyp) : dvalue -> dvalue -> Prop :=
-    match top with
-    | Some t => ref_to t
-    | None => vref
-    end.
-
   (** What the test of a value against a type ([assert_typed]) needs of
       the two values: the target's refines the source's, and is of the
-      type if the source's is.  An answer has it ([ref_to_test]), and so
-      has a literal that is not built in canonical form, where the
+      type if the source's is.  A literal has it that is not built in canonical form, where the
       source's may fail the test and the target's pass. *)
   Definition test_at (t : dtyp) (v' v : dvalue) : Prop :=
     vref v' v /\ (dvalue_has_dtyp v t -> dvalue_has_dtyp v' t).
@@ -72,10 +62,36 @@ Section Relations.
     | None => vref
     end.
 
-  (* A global holds an address: it is written with what an allocation
-     answers, and [used_at] lets it be used at the type of pointers
-     only, or at none. *)
-  Definition gref : dvalue -> dvalue -> Prop := ref_to (DTYPE_Base DTYPE_Pointer).
+  (** The relation on the answers of events.  A simulation asks, for
+      every answer of the target, a related answer of the source, so the
+      relation on answers has to be total on the target's side, and
+      [vat t] is not: an answer need not be of the type.  What is total
+      (Theory/RefTotal.v): the target's value refines the source's, and
+      is of the type if the source's is.  That is what the test of a
+      value against a type ([assert_typed]) needs of the two values
+      ([test_at]): where the source's passes the target's does, and the
+      two are then related at the type. *)
+  Definition ref_to (t : dtyp) : dvalue -> dvalue -> Prop := test_at t.
+
+  Definition ref_opt (top : option dtyp) : dvalue -> dvalue -> Prop :=
+    match top with
+    | Some t => ref_to t
+    | None => vref
+    end.
+
+  (** [RG] relates two pointers that name one object (Theory/World.v). *)
+  Variable RG : ptr -> ptr -> Prop.
+
+  (* The pointer that names an object: what an allocation answers, what
+     the table of globals holds, and what sealing asks.  The target's
+     refines the source's, and where both are pointers they name one
+     object.  A global holds such a pointer: it is written with what an
+     allocation answers, and [used_at] lets it be used at the type of
+     pointers only, or at none. *)
+  Definition gref (v' v : dvalue) : Prop :=
+    ref_to (DTYPE_Base DTYPE_Pointer) v' v
+    /\ forall p' p, v' = DVALUE_Base (DVALUE_Pointer p') -> v = DVALUE_Base (DVALUE_Pointer p) ->
+               RG p' p.
 
   (** The result of an expression: at the type it is used at; an
       operation used at no type, at the type of its result. *)
@@ -136,8 +152,7 @@ Section Relations.
     end.
 
   (* C26: an external call is asked on arguments that refine, at
-     observations related by [Ro]; it is answered the same on both
-     sides. *)
+     observations related by [Ro]. *)
   Definition ask_ExternalCall {O} (Ro : O -> O -> Prop) [A B]
     (e : ExternalCallE O A) (f : ExternalCallE O B) : Prop :=
     match e, f with
@@ -148,7 +163,22 @@ Section Relations.
     | _, _ => False
     end.
 
+  (* what an external call answers: as any answer, at the type of the result *)
   Definition ans_ExternalCall {O} [A B]
+    (e : ExternalCallE O A) (f : ExternalCallE O B) : A -> B -> Prop :=
+    match e in ExternalCallE _ A, f in ExternalCallE _ B return A -> B -> Prop with
+    | ExternalCall _ t _ _, ExternalCall _ _ _ _ =>
+        fun a b => fst a = fst b /\ ref_to t (snd a) (snd b)
+    | IO_stdout _, IO_stdout _ => fun _ _ => True
+    | IO_stderr _, IO_stderr _ => fun _ _ => True
+    | _, _ => fun _ _ => False
+    end.
+
+  (* The answer that is the same on both sides: after the
+     interpretation, where the pointers of the two sides are related by
+     [ptr_refine] and there is no world ([L_bot],
+     Theory/ModelMonotone.v). *)
+  Definition ans_ExternalCall_same {O} [A B]
     (e : ExternalCallE O A) (f : ExternalCallE O B) : A -> B -> Prop :=
     match e in ExternalCallE _ A, f in ExternalCallE _ B return A -> B -> Prop with
     | ExternalCall _ _ _ _, ExternalCall _ _ _ _ => Logic.eq
@@ -223,23 +253,24 @@ Section Relations.
      A value that is converted is at the type of the event, and so is
      the address that a bounds check is handed, which it gives back;
      where the indices of a bounds check differ, the source's address is
-     poison already.  A value that is stored is at the type of the
-     event, or is one value on both sides: the initial value of a
-     global at a type that has no values is not at its type. *)
+     poison already. *)
   Definition ask_Memory [A B] (e : MemoryE A) (f : MemoryE B) : Prop :=
     match e, f with
     | MemPush, MemPush => True
     | MemPop, MemPop => True
     | Alloca k1 t1 n1 al1, Alloca k2 t2 n2 al2 => k1 = k2 /\ t1 = t2 /\ n1 = n2 /\ al1 = al2
     | Load t1 a1, Load t2 a2 => t1 = t2 /\ vref a1 a2
-    | Store t1 a1 v1, Store t2 a2 v2 => t1 = t2 /\ vref a1 a2 /\ ref_to t1 v1 v2
+    (* what is stored is of the type on the two sides: the denotation
+       tests what it stores (notes/series-x-design-log.md, entry 14) *)
+    | Store t1 a1 v1, Store t2 a2 v2 => t1 = t2 /\ vref a1 a2 /\ vat t1 v1 v2
     | Conv c1 tf1 v1 tt1, Conv c2 tf2 v2 tt2 =>
         c1 = c2 /\ tf1 = tf2 /\ vat tf1 v1 v2 /\ tt1 = tt2
     | InBounds t1 a1 vs1 r1, InBounds t2 a2 vs2 r2 =>
         t1 = t2 /\ vat (DTYPE_Base DTYPE_Pointer) r1 r2
         /\ ((vref a1 a2 /\ a2 <> DVALUE_Base DVALUE_Poison /\ vs1 = vs2)
             \/ r2 = DVALUE_Base DVALUE_Poison)
-    | Seal a1, Seal a2 => vref a1 a2
+    (* a global is sealed through the pointer its allocation gave *)
+    | Seal a1, Seal a2 => gref a1 a2
     | Callee a1, Callee a2 => vref a1 a2
     | _, _ => False
     end.
@@ -247,13 +278,13 @@ Section Relations.
   (* A value that the memory answers with is asked at its type: what is
      loaded is written to a local as it is, and what is converted and
      what a bounds check answers is tested by the denotation, on both
-     sides.  An allocation is answered the same on both sides: the two
-     memories have the same objects at the same addresses. *)
+     sides.  An allocation answers an address on each side: the two
+     name one object. *)
   Definition ans_Memory [A B] (e : MemoryE A) (f : MemoryE B) : A -> B -> Prop :=
     match e in MemoryE A, f in MemoryE B return A -> B -> Prop with
     | MemPush, MemPush => fun _ _ => True
     | MemPop, MemPop => fun _ _ => True
-    | Alloca _ _ _ _, Alloca _ _ _ _ => @Logic.eq dvalue
+    | Alloca _ _ _ _, Alloca _ _ _ _ => gref
     | Load t _, Load _ _ => ref_to t
     | Store _ _ _, Store _ _ _ => fun _ _ => True
     | Conv _ _ _ t, Conv _ _ _ _ => ref_to t
@@ -275,7 +306,7 @@ Section Relations.
   Definition ans_none {E F : Type -> Type} [A B] (e : E A) (f : F B) : A -> B -> Prop :=
     fun _ _ => False.
 
-  (** ** The two signatures of the denotation *)
+  (** ** The signature of the denotation *)
 
   Definition Ro_top : unit -> unit -> Prop := fun _ _ => True.
 
@@ -300,23 +331,39 @@ Section Relations.
                         (sum_rcv (@ans_none UBE UBE)
                            (@ans_none FailureE FailureE)))))))).
 
-  Definition L_top {X Y} (RR : rel X Y) : lrel MCFGEtop MCFGEtop X Y :=
-    ext_lrel ask_top ans_top RR.
-
-  Definition L_cfg {X Y} (RR : rel X Y) : lrel CFGEtop CFGEtop X Y :=
-    sum_lrel ask_Call ans_Call ask_top ans_top RR.
-
-  (** ** The refinements: [refine_top] and [refine_cfg] at these labels *)
-  Definition mono_top {X Y} (RR : rel X Y) (t : MCFGtop X) (s : MCFGtop Y) : Prop :=
-    wsim (L_top RR) oom_top ub_top (@no_ang _) (@no_ang _) (Active t) (Active s).
-
-  Definition mono_cfg {X Y} (RR : rel X Y) (t : CFGtop X) (s : CFGtop Y) : Prop :=
-    wsim (L_cfg RR) (ext_oom oom_top) (ext_ub ub_top) (@no_ang _) (@no_ang _)
-      (Active t) (Active s).
+  (** ** First facts *)
 
   Lemma vat_vref t v' v : vat t v' v -> vref v' v.
   Proof. now intros (R & _). Qed.
 
   Lemma res_at_vref ot v' v : res_at ot v' v -> vref v' v.
   Proof. destruct ot; [apply vat_vref | auto]. Qed.
+
+  Lemma vat_ref_to t v' v : vat t v' v -> ref_to t v' v.
+  Proof. intros (R & T' & _). split; auto. Qed.
+
+  Lemma ref_to_vref t v' v : ref_to t v' v -> vref v' v.
+  Proof. now intros [H _]. Qed.
+
+  (* where the source's answer is of the type, the two are related at it *)
+  Lemma ref_to_vat t v' v : ref_to t v' v -> dvalue_has_dtyp v t -> vat t v' v.
+  Proof. intros [R H] T. repeat split; auto. Qed.
+
+  Lemma ref_to_test t v' v : ref_to t v' v -> test_at t v' v.
+  Proof. auto. Qed.
+
+  Lemma ref_opt_test top v' v : ref_opt top v' v -> test_opt top v' v.
+  Proof. destruct top; auto. Qed.
+
+  Lemma gref_ref_to v' v : gref v' v -> ref_to (DTYPE_Base DTYPE_Pointer) v' v.
+  Proof. now intros [H _]. Qed.
+
+  (* a global, at the type of pointers or at none *)
+  Lemma gref_opt top v' v :
+    match top with Some t => dtyp_eqb t (DTYPE_Base DTYPE_Pointer) = true | None => True end ->
+    gref v' v -> ref_opt top v' v.
+  Proof.
+    intros U [H _]. destruct top as [t |]; [| exact (ref_to_vref H)].
+    apply dtyp_eqb_eq in U. now subst.
+  Qed.
 End Relations.

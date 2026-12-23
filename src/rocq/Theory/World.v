@@ -1,4 +1,4 @@
-(** The world structure.
+(** * The world structure
 
     A world is what the relation between the two sides knows at a moment
     of the run and neither state holds: the answers given to the angel,
@@ -33,7 +33,7 @@ Section Worlds.
       (* every pointer of the target names an object with one of the
          source, which it refines, in a later world *)
       RG_total : forall (w : K) p', exists w' p, ext K w w' /\ RG K w' p' p /\ RP K w' p' p;
-      (* the laws of series V, at each world *)
+      (* what the proofs on values ask of the relation on pointers, at each world *)
       RP_addr : forall (w : K) p' p, RP K w p' p -> ptr_to_int p' = ptr_to_int p;
       RP_int_to_ptr : forall (w : K) p' p z,
           RP K w p' p ->
