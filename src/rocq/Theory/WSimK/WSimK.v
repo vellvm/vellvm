@@ -881,6 +881,78 @@ Section MoreRulesK.
   Qed.
 End MoreRulesK.
 
+(** ** The label relation may grow
+
+    on results and on questions.  On answers the two relations have to
+    agree: the source must be able to receive a related answer, and
+    the simulation goes on from every related answer. *)
+Section LabelsK.
+  Context {E F C D : Type -> Type} {X Y W : Type}.
+  Variable ext : W -> W -> Prop.
+  Variables L1 L2 : @klrel E F X Y W.
+  Variable oom : forall Z, E Z -> Prop.
+  Variable ub : forall Z, F Z -> Prop.
+  Variable angt : forall Z, E Z -> Prop.
+  Variable angs : forall Z, F Z -> Prop.
+
+  Hypothesis sub_RR : forall w x y, KRR L1 w x y -> KRR L2 w x y.
+  Hypothesis sub_ask : forall w A B (e : E A) (f : F B), KRask L1 w e f -> KRask L2 w e f.
+  Hypothesis same_rcv : forall w A B (e : E A) (f : F B) x y w',
+      KRrcv L1 w e f x y w' <-> KRrcv L2 w e f x y w'.
+
+  Lemma at_world_sub w (l : @label E X) (l' : @label F Y) :
+    build_rel (at_world L1 w) l l' -> build_rel (at_world L2 w) l l'.
+  Proof.
+    intros H. destruct H as [| A B e f HR | A B e f x y HR | x y HR].
+    - constructor.
+    - constructor. eapply sub_ask. exact HR.
+    - destruct HR.
+    - constructor. eapply sub_RR. exact HR.
+  Qed.
+
+  Lemma wsFK_labels w (t : S E C X) (s : S F D Y) :
+    wsFK ext L1 oom ub angt angs (wsimK ext L1 oom ub angt angs) w t s ->
+    wsFK ext L2 oom ub angt angs (wsimK ext L1 oom ub angt angs) w t s.
+  Proof.
+    revert w t s.
+    apply (@wsFK_ind' _ _ _ _ _ _ _ ext L1 oom ub angt angs (wsimK ext L1 oom ub angt angs)
+             (fun w t s => wsFK ext L2 oom ub angt angs (wsimK ext L1 oom ub angt angs) w t s)).
+    intros w t s (Hτ & Hv & Ha & Hr).
+    apply wsFK_step. split; [| split; [| split]].
+    - intros t' TR. eapply srun_mono; [| exact (Hτ t' TR)].
+      intros b s' [U | (w' & EX & [[e r] | [wi q]])].
+      + now left.
+      + right. exists w'. split; [exact EX |]. left. split; [exact e | exact r].
+      + right. exists w'. split; [exact EX |]. right. exact q.
+    - intros l t' NT NR NA TR. eapply srun_mono; [| exact (Hv l t' NT NR NA TR)].
+      intros b s1 [U | [o | (w' & l' & s2 & EX & T & HL & NAs & r)]];
+        [now left | right; now left | right; right].
+      exists w', l', s2. split; [exact EX |]. split; [exact T |].
+      split; [apply at_world_sub; exact HL | split; [exact NAs | exact r]].
+    - intros Z e k AN TR. eapply srun_mono; [| exact (Ha Z e k AN TR)].
+      intros b s' [U | (w' & x & EX & [[e' r] | [wi q]])].
+      + now left.
+      + right. exists w', x. split; [exact EX |]. left. split; [exact e' | exact r].
+      + right. exists w', x. split; [exact EX |]. right. exact q.
+    - intros l t' RCV TR.
+      destruct (Hr l t' RCV TR) as [U | [(l' & s2 & w' & T & HL) ALL]]; [now left | right].
+      split.
+      + exists l', s2, w'. split; [exact T |].
+        destruct HL as [A B e f x y w' HR]. constructor. apply same_rcv. exact HR.
+      + intros l'' s3 w'' T' HL'. apply (ALL _ _ w'' T').
+        destruct HL' as [A B e f x y w'' HR]. constructor. apply same_rcv. exact HR.
+  Qed.
+
+  Theorem wsimK_labels w (t : S E C X) (s : S F D Y) :
+    wsimK ext L1 oom ub angt angs w t s -> wsimK ext L2 oom ub angt angs w t s.
+  Proof.
+    revert w t s. unfold wsimK at 2. coinduction R CIH.
+    intros w t s H. cbn.
+    eapply wsFK_mono; [| apply wsFK_labels, wsimK_unfold; exact H].
+    intros ? ? ? ?. now apply CIH.
+  Qed.
+End LabelsK.
+
 (** At the world [unit], with answers related as [L] says, this is [wsim]. *)
 Section Unit.
   Context {E F C D : Type -> Type} {X Y : Type}.
