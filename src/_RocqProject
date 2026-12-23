@@ -145,6 +145,9 @@
 ./rocq/Theory/ImplRefinesModel/HeapObject.v
 ./rocq/Theory/ImplRefinesModel/HandlersLate.v
 ./rocq/Theory/ImplRefinesModel/AngelWorld.v
+./rocq/Theory/ImplRefinesModel/LockstepMemory.v
+./rocq/Theory/ImplRefinesModel/MemoryEventsLate.v
+./rocq/Theory/ImplRefinesModel/IntrinsicsLate.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
