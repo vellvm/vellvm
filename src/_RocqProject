@@ -108,6 +108,8 @@
 ./rocq/Theory/I2F/I2FIntrinsics.v
 ./rocq/Theory/I2F/I2FTopLevel.v
 ./rocq/Theory/WSimK/WSimK.v
+./rocq/Theory/WSimK/WSimKInterp.v
+./rocq/Theory/WSimK/WSimKTranslate.v
 ./rocq/Theory/EOURel.v
 ./rocq/Theory/ValueRefinement.v
 ./rocq/Theory/OperationFailure.v
