@@ -11,6 +11,12 @@ semantics to one another.
   cuts for undefined behaviour and running out of memory) and its rules through the
   interpretation stack (`InterpRefinement.v`); the interpreter refines the model
   (`ExecRefinement.v`, `MemoryExec.v`); examples (`RefinementExamples.v`).
+- `WSimK/`        the simulation indexed by a world (`wsimK`): `wsim` of the ctrees
+  library with a world that grows during a run and that the label relation reads.
+  Its rules, and the theorems about interpretation, translation, recursion, loops
+  and catching that VIR uses (`WSimK.v` and the files named for each); composition
+  (`WSimKTrans.v`); and the way back to `wsim`, with which it coincides at the world
+  `unit` (`WSimKForget.v`).
 - `Progress/`     no program gets stuck: the
   denotation (`DenotationProgress.v`), the interpreter (`ExecProgress.v`,
   `interpreter_progress`).
