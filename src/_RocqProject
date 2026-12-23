@@ -139,6 +139,8 @@
 ./rocq/Theory/TopLevelMonotone.v
 ./rocq/Theory/World.v
 ./rocq/Theory/DenotationRelationsK.v
+./rocq/Theory/DenotationRulesK.v
+./rocq/Theory/RefTotalK.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
