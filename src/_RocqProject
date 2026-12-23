@@ -143,6 +143,7 @@
 ./rocq/Theory/ImplRefinesModel/ProvenanceLaws.v
 ./rocq/Theory/ImplRefinesModel/LateRel.v
 ./rocq/Theory/ImplRefinesModel/HeapObject.v
+./rocq/Theory/ImplRefinesModel/HandlersLate.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
