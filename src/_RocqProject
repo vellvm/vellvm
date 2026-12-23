@@ -140,6 +140,7 @@
 ./rocq/Theory/HandlersMonotone.v
 ./rocq/Theory/TopLevelMonotone.v
 ./rocq/Theory/ModelMonotone.v
+./rocq/Theory/ImplRefinesModel/ProvenanceLaws.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
