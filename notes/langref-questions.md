@@ -336,6 +336,76 @@ first returned the stored 3 and the second poison. Whether the
 verifier of LLVM rejects an operand that is neither an `alloca` nor
 the constant was not checked.
 
+## 9. `getelementptr inbounds` on a pointer made by `inttoptr`
+
+*The sources.* The LangRef, of `inbounds` with an index that is not
+zero: "The base pointer has an *in bounds* address of the allocated
+object that it is based on. This means that it points into that
+allocated object, or to its end." The provenance RFC, as
+`provenance.md` summarizes it: `inttoptr` picks a provenance from the
+exposed set, the choice is angelic, and it "is fixed once the pointer
+is used in a provenance-restricted operation".
+
+*The problem.* The rule of `inbounds` needs the object the base is
+based on, and for a pointer made by `inttoptr` that is the angel's
+choice. Neither source says whether `getelementptr inbounds` is one of
+the operations that fix the choice. The address does not settle it as
+it does for an access. An access is undefined unless the object is at
+the address, so the address names the one object the angel can have
+meant. The base of an `inbounds` may be one past the end of its
+object, and the same address is then the start of a neighbour:
+
+```
+x = alloca i8            ; at address a
+y = alloca i8            ; at address a + 1, say
+ptrtoint x ; ptrtoint y  ; both exposed
+p = inttoptr (a + 1)
+q = getelementptr inbounds i8, p, -1
+```
+
+With `x` chosen, `q` is in bounds; with `y` it is poison. Both objects
+are exposed and nothing at this point tells them apart.
+
+*What Vellvm does.* The two levels differ here, and the difference is
+allowed by the refinement between them and is a loss of fidelity all
+the same.
+
+In the model the angel answers when `inttoptr` runs, so `p` has the
+provenance of one object, or none, and the check is made against it:
+`q` is poison for an answer of `y`, and the program is defined only
+through the answers that survive what follows.
+
+The interpreter defers the angel: `p` gets a provenance variable, and
+the first access through it decides the object. The decision is kept
+in the interpreter's table; the value of `p` keeps the variable. A
+bounds check on a pointer with a variable checks nothing and keeps its
+result, whether the variable is decided or not, so the interpreter
+never answers poison for `inbounds` through a pointer made by
+`inttoptr`. Before the variable is decided it cannot do better. Deciding the variable from the address, as an
+access does, would take `y` in the example, and answer poison where
+the model, with `x`, does not; that would not be a refinement.
+
+So a program that every answer of the angel makes undefined through
+such a poison runs in the interpreter without a complaint. An example
+is the one above with a base that is out of the bounds of every
+exposed object after the step, and a branch on a comparison of `q`.
+The interpreter would have to remember the check and make it when the
+variable is decided; that is not done and was not tried. Once the
+variable is decided the check could consult the table; that is not
+done either, and its soundness is not proved. Steve accepted the loss
+on 2026-12-23. `tests/memory/inbounds-inttoptr-incomplete.ll` records
+it: two programs that are undefined in the model and return 0 in the
+interpreter, before and after an access decides the variable, and the
+same step from the `alloca` itself, where the interpreter reports the
+undefined behaviour.
+
+*Established:* the LangRef was read on 2026-12-22 (line 12895 of the
+clone); the RFC is quoted from `provenance.md` and was not read again.
+The soundness of the interpreter's rule is proved in the drafts of
+series X (`InBounds_late`, `notes/x-draft/AngelWorld.v`; design log,
+entry 21). That the stricter rule is unsound is an argument on paper,
+on the example above; no pair of programs was run.
+
 ## Not ambiguous, but Vellvm departs from it
 
 One place where the LangRef is clear and Vellvm does otherwise on
