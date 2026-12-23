@@ -1,10 +1,7 @@
-(** * The handler of the intrinsics is monotone
+(** * The handler of the intrinsics is monotone: the signatures
 
-    The pass of the intrinsics ([interp_intrinsics]) on trees that are
-    related by [mono_top]: the intrinsics that have a semantics outside
-    the memory model, after [Theory/I2F/I2FIntrinsics.v], which does
-    the same across the two models.
-
+    What the proof that the pass of the intrinsics is monotone
+    (Theory/IntrinsicsMonotoneK.v) uses that says nothing of a world.
     An intrinsic is defined at the types of its signature and fails at
     the others before it looks at an argument ([at_sig]).  At its
     signature it does not fail, and a poison argument makes the result
@@ -37,16 +34,7 @@ Section Intrinsics.
   Hypothesis RP_refl : forall p, RP p p.
 
   Abbreviation vref := (vref RP).
-  Abbreviation vat := (vat RP).
-  Abbreviation ref_to := (ref_to RP).
   Abbreviation targs := (targs RP).
-  Abbreviation ret_to := (ret_to RP).
-  Abbreviation optp := (optp RP).
-  Abbreviation mono_top := (mono_top RP).
-  Abbreviation vref_refl := (@vref_refl _ RP RP_refl).
-
-  Lemma ret_to_refl t (x : exc + dvalue) : ret_to t x x.
-  Proof. destruct x; cbn; [apply vref_refl | now right]. Qed.
 
   Lemma targs_fst a' a : targs a' a -> List.map fst a' = List.map fst a.
   Proof. induction 1 as [| x y l l' [E _] _ IH]; cbn; congruence. Qed.
@@ -100,20 +88,6 @@ Section Intrinsics.
     revert vs'. induction bs as [| b bs IH]; cbn; intros vs' F R; inversion F; subst; [reflexivity |].
     apply andb_prop in R as [Rb Rbs]. f_equal; [| now apply IH].
     eapply dvalue_refine_rigid; eassumption.
-  Qed.
-
-  Lemma pure_base_to_pure_mono (f : pure_base_function) t args' args :
-    base_fn_rigid f ->
-    Forall2 vref args' args ->
-    eou_rel (ret_to t) (pure_base_to_pure f args') (pure_base_to_pure f args).
-  Proof.
-    intros Hf F. unfold pure_base_to_pure.
-    destruct (to_base_spec args) as [[s ->] | (bs & EQ & ->)]; [constructor |].
-    destruct (forallb base_rigid bs) eqn:R.
-    - rewrite (@rigid_same _ _ F R).
-      eapply eou_rel_mono; [| apply eou_rel_refl]. intros ? ? ->. apply ret_to_refl.
-    - apply eou_rel_cut. rewrite EQ. cbn.
-      specialize (Hf bs R). destruct (f bs); cbn in *; auto; contradiction.
   Qed.
 
   Lemma llvm_throw_rigid : base_fn_rigid llvm_vellvm_internal_throw.
@@ -177,44 +151,6 @@ Section Intrinsics.
            /\ (existsb is_iv_poison ivs = false ->
                exists r, f t ivs = Some r /\ dvalue_has_dtyp (ires_to_dvalue r) t).
 
-  (* a function at its signature: the two sides are asked at the same
-     types *)
-  Lemma at_sig_mono sg (f : pure_function) t args' args :
-    targs args' args ->
-    (sg t (List.map fst args) = true ->
-     eou_rel (ret_to t) (f (List.map snd args')) (f (List.map snd args))) ->
-    eou_rel (ret_to t)
-      (at_sig sg t (List.map fst args') f (List.map snd args'))
-      (at_sig sg t (List.map fst args) f (List.map snd args)).
-  Proof.
-    intros A H. unfold at_sig. rewrite (targs_fst A).
-    destruct (sg t (List.map fst args)); [auto | constructor].
-  Qed.
-
-  Lemma llvm_int_intrinsic_mono sg f t args' args :
-    sig_sound sg f ->
-    targs args' args ->
-    sg t (List.map fst args) = true ->
-    eou_rel (ret_to t)
-      (llvm_int_intrinsic f t (List.map snd args')) (llvm_int_intrinsic f t (List.map snd args)).
-  Proof.
-    intros S A SG.
-    destruct (S t args SG (targs_typed A)) as (NE & ivs & EQ & R).
-    rewrite <- (targs_fst A) in SG.
-    destruct (S t args' SG (targs_typed' A)) as (_ & ivs' & EQ' & R').
-    assert (TP : dvalue_has_dtyp (DVALUE_Base DVALUE_Poison) t) by now constructor.
-    unfold llvm_int_intrinsic. rewrite EQ.
-    destruct (existsb is_iv_poison ivs) eqn:P.
-    - (* the source answers poison *)
-      rewrite EQ'. destruct (existsb is_iv_poison ivs') eqn:P'.
-      + constructor. apply ret_to_refl.
-      + destruct (R' eq_refl) as (r & -> & T). constructor. cbn. left.
-        repeat split; auto. constructor.
-    - (* no poison in the source: the same arguments *)
-      rewrite (dvalues_to_ivals_mono (targs_snd A) EQ P), P.
-      eapply eou_rel_mono; [| apply eou_rel_refl]. intros ? ? ->. apply ret_to_refl.
-  Qed.
-
   (** The same for a function on base values, at floating-point
       types: the arguments are base values, the function answers with
       a value of the result type, and with poison where an argument is
@@ -232,27 +168,6 @@ Section Intrinsics.
   Lemma to_base_map bs :
     map_monad dvalue_to_dvalue_base (List.map DVALUE_Base bs) = raise_ret bs.
   Proof. induction bs as [| b bs IH]; cbn; [reflexivity | now rewrite IH]. Qed.
-
-  Lemma pure_base_sound_mono sg f t args' args :
-    base_sound sg f ->
-    targs args' args ->
-    sg t (List.map fst args) = true ->
-    eou_rel (ret_to t)
-      (pure_base_to_pure f (List.map snd args')) (pure_base_to_pure f (List.map snd args)).
-  Proof.
-    intros S A SG. pose proof (targs_snd A) as F.
-    destruct (S t args SG (targs_typed A)) as (bs & r & EQ & FR & T & P).
-    rewrite <- (targs_fst A) in SG.
-    destruct (S t args' SG (targs_typed' A)) as (bs' & r' & EQ' & FR' & T' & _).
-    destruct (forallb base_rigid bs) eqn:R.
-    - destruct (to_base_spec (List.map snd args)) as [[s E] | (bs0 & E & EM)];
-        rewrite E in EQ; [discriminate | injection EQ as ->].
-      rewrite EM in F |- *. rewrite (@rigid_same _ _ F R).
-      eapply eou_rel_mono; [| apply eou_rel_refl]. intros ? ? ->. apply ret_to_refl.
-    - unfold pure_base_to_pure. rewrite EQ, EQ'. cbn.
-      specialize (P eq_refl); subst r. rewrite FR, FR'. constructor. cbn. left.
-      repeat split; auto. constructor.
-  Qed.
 
   (** ** The signatures are sound *)
 
@@ -536,200 +451,6 @@ Section Intrinsics.
     intros t args SG T. unfold sig_fp_binary in SG.
     destruct (sig_fp t) as [k |] eqn:K; [| discriminate].
     fp_args SG args. typed_args. fp_shapes; fp_done K.
-  Qed.
-
-  (** ** [va_start], [va_copy], [va_end] *)
-
-  Abbreviation Ev := (@MCFGEtop Pa).
-  Abbreviation Br := (@DrawB Pa).
-
-  Lemma top_load dt a' a :
-    vref a' a ->
-    mono_top (ref_to dt) (load (E := Ev) (B := Br) dt a') (load (E := Ev) (B := Br) dt a).
-  Proof.
-    intros H. unfold load, CTree.trigger. apply mono_top_event; cbn; auto.
-    intros x; exists x; now right.
-  Qed.
-
-  Lemma top_store dt a' a v' v :
-    vref a' a -> vat dt v' v ->
-    mono_top unit_rel (store (E := Ev) (B := Br) dt a' v') (store (E := Ev) (B := Br) dt a v).
-  Proof.
-    intros H H'. unfold store, CTree.trigger. apply mono_top_event; cbn; auto.
-    - repeat split; auto. now left.
-    - intros; exists tt; auto.
-  Qed.
-
-  Lemma top_ub {X Y} (RR : rel X Y) (t : MCFGtop X) s :
-    mono_top RR t (raiseUB (E := Ev) (B := Br) s).
-  Proof. unfold raiseUB, trigger_cast'. apply wsim_ub_vis. exact I. Qed.
-
-  Lemma ret_none t :
-    mono_top (ret_to t) (Ret (inr (DVALUE_Base DVALUE_None)) : MCFGtop (dvalue + dvalue))
-                        (Ret (inr (DVALUE_Base DVALUE_None))).
-  Proof. apply mono_top_ret, ret_to_refl. Qed.
-
-  Lemma llvm_va_start_mono t args' args va' va :
-    Forall2 vref args' args -> optp va' va ->
-    mono_top (ret_to t)
-      (llvm_va_start (E := Ev) (B := Br) args' va') (llvm_va_start (E := Ev) (B := Br) args va).
-  Proof.
-    intros F Hva. unfold llvm_va_start.
-    destruct F as [| a' a l' l Ha F]; [apply mono_top_fail |].
-    destruct F; [| apply mono_top_fail].
-    destruct va' as [p' |], va as [p |]; cbn in Hva; try contradiction; [| apply mono_top_fail].
-    assert (ST : mono_top (ret_to t)
-              (store (E := Ev) (B := Br) DTYPE_Pointer a' (DVALUE_Base (DVALUE_Pointer p'));;
-               Ret (inr (DVALUE_Base DVALUE_None)))
-              (store (E := Ev) (B := Br) DTYPE_Pointer a (DVALUE_Base (DVALUE_Pointer p));;
-               Ret (inr (DVALUE_Base DVALUE_None)))).
-    { eapply mono_top_bind with (SS := unit_rel).
-      - apply top_store; [exact Ha |].
-        repeat split; [now repeat constructor | now constructor | now constructor].
-      - intros _ _ _. apply ret_none. }
-    destruct a as [[] | |]; try apply top_ub;
-      (destruct a' as [[] | |]; try exact ST;
-       pose proof (dvalue_refine_is_poison Ha eq_refl); discriminate).
-  Qed.
-
-  Lemma llvm_va_copy_mono t args' args va' va :
-    Forall2 vref args' args ->
-    mono_top (ret_to t)
-      (llvm_va_copy (E := Ev) (B := Br) args' va') (llvm_va_copy (E := Ev) (B := Br) args va).
-  Proof.
-    intros F. unfold llvm_va_copy.
-    destruct F as [| d' d l' l Hd F]; [apply mono_top_fail |].
-    destruct F as [| s' s l1' l1 Hs F]; [apply mono_top_fail |].
-    destruct F; [| apply mono_top_fail].
-    eapply mono_top_bind; [apply top_load; exact Hs |].
-    intros v' v Hv.
-    eapply mono_top_bind with (SS := vat (DTYPE_Base DTYPE_Pointer)).
-    { refine (mono_top_lift (RR := vat (DTYPE_Base DTYPE_Pointer)) _).
-      apply (@assert_typed_mono _ RP (Some (DTYPE_Base DTYPE_Pointer))), (ref_to_test RP_refl).
-      exact Hv. }
-    intros w' w Hw.
-    eapply mono_top_bind with (SS := unit_rel); [now apply top_store |].
-    intros _ _ _. apply ret_none.
-  Qed.
-
-  Lemma llvm_va_end_mono t args' args va' va :
-    mono_top (ret_to t)
-      (llvm_va_end (E := Ev) (B := Br) args' va') (llvm_va_end (E := Ev) (B := Br) args va).
-  Proof. unfold llvm_va_end. apply ret_none. Qed.
-
-  (** ** The handler *)
-
-  Lemma family_mono t fam f args' args va' va :
-    family_sound fam ->
-    intrinsic_semantics (E := Ev) (B := Br) t (List.map fst args') fam = Some f ->
-    targs args' args -> optp va' va ->
-    exists g,
-      intrinsic_semantics (E := Ev) (B := Br) t (List.map fst args) fam = Some g
-      /\ mono_top (ret_to t) (f (List.map snd args') va') (g (List.map snd args) va).
-  Proof.
-    intros FS EQ A Hva. pose proof (targs_snd A) as S.
-    destruct fam; cbn in EQ |- *; try discriminate; injection EQ as <-;
-      eexists; (split; [reflexivity |]);
-      try (unfold pure_base_to_semantic, pure_to_semantic; apply mono_top_lift).
-    - apply at_sig_mono; [exact A | intros SG].
-      eapply llvm_int_intrinsic_mono; [exact FS | exact A | exact SG].
-    - apply at_sig_mono; [exact A | intros SG].
-      eapply pure_base_sound_mono; [apply llvm_fabs_sound | exact A | exact SG].
-    - apply at_sig_mono; [exact A | intros SG].
-      eapply pure_base_sound_mono; [apply llvm_maxnum_sound | exact A | exact SG].
-    - apply at_sig_mono; [exact A | intros SG].
-      eapply pure_base_sound_mono; [apply llvm_minimum_sound | exact A | exact SG].
-    - apply pure_base_to_pure_mono; [apply llvm_throw_rigid | exact S].
-    - apply pure_base_to_pure_mono; [apply llvm_assume_rigid | exact S].
-    - now apply llvm_va_start_mono.
-    - apply llvm_va_end_mono.
-    - now apply llvm_va_copy_mono.
-  Qed.
-
-  (** ** The pass *)
-
-  Ltac split_top e :=
-    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]].
-
-  (* every answer to the target is related to one to the source: the
-     same answer *)
-  Lemma ans_top_total A B (e : Ev A) (f : Ev B) :
-    ask_top RP e f -> forall x, exists y, ans_top RP e f x y.
-  Proof.
-    intros H. split_top e; split_top f; cbn in H; try contradiction;
-      destruct e, f; cbn in H |- *; try contradiction; intros x;
-      first [ destruct x; fail
-            | exists x;
-              first [ reflexivity | exact I | apply ret_to_refl | now right
-                    | apply (ref_opt_refl RP RP_refl)
-                    | destruct x; cbn; [apply vref_refl | exact I] ] ].
-  Qed.
-
-  (* an event that the pass leaves in the tree *)
-  Lemma pass_mono A B (e : Ev A) (f : Ev B) :
-    ask_top RP e f ->
-    mono_top (ans_top RP e f) (CTree.trigger (B := Br) e) (CTree.trigger (B := Br) f).
-  Proof.
-    intros H. unfold CTree.trigger. apply mono_top_vis.
-    - exact H.
-    - exact (ans_top_total _ _ H).
-    - intros x y Hxy. apply mono_top_ret. exact Hxy.
-  Qed.
-
-  Theorem handle_intrinsics_mono A B (e : IntrinsicE A) (f : IntrinsicE B) :
-    ask_Intrinsic RP e f ->
-    mono_top (ans_Intrinsic RP e f)
-      (handle_intrinsics (E := Ev) (B := Br) e) (handle_intrinsics (E := Ev) (B := Br) f).
-  Proof.
-    intros H. destruct e as [t fn args' va'], f as [t0 fn0 args va].
-    cbn in H. destruct H as (-> & -> & A & Hva).
-    cbn -[named_intrinsic_semantics]. unfold named_intrinsic_semantics.
-    destruct (lookup_intrinsic fn0) as [fam |] eqn:LK.
-    - pose proof (lookup_intrinsic_sound _ LK) as FS.
-      destruct (intrinsic_semantics t0 (List.map fst args') fam) as [h |] eqn:SEM.
-      + destruct (@family_mono _ _ _ _ _ _ _ FS SEM A Hva) as (g & EG & M).
-        match goal with
-        | |- context [match ?x with Some _ => _ | None => _ end] =>
-            destruct x as [g' |] eqn:SEM'
-        end.
-        * injection EG as ->. exact M.
-        * discriminate EG.
-      + assert (N : intrinsic_semantics (E := Ev) (B := Br) t0 (List.map fst args) fam = None)
-          by (destruct fam; cbn in SEM |- *; (discriminate || reflexivity)).
-        rewrite N. cbn.
-        apply (pass_mono (inr1 (inl1 (Intrinsic t0 fn0 args' va')))
-                         (inr1 (inl1 (Intrinsic t0 fn0 args va)))).
-        cbn. auto.
-    - cbn.
-      apply (pass_mono (inr1 (inl1 (Intrinsic t0 fn0 args' va')))
-                       (inr1 (inl1 (Intrinsic t0 fn0 args va)))).
-      cbn. auto.
-  Qed.
-
-  Theorem intrinsics_handlers_mono A B (e : Ev A) (f : Ev B) :
-    ask_top RP e f ->
-    mono_top (ans_top RP e f) (interp_intrinsics_h Br e) (interp_intrinsics_h Br f).
-  Proof.
-    intros H. pose proof (pass_mono _ _ H) as PASS.
-    destruct e as [e | [e | e]]; destruct f as [f | [f | f]];
-      cbn in H; try contradiction; try exact PASS.
-    exact (handle_intrinsics_mono e f H).
-  Qed.
-
-  Theorem interp_intrinsics_mono {X Y} (RR : rel X Y) (t : MCFGtop X) (s : MCFGtop Y) :
-    mono_top RR t s ->
-    mono_top RR (interp_intrinsics t) (interp_intrinsics s).
-  Proof.
-    unfold mono_top, DenotationRelations.mono_top, interp_intrinsics. intros SIM.
-    eapply wsim_interp
-      with (L1 := L_top RP RR) (oom1 := @oom_top Pa) (ub1 := @ub_top Pa);
-      [| | | | exact SIM].
-    - auto.
-    - intros Z Z' e f HA. now apply intrinsics_handlers_mono.
-    - intros Z e O. split_top e; try contradiction.
-      apply ooms_vis; [exact I | auto].
-    - intros Z e U. split_top e; try contradiction.
-      all: apply reaches_ub_vis; exact I.
   Qed.
 
 End Intrinsics.

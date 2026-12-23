@@ -1,13 +1,14 @@
-(** * The denotation is monotone: [freeze]
+(** * The denotation is monotone: [freeze], on values
 
-    For related operands at a type, the two trees of [freeze] are
-    related.  Where the source has poison it draws once and the target
-    may do anything a value of the type allows: the target's [freeze]
-    then runs alone ([tgt_all]) and gives a value without poison, and
-    the source draws that value with the provenance taken off
-    ([strip]), which [draw_ok] accepts and the target's value refines.
-    For that the relation on pointers has to let a pointer refine the
-    pointer without provenance at its address ([RP_strip]). *)
+    What the proof that [freeze] is monotone (Theory/FreezeMonotoneK.v)
+    uses of the values and says nothing of a world.  Where the source
+    has poison it draws once and the target may do anything a value of
+    the type allows: the target's [freeze] gives a value without
+    poison, and the source draws that value with the provenance taken
+    off ([strip]), which [draw_ok] accepts and the target's value
+    refines.  For that the relation on pointers has to let a pointer
+    refine the pointer without provenance at its address
+    ([RP_strip]). *)
 
 From Stdlib Require Import Program.Equality List String ZArith Lia.
 
@@ -33,17 +34,10 @@ Section Freeze.
 
   Abbreviation vref := (vref RP).
   Abbreviation vat := (vat RP).
-  Abbreviation mono_top := (mono_top RP).
-  Abbreviation tgt_all := (tgt_all (RP := RP)).
 
   Abbreviation has := dvalue_has_dtyp.
   Abbreviation wd := dvalue_well_defined.
   Abbreviation bitsof := dvalue_bv_to_memory_bits.
-  Abbreviation DV := (draw_value (E := MCFGEtop) (B := DrawB)).
-  Abbreviation FRZ := (freeze (Pa := Pa) (E := MCFGEtop) (B := DrawB)).
-  Abbreviation FRZB := (freeze_base (Pa := Pa) (E := MCFGEtop) (B := DrawB)).
-  Abbreviation FF := (@freeze_fields Pa MCFGEtop DrawB _ _ _ _).
-  Abbreviation FE := (@freeze_elts Pa MCFGEtop DrawB _ _ _ _).
 
   (** ** The bits of a byte value, and its canonical forms *)
 
@@ -175,7 +169,6 @@ Section Freeze.
     - cbn [dvalue_bv_canonical]. rewrite LN, C, AI, NA. reflexivity.
   Qed.
 
-
   (** ** Filling the poison bits *)
   Abbreviation bref := (bit_refine RP).
 
@@ -240,7 +233,6 @@ Section Freeze.
     unfold draw_ok. intros [[C W]%andb_prop _]%andb_prop.
     split; [now apply dvalue_is_canonical_sound | exact W].
   Qed.
-
 
   (** ** Aggregates of frozen values are values *)
 
@@ -424,146 +416,8 @@ Section Freeze.
     now rewrite (dvalue_is_canonical_complete A1), A2, A3.
   Qed.
 
-  (** ** The draw *)
-
-  (* the target draws: any value that [draw_ok] accepts *)
-  Lemma tgt_draw dt d :
-    default_dvalue_of_dtyp dt = raise_ret d ->
-    tgt_all (fun x => draw_ok dt x = true) (DV dt).
-  Proof.
-    intros D Y RR s K. unfold draw_value. rewrite D.
-    eapply wsim_Seq_l with (t := Active (Br _ _));
-      [constructor; symmetry; apply bind_branch |].
-    apply wsim_br_l. intros v. destruct (draw_ok dt v) eqn:OK.
-    - now apply K.
-    - apply wsim_stuck_Seq. reflexivity.
-  Qed.
-
-  (* the source draws the value it needs, and goes on *)
-  Lemma src_draw_bind {X Y} (RR : rel X Y) dt r (x : X) (k : dvalue -> MCFGtop Y) :
-    draw_ok dt r = true ->
-    mono_top RR (Ret x) (k r) ->
-    mono_top RR (Ret x) (CTree.bind (DV dt) k).
-  Proof.
-    intros OK H.
-    eapply wsim_Seq_l with (t := Active (CTree.bind (Ret tt) (fun _ : unit => Ret x)));
-      [apply ActAct; exact (@Equ.bind_ret_l _ _ _ _ tt (fun _ : unit => Ret x)) |].
-    unfold draw_value. destruct (default_dvalue_of_dtyp dt).
-    1-3: eapply mono_top_bind with (SS := fun _ _ => False)
-           (t := Ret tt) (k := fun _ : unit => Ret x);
-      [apply mono_top_fail | intros ? ? []].
-    eapply mono_top_bind with (SS := fun _ y => y = r)
-      (t := Ret tt) (k := fun _ : unit => Ret x).
-    - eapply wsim_Seq_r with (s := Active (Br _ _));
-        [constructor; symmetry; apply bind_branch |].
-      eapply wsim_br_r with (x := r). rewrite OK. apply wsim_ret. reflexivity.
-    - intros [] y ->. exact H.
-  Qed.
-
-  Lemma src_draw {X} (RR : rel X dvalue) dt r (x : X) :
-    draw_ok dt r = true -> RR x r -> mono_top RR (Ret x) (DV dt).
-  Proof.
-    intros OK H.
-    eapply wsim_Seq_r with (s := Active (CTree.bind (DV dt) (fun y => Ret y)));
-      [apply ActAct; apply Equ.bind_ret_r |].
-    apply src_draw_bind with (r := r); [exact OK |]. now apply mono_top_ret.
-  Qed.
-
-  (** ** A byte value *)
-
-  Ltac tgt_id :=
-    cbn; unfold CTree.map;
-    match goal with
-    | |- tgt_all _ (CTree.bind (Ret ?b) _) =>
-        eapply tgt_all_bind with (P := fun x => x = b);
-        [apply tgt_all_ret; reflexivity | intros ? ->; apply tgt_all_ret]
-    end.
-
-  Lemma tgt_base_bv sz (bv' : dvalue_bv sz) bits dt :
-    has (DVALUE_Base (DVALUE_B sz bv')) dt ->
-    Forall2 bref (bitsof bv') bits ->
-    tgt_all (fun r' => exists bvr : dvalue_bv sz,
-                 r' = DVALUE_Base (DVALUE_B sz bvr) /\ frozen dt r'
-                 /\ Forall2 bref (bitsof bvr) bits)
-      (FRZB dt (DVALUE_B sz bv')).
-  Proof.
-    intros H F. destruct (bv_typed H) as [L ->].
-    destruct bv' as [p i | x | bits'].
-    1, 2: tgt_id; eexists; split; [reflexivity | split; [split; [exact H | reflexivity] | exact F]].
-    cbn [freeze_base]. destruct (existsb is_poison_bit bits') eqn:EP.
-    2: { tgt_id. eexists; split; [reflexivity | split; [split; [exact H |] | exact F]].
-         cbn. now rewrite EP. }
-    eapply tgt_all_bind; [eapply tgt_draw; reflexivity |].
-    intros x OK. apply draw_ok_frozen in OK as [Hx Wx].
-    destruct (typed_bv Hx Wx) as [bvx ->]. apply tgt_all_ret.
-    cbn [dvalue_bv_to_memory_bits] in L.
-    destruct (bv_typed Hx) as [Lx _]. pose proof (bv_wd _ Wx) as Nx.
-    assert (NP : existsb is_poison_bit (freeze_bits (bitsof bvx) bits') = false)
-      by (apply freeze_bits_no_poison; [lia | exact Nx]).
-    eexists; split; [reflexivity | split; [split |]].
-    - now apply freeze_mixed_bits_typed.
-    - now apply freeze_mixed_bits_wd.
-    - rewrite freeze_mixed_bits_bits by exact L. now apply freeze_bits_refine_l.
-  Qed.
-
   Definition frozen2 (dt : dtyp) (r' r : dvalue) : Prop :=
     vat dt r' r /\ wd r' = true /\ wd r = true.
-
-  Ltac src_id :=
-    cbn; unfold CTree.map;
-    match goal with
-    | |- context [CTree.bind (Ret ?b) ?k] =>
-        eapply wsim_Seq_r with (s := Active (k b));
-        [apply ActAct; symmetry; exact (@Equ.bind_ret_l _ _ _ _ b k) |];
-        apply mono_top_ret
-    end.
-
-  Lemma frz_bv sz (bv' bv : dvalue_bv sz) dt :
-    bv_refine RP bv' bv ->
-    has (DVALUE_Base (DVALUE_B sz bv')) dt -> has (DVALUE_Base (DVALUE_B sz bv)) dt ->
-    mono_top (frozen2 dt) (FRZB dt (DVALUE_B sz bv')) (FRZB dt (DVALUE_B sz bv)).
-  Proof.
-    intros R H' H. apply (tgt_base_bv H' R).
-    intros r' (bvr & -> & [Hr Wr] & F).
-    destruct (bv_typed H) as [L ->].
-    assert (ID : wd (DVALUE_Base (DVALUE_B sz bv)) = true ->
-                 frozen2 (DTYPE_Base (DTYPE_B sz)) (DVALUE_Base (DVALUE_B sz bvr))
-                   (DVALUE_Base (DVALUE_B sz bv))).
-    { intros W. split; [split; [| split] | split]; auto. do 2 constructor. exact F. }
-    destruct bv as [p i | x | bits].
-    1, 2: src_id; apply ID; reflexivity.
-    cbn [freeze_base]. destruct (existsb is_poison_bit bits) eqn:EP.
-    2: { src_id. apply ID. cbn. now rewrite EP. }
-    destruct (strip_ok Hr Wr) as (r & OK & V).
-    destruct (draw_ok_frozen _ _ OK) as [Hs Ws].
-    destruct (typed_bv Hs Ws) as [bvs ->]. apply vref_B_inv in V.
-    apply src_draw_bind with (r := DVALUE_Base (DVALUE_B sz bvs)); [exact OK |].
-    apply mono_top_ret.
-    cbn [dvalue_bv_to_memory_bits] in L, F.
-    destruct (bv_typed Hs) as [Ls _]. pose proof (bv_wd _ Ws) as Ns.
-    assert (NP : existsb is_poison_bit (freeze_bits (bitsof bvs) bits) = false)
-      by (apply freeze_bits_no_poison; [lia | exact Ns]).
-    split; [split; [| split] | split]; auto.
-    - do 2 constructor. unfold bv_refine. rewrite freeze_mixed_bits_bits by exact L.
-      now apply freeze_bits_refine_r.
-    - now apply freeze_mixed_bits_typed.
-    - now apply freeze_mixed_bits_wd.
-  Qed.
-
-  (** ** The target alone, at any value *)
-
-  Lemma tgt_frz_base dt b d :
-    has (DVALUE_Base b) dt -> default_dvalue_of_dtyp dt = raise_ret d ->
-    tgt_all (frozen dt) (FRZB dt b).
-  Proof.
-    intros H D. destruct b.
-    all: first
-      [ cbn [freeze_base]; eapply tgt_all_impl; [apply draw_ok_frozen | eapply tgt_draw; exact D]
-      | eapply tgt_all_impl; [| apply (tgt_base_bv H (bits_refine_psn RP _))];
-        intros ? (_ & _ & HQ & _); exact HQ
-      | tgt_id; split; [exact H | reflexivity] ].
-  Qed.
-
 
   (** ** The target alone: lists *)
 
@@ -586,81 +440,6 @@ Section Freeze.
   Lemma Forall_frozen_wd t xs : Forall (frozen t) xs -> forallb wd xs = true.
   Proof. induction 1 as [| ? ? [? W] _ IH]; cbn; [reflexivity |]. now rewrite W, IH. Qed.
 
-  (** ** The target alone *)
-  Abbreviation TGT := (fun v => forall dt d,
-      has v dt -> default_dvalue_of_dtyp dt = raise_ret d -> tgt_all (frozen dt) (FRZ dt v)).
-
-  Lemma tgt_fields fs :
-    Forall TGT fs ->
-    forall dts, Forall2 has fs dts ->
-    Forall (fun t => exists d, default_dvalue_of_dtyp t = raise_ret d) dts ->
-    forall acc tsr, frozens tsr acc ->
-    tgt_all (frozens (rev_append tsr dts)) (FF fs dts acc).
-  Proof.
-    induction 1 as [| v fs Hv _ IH]; intros dts F D acc tsr A; inversion F; subst; cbn.
-    - apply tgt_all_ret. apply frozens_rev_append; [exact A | constructor].
-    - inversion D as [| ? ? [d Hd] D']; subst.
-      eapply tgt_all_bind; [eapply Hv; eauto |]. intros x Qx.
-      match goal with HF : Forall2 has fs _ |- _ =>
-        apply (IH _ HF D' (x :: acc) (_ :: tsr)) end.
-      now constructor.
-  Qed.
-
-  Lemma tgt_elts t d es :
-    Forall TGT es -> Forall (fun x => has x t) es ->
-    default_dvalue_of_dtyp t = raise_ret d ->
-    forall acc, Forall (frozen t) acc ->
-    tgt_all (fun r => Forall (frozen t) r /\ length r = (length acc + length es)%nat)
-      (FE t es acc).
-  Proof.
-    induction 1 as [| v es Hv _ IH]; intros F D acc A; inversion F; subst; cbn.
-    - apply tgt_all_ret. rewrite rev_append_rev, app_nil_r. split.
-      + now apply Forall_rev.
-      + rewrite length_rev. lia.
-    - eapply tgt_all_bind; [eapply Hv; eauto |]. intros x Qx.
-      eapply tgt_all_impl; [| apply IH with (acc := x :: acc); auto].
-      cbn. intros r [? ?]. split; [assumption | lia].
-  Qed.
-
-  Theorem tgt_frz : forall v, TGT v.
-  Proof.
-    induction v as [b | p fields IH | w elts IH] using dvalue_ind; intros dt d H D.
-    - rewrite freeze_Base_eq. eapply tgt_frz_base; eauto.
-    - inversion H; subst. apply default_struct_inv in D as (ds & -> & DF).
-      rewrite freeze_Struct_eq.
-      assert (DA : Forall (fun t => exists d, default_dvalue_of_dtyp t = raise_ret d) dts)
-        by (clear - DF; induction DF; constructor; eauto).
-      eapply tgt_all_bind;
-        [apply (tgt_fields IH ltac:(eassumption) DA (acc := []) (tsr := [])); constructor |].
-      intros xs UX. cbn [rev_append] in UX. apply tgt_all_ret.
-      pose proof (frozens_has UX). pose proof (frozens_wd UX).
-      split; [constructor; [now apply agg_struct | assumption] | assumption].
-    - inversion H; subst. apply default_array_inv in D as (dv & -> & Dt).
-      rewrite freeze_Array_eq.
-      eapply tgt_all_bind;
-        [apply (tgt_elts IH ltac:(eassumption) Dt (acc := [])); constructor |].
-      intros xs [FQ L]. cbn in L. apply tgt_all_ret.
-      pose proof (Forall_frozen_wd FQ) as W.
-      split; [| exact W].
-      constructor; auto.
-      + apply agg_array; [exact W | congruence].
-      + eapply Forall_impl; [| exact FQ]. now intros ? [? ?].
-      + congruence.
-  Qed.
-
-  (** ** Both sides *)
-
-  Lemma src_poison v' dt :
-    has v' dt -> mono_top (frozen2 dt) (FRZ dt v') (DV dt).
-  Proof.
-    intros H. destruct (default_dvalue_of_dtyp dt) as [| | | d] eqn:D.
-    1-3: unfold draw_value; rewrite D; apply mono_top_fail.
-    apply (tgt_frz H D). intros r' [Hr Wr].
-    destruct (strip_ok Hr Wr) as (r & OK & V).
-    apply src_draw with (r := r); [exact OK |].
-    destruct (draw_ok_frozen _ _ OK). repeat split; auto.
-  Qed.
-
   Inductive frozens2 : list dtyp -> list dvalue -> list dvalue -> Prop :=
   | frozens2_nil : frozens2 [] [] []
   | frozens2_cons t x' x ts xs' xs : frozen2 t x' x -> frozens2 ts xs' xs -> frozens2 (t :: ts) (x' :: xs') (x :: xs).
@@ -681,42 +460,6 @@ Section Freeze.
     - rewrite W', W, IW', IW. repeat split; constructor; auto.
   Qed.
 
-  Abbreviation BOTH := (fun v' v => forall dt,
-      has v' dt -> has v dt -> mono_top (frozen2 dt) (FRZ dt v') (FRZ dt v)).
-
-  Lemma frz_fields s' s :
-    Forall2 BOTH s' s ->
-    forall dts, Forall2 has s' dts -> Forall2 has s dts ->
-    forall acc' acc tsr, frozens2 tsr acc' acc ->
-    mono_top (frozens2 (rev_append tsr dts)) (FF s' dts acc') (FF s dts acc).
-  Proof.
-    induction 1 as [| v' v s' s Hv _ IH]; intros dts F' F acc' acc tsr A;
-      inversion F'; subst; inversion F; subst; cbn.
-    - apply mono_top_ret. apply frozens2_rev_append; [exact A | constructor].
-    - eapply mono_top_bind; [apply Hv; eassumption |]. intros x' x HR.
-      match goal with HF' : Forall2 has s' _, HF : Forall2 has s _ |- _ =>
-        apply (IH _ HF' HF (x' :: acc') (x :: acc) (_ :: tsr)) end.
-      now constructor.
-  Qed.
-
-  Lemma frz_elts t s' s :
-    Forall2 BOTH s' s ->
-    Forall (fun x => has x t) s' -> Forall (fun x => has x t) s ->
-    forall acc' acc, Forall2 (frozen2 t) acc' acc ->
-    mono_top (fun r' r => Forall2 (frozen2 t) r' r
-                          /\ length r' = (length acc' + length s')%nat)
-      (FE t s' acc') (FE t s acc).
-  Proof.
-    induction 1 as [| v' v s' s Hv _ IH]; intros F' F acc' acc A;
-      inversion F'; subst; inversion F; subst; cbn.
-    - apply mono_top_ret. split.
-      + apply Forall2_rev_append; [exact A | constructor].
-      + rewrite rev_append_rev, app_nil_r, length_rev. lia.
-    - eapply mono_top_bind; [apply Hv; eassumption |]. intros x' x HR.
-      eapply mono_top_weaken; [| apply IH with (acc' := x' :: acc') (acc := x :: acc); auto].
-      cbn. intros r' r [? ?]. split; [assumption | lia].
-  Qed.
-
   Lemma Forall2_frozen2_facts t xs' xs : Forall2 (frozen2 t) xs' xs ->
     Forall2 vref xs' xs /\ Forall (fun x => has x t) xs' /\ Forall (fun x => has x t) xs
     /\ forallb wd xs' = true /\ forallb wd xs = true /\ length xs = length xs'.
@@ -724,47 +467,6 @@ Section Freeze.
     induction 1 as [| x' x xs' xs [(V & H' & H) [W' W]] _ (IV & IH' & IH & IW' & IW & IL)]; cbn.
     - repeat split; constructor.
     - rewrite W', W, IW', IW, IL. repeat split; constructor; auto.
-  Qed.
-
-  Theorem freeze_mono_frozen : forall v' v, vref v' v -> BOTH v' v.
-  Proof.
-    refine (dvalue_refine_ind (RP := RP) (P := BOTH) _ _ _ _).
-    - intros v' dt H' H. rewrite (freeze_Base_eq _ _ _ _ dt DVALUE_Poison).
-      cbn [freeze_base]. now apply src_poison.
-    - intros b' b Hb dt H' H.
-      destruct Hb.
-      1: { rewrite (freeze_Base_eq _ _ _ _ dt DVALUE_Poison).
-           cbn [freeze_base]. now apply src_poison. }
-      7: { rewrite !freeze_Base_eq. now apply frz_bv. }
-      all: rewrite !freeze_Base_eq; cbn; unfold CTree.map; apply mono_id;
-        (split; [split; [repeat constructor; auto | auto] | split; reflexivity]).
-    - intros p s' s F IHF dt H' H. inversion H'; subst; inversion H; subst.
-      rewrite !freeze_Struct_eq.
-      eapply mono_top_bind;
-        [apply (frz_fields IHF ltac:(eassumption) ltac:(eassumption) frozens2_nil) |].
-      intros xs' xs A. cbn [rev_append] in A. apply mono_top_ret.
-      destruct (frozens2_facts A) as (V & T' & T & W' & W).
-      split; [split; [now constructor | split] | split; assumption];
-        (constructor; [now apply agg_struct | assumption]).
-    - intros w s' s F IHF dt H' H. inversion H'; subst; inversion H; subst.
-      rewrite !freeze_Array_eq.
-      eapply mono_top_bind;
-        [apply (frz_elts IHF ltac:(eassumption) ltac:(eassumption) (acc' := []) (acc := []));
-         constructor |].
-      intros xs' xs [A L]. cbn in L. apply mono_top_ret.
-      destruct (Forall2_frozen2_facts A) as (V & T' & T & W' & W & LL).
-      split; [split; [now constructor | split] | split; assumption];
-        (constructor; auto; [apply agg_array; auto; congruence | congruence]).
-  Qed.
-
-  (** ** [freeze] is monotone *)
-  Theorem freeze_mono dt v' v :
-    vat dt v' v ->
-    mono_top (vat dt)
-      (freeze (E := MCFGEtop) (B := DrawB) dt v') (freeze (E := MCFGEtop) (B := DrawB) dt v).
-  Proof.
-    intros (R & H' & H). eapply mono_top_weaken; [| apply (freeze_mono_frozen R H' H)].
-    now intros ? ? [? _].
   Qed.
 
 End Freeze.

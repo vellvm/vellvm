@@ -1,12 +1,11 @@
-(** * The handlers are monotone
+(** * The model with the angel: the relation with no world
 
-    The pass of the states ([interp_state stepping_h]) and the model
-    ([interp_mcfg]) on trees that are related by [mono_top]: two runs
-    of one program from states of which the target's refines the
-    source's.  The provenance of an [inttoptr] pointer is the answer of
-    an angel on both sides ([Theory/MemoryMonotone.v]).  After
-    [Theory/I2F/I2FInterp.v], which does the same across the two
-    models.
+    The label relation on the events that are left after the
+    interpretation ([L_bot]) and the simulation at it ([mono_bot]),
+    with the pointers related by [ptr_refine]: what series V states
+    its theorem in.  The proof that the handlers are monotone is at a
+    world (Theory/HandlersMonotoneK.v); Theory/ModelMonotone.v gives
+    it in [mono_bot], at the one world.
 
     An external call is asked on arguments that refine and on
     observations related by [Ro], and is answered the same on both
@@ -45,26 +44,6 @@ Ltac norm_tree :=
                | etransitivity; [apply Equ.bind_vis |]
                | progress (cbn beta iota) ].
 
-Ltac norm_l :=
-  match goal with
-  | |- wsim _ _ _ _ _ (Active ?T) _ =>
-      let EQ := fresh "EQ" in
-      eassert (EQ : T ≅ _) by (norm_tree; reflexivity);
-      eapply wsim_Seq_l; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
-  end.
-
-Ltac norm_r :=
-  match goal with
-  | |- wsim _ _ _ _ _ _ (Active ?T) =>
-      let EQ := fresh "EQ" in
-      eassert (EQ : T ≅ _) by (norm_tree; reflexivity);
-      eapply wsim_Seq_r; [apply equ_Seq_active; symmetry; exact EQ |]; clear EQ
-  end.
-
-(* both sides fail *)
-Ltac raise_both :=
-  apply wsim_event; cbn; auto; try exact I; intros [].
-
 Section Handlers.
   Context {Pa : Params} {Ob : ExtObs}.
 
@@ -101,38 +80,6 @@ Section Handlers.
   Definition mono_bot {X Y} (RR : rel X Y) (t : MCFGmodel X) (s : MCFGmodel Y) : Prop :=
     wsim (L_bot RR) oom_bot ub_bot ang_bot ang_bot (Active t) (Active s).
 
-  (** ** The states of the interpreter *)
-
-  (* a local: at the type of its definition, if it has one *)
-  Definition tv_ref (a b : option dtyp * dvalue) : Prop :=
-    fst a = fst b /\ ref_opt RP (fst a) (snd a) (snd b).
-
-  Definition env_ref : local_env -> local_env -> Prop := RM_Refine tv_ref.
-
-  Definition genv_ref : global_env -> global_env -> Prop := RM_Refine (gref RP).
-
-  Record frame_ref (f' f : stack_frame) : Prop :=
-    { fr_vars : env_ref f'.(stack_vars) f.(stack_vars);
-      fr_exc : optv RP f'.(stack_exc) f.(stack_exc);
-      fr_loc : f'.(stack_loc) = f.(stack_loc) }.
-
-  Record fused_ref (s' s : FusedS) : Prop :=
-    { fs_mem : SR (fst s') (fst s);
-      fs_frame : frame_ref (fst (fst (snd s'))) (fst (fst (snd s)));
-      fs_stack : Forall2 frame_ref (snd (fst (snd s'))) (snd (fst (snd s)));
-      fs_genv : genv_ref (snd (snd s')) (snd (snd s)) }.
-
-  Definition res_ref {X Y} (RR : rel X Y) : rel (Res X) (Res Y) :=
-    fun a b => fused_ref (fst a) (fst b) /\ RR (snd a) (snd b).
-
-  (* what the observation is to satisfy: related states are observed as
-     related, and putting one observation back keeps them related *)
-  Class ObsOK : Prop := {
-      obs_get_ref : forall σ' σ, fused_ref σ' σ -> Ro (obs_get σ') (obs_get σ);
-      obs_put_ref : forall o σ' σ, fused_ref σ' σ -> fused_ref (obs_put o σ') (obs_put o σ)
-    }.
-
-
   (** ** Rules *)
 
   Lemma mono_bot_ret {X Y} (RR : rel X Y) x y : RR x y -> mono_bot RR (Ret x) (Ret y).
@@ -144,163 +91,8 @@ Section Handlers.
     mono_bot RR (CTree.bind t k) (CTree.bind s k').
   Proof. intros HT HK. eapply wsim_bind with (SS := SS); [exact HK | exact HT]. Qed.
 
-  Context {OK : ObsOK}.
-
-  Lemma ref_vref t v' v : ref_to RP t v' v -> vref RP v' v.
-  Proof. apply ref_to_vref. apply ptr_refine_refl. Qed.
-
-  (** ** Globals *)
-
-  Lemma fused_global_mono A B (e : GlobalE A) (f : GlobalE B) σ' σ :
-    ask_Global RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_Global RP e f)) (fused_global e σ') (fused_global f σ).
-  Proof.
-    intros H HS. destruct σ' as [m' [ls' g']], σ as [m [ls g]].
-    destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
-    destruct e as [x dv | x]; destruct f as [x' dv' | x']; cbn in H; try contradiction.
-    - destruct H as [-> Hdv].
-      unfold fused_global, on_genv, handle_global_debug, handle_global,
-        update_globals_ref, mono_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
-      split; [constructor; cbn; auto; apply RM_Refine_add; auto | exact I].
-    - subst.
-      unfold fused_global, on_genv, handle_global_debug, handle_global,
-        update_globals_ref, mono_bot. cbn.
-      pose proof (RM_Refine_lookup _ _ _ Hgenv x') as Hlk.
-      unfold rid_lookup in Hlk. inversion Hlk as [| v' v Hv E1 E2]; norm_l; norm_r.
-      + raise_both.
-      + apply wsim_ret. split; [constructor; cbn; auto | exact Hv].
-  Qed.
-
-  (** ** Locals and the stack *)
-
-  Lemma fused_local_mono A B (e : LocalE A) (f : LocalE B) σ' σ :
-    ask_Local RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_Local RP e f)) (fused_local e σ') (fused_local f σ).
-  Proof.
-    intros H HS. destruct σ' as [m' [[fr' stk'] g']], σ as [m [[fr stk] g]].
-    destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
-    destruct Hframe as [Hvars Hexc Hloc].
-    destruct e as [x t dv | x t]; destruct f as [x' t' dv' | x' t']; cbn in H; try contradiction.
-    - destruct H as (-> & -> & Hdv).
-      unfold fused_local, on_ls, handle_local_stack, handle_local_debug, handle_local,
-        update_locals_ref, mono_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
-      split; [| exact I].
-      constructor; cbn; auto. constructor; cbn; auto. apply RM_Refine_add; auto.
-      split; auto.
-    - destruct H as [-> ->].
-      unfold fused_local, on_ls, handle_local_stack, handle_local_debug, handle_local,
-        update_locals_ref, mono_bot. cbn.
-      pose proof (RM_Refine_lookup _ _ _ Hvars x') as Hlk.
-      unfold rid_lookup in Hlk.
-      inversion Hlk as [| [t0 v'] [t0' v] [Et Hv] E1 E2]; norm_l; norm_r.
-      + raise_both.
-      + cbn in Et, Hv. subst t0.
-        destruct t' as [t |]; [destruct t0' as [t0' |]; [destruct (dtyp_eqb t t0') eqn:Q |] |];
-          norm_l; norm_r;
-          first [ raise_both
-                | apply wsim_ret; split;
-                  [constructor; cbn; auto; constructor; cbn; auto |] ].
-        * apply dtyp_eqb_eq in Q. subst. exact Hv.
-        * destruct t0'; [exact (ref_vref Hv) | exact Hv].
-  Qed.
-
-  Lemma env_ref_args (args' args : list (raw_id * (dtyp * dvalue))) :
-    Forall2 (fun a b => fst a = fst b /\ fst (snd a) = fst (snd b)
-                        /\ ref_to RP (fst (snd a)) (snd (snd a)) (snd (snd b))) args' args ->
-    env_ref
-      (List.fold_right (fun '(x, (t, dv)) => Maps.add x (Some t, dv)) Maps.empty args')
-      (List.fold_right (fun '(x, (t, dv)) => Maps.add x (Some t, dv)) Maps.empty args).
-  Proof.
-    induction 1 as [| [x [t v]] [y [t' w]] l l' (E & Et & Hv) _ IH]; cbn in *.
-    - apply RM_Refine_empty.
-    - subst. apply RM_Refine_add; auto. split; auto.
-  Qed.
-
-  Lemma fused_stack_mono A B (e : StackE A) (f : StackE B) σ' σ :
-    ask_Stack RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_Stack RP e f)) (fused_stack e σ') (fused_stack f σ).
-  Proof.
-    intros H HS. destruct σ' as [m' [[fr' stk'] g']], σ as [m [[fr stk] g]].
-    destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
-    destruct e as [args | | x |]; destruct f as [args' | | x' |]; cbn in H; try contradiction.
-    - unfold fused_stack, on_ls, handle_stack, mono_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
-      split; [| exact I].
-      constructor; cbn; auto.
-      constructor; cbn; auto. apply env_ref_args. exact H.
-    - unfold fused_stack, on_ls, handle_stack, mono_bot. cbn.
-      destruct Hstack as [| fr1 fr2 stk1 stk2 Hfr Hstk]; norm_l; norm_r.
-      + raise_both.
-      + apply wsim_ret. split; [| exact I]. constructor; cbn; auto.
-    - destruct Hframe as [Hvars Hexc Hloc].
-      unfold fused_stack, on_ls, handle_stack, mono_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
-      split; [| exact I].
-      constructor; cbn; auto. constructor; cbn; auto.
-    - destruct Hframe as [Hvars Hexc Hloc].
-      unfold fused_stack, on_ls, handle_stack, mono_bot. cbn.
-      norm_l. norm_r. apply wsim_ret.
-      split; [| exact Hexc].
-      constructor; cbn; auto. constructor; cbn; auto.
-  Qed.
-
-  (** ** The events that the model does not interpret *)
-
-  Lemma fused_trigger_mono A B (e : MCFGEbot obs A) (f : MCFGEbot obs B) σ' σ :
-    ask_ext e f -> fused_ref σ' σ ->
-    (forall x, exists y, ans_ext e f x y) ->
-    mono_bot (res_ref (ans_ext e f))
-      (r <- CTree.trigger (inr1 e : MCFGEmodel A);; Ret (σ', r))
-      (r <- CTree.trigger (inr1 f : MCFGEmodel B);; Ret (σ, r)).
-  Proof.
-    intros H HS TOT.
-    eapply mono_bot_bind with (SS := ans_ext e f).
-    - unfold CTree.trigger, mono_bot. apply wsim_event; auto.
-      intros x y Hxy. apply wsim_ret. exact Hxy.
-    - intros x y Hxy. apply mono_bot_ret. split; auto.
-  Qed.
-
-  (** ** The external calls
-
-      The two sides are answered with the same observation and the same
-      value (C26). *)
-
   Lemma pair_eta_let {S T} (p : S * T) : (let '(a, b) := p in (a, b)) = p.
   Proof. now destruct p. Qed.
-
-  Lemma fused_ext_mono A B (e : ExternalCallE unit A) (f : ExternalCallE unit B) σ' σ :
-    ask_ExternalCall RP Ro_top e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_ExternalCall e f))
-      (fused_ext (fun σ => σ) (fun σ _ => σ) e σ') (fused_ext (fun σ => σ) (fun σ _ => σ) f σ).
-  Proof.
-    intros H HS. destruct σ' as [m' r'], σ as [m r].
-    destruct e, f; cbn in H; try contradiction.
-    - destruct H as (_ & <- & HF & HA). unfold fused_ext.
-      eapply mono_bot_bind with (SS := Logic.eq).
-      + unfold CTree.trigger, mono_bot. apply wsim_event.
-        * cbn. split; [apply obs_get_ref; exact HS | auto].
-        * intros [].
-        * intros [].
-        * intros x. exists x. reflexivity.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
-      + intros [o1 v1] ? <-. apply mono_bot_ret.
-        split; cbn; [| reflexivity]. unfold fused_put. cbn.
-        rewrite !pair_eta_let. apply obs_put_ref. exact HS.
-    - subst. unfold fused_ext.
-      eapply mono_bot_bind with (SS := fun _ _ : unit => True).
-      + unfold CTree.trigger, mono_bot. apply wsim_event; cbn; auto.
-        * intros _. exists tt. exact I.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
-      + intros x y Hxy. apply mono_bot_ret. split; cbn; auto.
-    - subst. unfold fused_ext.
-      eapply mono_bot_bind with (SS := fun _ _ : unit => True).
-      + unfold CTree.trigger, mono_bot. apply wsim_event; cbn; auto.
-        * intros _. exists tt. exact I.
-        * intros x y Hxy. apply wsim_ret. exact Hxy.
-      + intros x y Hxy. apply mono_bot_ret. split; cbn; auto.
-  Qed.
 
   (** ** Memory and the intrinsics that use it
 
@@ -322,119 +114,5 @@ Section Handlers.
       [| | | | | | | exact H]; cbn; auto; try (intros; exact I); try (intros ? []).
   Qed.
 
-  Lemma on_mem_mono {X Y} (RR : rel X Y)
-    (t : state -> MCFGmodel (state * X)) (s : state -> MCFGmodel (state * Y)) σ' σ :
-    fused_ref σ' σ ->
-    mono_bot (st_ref RR) (t (fst σ')) (s (fst σ)) ->
-    mono_bot (res_ref RR) (on_mem t σ') (on_mem s σ).
-  Proof.
-    intros HS HT. destruct σ' as [m' [ls' g']], σ as [m [ls g]].
-    destruct HS as [Hmem Hframe Hstack Hgenv]; cbn in Hmem, Hframe, Hstack, Hgenv.
-    unfold on_mem. cbn in *.
-    eapply mono_bot_bind; [exact HT |].
-    intros [m1' x] [m1 y] [Hm Hxy]; cbn in Hm, Hxy.
-    apply mono_bot_ret. split; [constructor; cbn; auto | exact Hxy].
-  Qed.
-
-  Lemma memory_mono A B (e : MemoryE A) (f : MemoryE B) σ' σ :
-    ask_Memory RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_Memory RP e f))
-      (on_mem (handle_memory (E := MCFGEmodel) (B := ModelB) memM_angel e) σ')
-      (on_mem (handle_memory (E := MCFGEmodel) (B := ModelB) memM_angel f) σ).
-  Proof.
-    intros H HS. apply on_mem_mono; [exact HS |]. unfold handle_memory.
-    apply memM_mono. pose proof (fs_mem HS) as Hm.
-    destruct e, f; cbn in H; try contradiction;
-      repeat match goal with H : _ /\ _ |- _ => destruct H end; subst;
-      try match goal with H : ref_to _ _ _ _ |- _ => destruct H as [H | H]; [| subst] end;
-      (eapply mem_rel_mono;
-       [| eapply handle_memoryM_mono; [solve [econstructor; eauto] | exact Hm]]);
-      cbn; intros ? ? ? ? [? R]; (split; [assumption |]);
-      first [exact I | exact R | left; exact R | right; exact R].
-  Qed.
-
-  Lemma intrinsic_mono A B (e : IntrinsicE A) (f : IntrinsicE B) σ' σ :
-    ask_Intrinsic RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_Intrinsic RP e f))
-      (on_mem (handle_intrinsic (E := MCFGEmodel) (B := ModelB) memM_angel e) σ')
-      (on_mem (handle_intrinsic (E := MCFGEmodel) (B := ModelB) memM_angel f) σ).
-  Proof.
-    intros H HS. apply on_mem_mono; [exact HS |]. unfold handle_intrinsic.
-    apply memM_mono.
-    destruct e as [t n a va], f as [t0 n0 a0 va0]. cbn in H. destruct H as (-> & -> & HA & HV).
-    apply handle_intrinsicM_mono; [exact HA | exact (fs_mem HS)].
-  Qed.
-
-  (** ** The handlers of the states preserve the refinement *)
-
-  Theorem state_handlers_mono A B (e : MCFGEtop A) (f : MCFGEtop B) σ' σ :
-    ask_top RP e f -> fused_ref σ' σ ->
-    mono_bot (res_ref (ans_top RP e f))
-      (interp_vellvm_h e σ') (interp_vellvm_h f σ).
-  Proof.
-    intros H HS.
-    destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]];
-      destruct f as [f | [f | [f | [[f | f] | [f | [f | [f | [f | f]]]]]]]];
-      cbn in H; try contradiction.
-    - exact (fused_ext_mono e f H HS).
-    - exact (intrinsic_mono e f H HS).
-    - exact (fused_global_mono e f H HS).
-    - exact (fused_local_mono e f H HS).
-    - exact (fused_stack_mono e f H HS).
-    - exact (memory_mono e f H HS).
-    - refine (fused_trigger_mono (inr1 (inl1 e)) (inr1 (inl1 f)) H HS _). destruct e. intros [].
-    - refine (fused_trigger_mono (inr1 (inr1 (inl1 e))) (inr1 (inr1 (inl1 f))) H HS _).
-      destruct e. intros [].
-    - refine (fused_trigger_mono (inr1 (inr1 (inr1 (inl1 e)))) (inr1 (inr1 (inr1 (inl1 f)))) H HS _).
-      destruct e. intros [].
-    - refine (fused_trigger_mono (inr1 (inr1 (inr1 (inr1 e)))) (inr1 (inr1 (inr1 (inr1 f)))) H HS _).
-      destruct e. intros [].
-  Qed.
-
-  (** ** The pass of the states *)
-
-  Theorem mono_interp_state {X Y} (RR : rel X Y)
-    (t : MCFGtop X) (s : MCFGtop Y) σ' σ :
-    mono_top RP RR t s -> fused_ref σ' σ ->
-    mono_bot (res_ref RR)
-      (interp_state stepping_h t σ') (interp_state stepping_h s σ).
-  Proof.
-    unfold mono_top, mono_bot, stepping_h. intros SIM HRs.
-    eapply wsim_interp_state
-      with (L1 := L_top RP RR) (oom1 := @oom_top Pa) (ub1 := @ub_top Pa) (Rs := fused_ref);
-      [| | | | exact SIM | exact HRs].
-    - intros x y σ1 σ2 HR HS. split; auto.
-    - intros Z Z' e f σ1 σ2 HA HS. now apply state_handlers_mono.
-    - intros Z e σ1 O.
-      destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]]; try contradiction.
-      cbn. unfold fused_trigger.
-      change (ooms oom_bot ang_bot
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
-      apply ooms_bindS, ooms_vis; [exact I | auto].
-    - intros Z e σ1 U.
-      destruct e as [e | [e | [e | [[e | e] | [e | [e | [e | [e | e]]]]]]]]; try contradiction.
-      all: cbn; unfold fused_trigger.
-      all: change (reaches_ub ub_bot ang_bot
-                (WBisim.bindS (Active (Vis (subevent Z e) (fun x => Ret x) : ctree MCFGEmodel ModelB Z))
-                   (fun r : Z => (Ret (σ1, r) : ctree MCFGEmodel ModelB (FusedS * Z))))).
-      all: apply reaches_ub_bindS, reaches_ub_vis; exact I.
-  Qed.
-
-  (** ** The model *)
-
-  Theorem mono_interp_mcfg {X Y} (RR : rel X Y)
-    (t : MCFGtop X) (s : MCFGtop Y) σ' σ :
-    mono_top RP RR t s -> fused_ref σ' σ ->
-    mono_bot (res_ref RR) (interp_mcfg t σ') (interp_mcfg s σ).
-  Proof.
-    intros SIM HRs. unfold interp_mcfg.
-    apply mono_interp_state; [| exact HRs].
-    apply interp_intrinsics_mono; [apply ptr_refine_refl | exact SIM].
-  Qed.
-
 End Handlers.
 
-(* an external call that sees nothing of the state *)
-Lemma no_obs_ok {Pa : Params} : @ObsOK Pa no_obs (fun _ _ => True).
-Proof. split; auto. Qed.

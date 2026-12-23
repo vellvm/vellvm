@@ -314,52 +314,9 @@ Section Relations.
     wsim (L_cfg RR) (ext_oom oom_top) (ext_ub ub_top) (@no_ang _) (@no_ang _)
       (Active t) (Active s).
 
-  (** ** First facts *)
-
-  Lemma vat_ref_to t v' v : vat t v' v -> ref_to t v' v.
-  Proof. now left. Qed.
-
   Lemma vat_vref t v' v : vat t v' v -> vref v' v.
   Proof. now intros (R & _). Qed.
 
   Lemma res_at_vref ot v' v : res_at ot v' v -> vref v' v.
   Proof. destruct ot; [apply vat_vref | auto]. Qed.
-
-  (* a pointer is related to itself: the answer that the source gives
-     for an answer of the target is the same answer *)
-  Section Refl.
-    Hypothesis RP_refl : forall p, RP p p.
-
-    Lemma vref_refl v : vref v v.
-    Proof. now apply dvalue_refine_refl. Qed.
-
-    Lemma ref_to_refl t v : ref_to t v v.
-    Proof. now right. Qed.
-
-    Lemma ref_to_vref t v' v : ref_to t v' v -> vref v' v.
-    Proof. intros [H | ->]; [exact (vat_vref H) | apply vref_refl]. Qed.
-
-    (* where the source's answer is of the type, the two are related at it *)
-    Lemma ref_to_vat t v' v : ref_to t v' v -> dvalue_has_dtyp v t -> vat t v' v.
-    Proof.
-      intros [H | ->] T; [exact H |]. repeat split; [apply vref_refl | exact T | exact T].
-    Qed.
-
-    Lemma ref_to_test t v' v : ref_to t v' v -> test_at t v' v.
-    Proof.
-      intros H. split; [exact (ref_to_vref H) |]. intros T. now destruct (ref_to_vat H T) as (_ & T' & _).
-    Qed.
-
-    Lemma ref_opt_test top v' v : ref_opt top v' v -> test_opt top v' v.
-    Proof. destruct top; [apply ref_to_test | auto]. Qed.
-
-    Lemma test_opt_refl top v : test_opt top v v.
-    Proof. destruct top; [split; [apply vref_refl | auto] | apply vref_refl]. Qed.
-
-    Lemma ref_opt_refl top v : ref_opt top v v.
-    Proof. destruct top; [apply ref_to_refl | apply vref_refl]. Qed.
-
-    Lemma gref_refl v : gref v v.
-    Proof. apply ref_to_refl. Qed.
-  End Refl.
 End Relations.
