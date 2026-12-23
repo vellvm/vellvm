@@ -141,6 +141,7 @@
 ./rocq/Theory/TopLevelMonotone.v
 ./rocq/Theory/ModelMonotone.v
 ./rocq/Theory/ImplRefinesModel/ProvenanceLaws.v
+./rocq/Theory/ImplRefinesModel/LateRel.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
