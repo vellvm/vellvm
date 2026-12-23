@@ -149,6 +149,7 @@
 ./rocq/Theory/ImplRefinesModel/MemoryEventsLate.v
 ./rocq/Theory/ImplRefinesModel/IntrinsicsLate.v
 ./rocq/Theory/ImplRefinesModel/ImplRefinesModel.v
+./rocq/Theory/ImplRefinesModel/InterpreterRefinesModel.v
 ./rocq/Theory/MemRel/MemRelI2F.v
 ./rocq/Theory/Equational.v
 
