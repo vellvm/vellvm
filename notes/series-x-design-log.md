@@ -1821,3 +1821,11 @@ other lenses are for series F.  (4) The traces wait for series O,
 which owes the definition of a behaviour of the model with the angel.
 
 The review of entries 20 to 25 is complete.
+
+*Added 2026-12-23, after stage 3:* Steve decided that as much as
+possible is stated in `wsimK`.  The two theorems of this entry are
+stated at the world `unit` (`wsim_unit L_bottom`), which is `wsim` by
+`wsim_unit_wsim`; their proofs still go through `wsim`, for
+`wsimK_wsim` and `ssim_wsim_trans`.  Points (1) and (2) of the
+decision above are not done yet: `L_bottom` still relates questions
+and results "at some world".

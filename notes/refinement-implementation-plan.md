@@ -110,7 +110,7 @@ after that is the plan as first written, kept for the record.
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
 | V | done on 2026-12-21, on `series-V-values` (not merged): C6. The relation; the operations, the bytes and the memory; the denotation, with the intrinsics; the handlers of the states; the top level, to `model_angel_main`. Nothing admitted | nothing in the series. Its theorems from the handlers down are about `interp_mcfg_angel`; that the model the interpreter runs refines it is C36, now in X |
-| X | in the tree on 2026-12-23, on `series-X-worlds` (from `series-V-values`; not merged), all stages but 3: `Theory/WSimK/` (stages 1, 2), `Theory/World.v` and the files of series V from `DenotationRelations.v` to `TopLevelMonotone.v` at a world, in place, with `ModelMonotone.v` for the statement with no world (stages 4 to 6), `Theory/ImplRefinesModel/` (stages 7, 9: `late_refines_model_main`, `interpreter_refines_model`). Stage 8 was done before the series (`Handlers/MemoryLate.v`). Nothing admitted. The design log is `notes/series-x-design-log.md` | stage 3 (the older refinements at `wsimK`). C36 assumes `marker_named`, for series W; traces with the angel wait for series O; the lenses other than `no_obs` for series F |
+| X | in the tree on 2026-12-23, on `series-X-worlds` (from `series-V-values`; not merged), all stages: `Theory/WSimK/` (stages 1, 2), `Theory/World.v` and the files of series V from `DenotationRelations.v` to `TopLevelMonotone.v` at a world, in place, with `ModelMonotone.v` for the statement with no world (stages 4 to 6), `Theory/ImplRefinesModel/` (stages 7, 9: `late_refines_model_main`, `interpreter_refines_model`). Stage 8 was done before the series (`Handlers/MemoryLate.v`). Nothing admitted. The design log is `notes/series-x-design-log.md` | the statement of C36 by addresses (design log, entry 25, points 1 and 2). C36 assumes `marker_named`, for series W; traces with the angel wait for series O; the lenses other than `no_obs` for series F |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -2204,6 +2204,16 @@ Each is a few commits. All are in Vellvm (answer 1 below).
    but the lemma that `wsimK` at one world is `wsim`, which stays as
    the link to the library's definition by traces (`tref`), until
    series O decides where that definition lives.
+   *Done 2026-12-23.* The older refinements have no relation on
+   pointers of the kind a `world` holds, so their one world is `unit`
+   (`wsim_unit`, with equality as the order, which the theorems about
+   interpretation ask of their input); the rules of `wsimK` are used
+   directly. `MemRel/MemRelModel.v` is generalized instead: adequacy
+   of `mem_rel` at any one world of any structure. `model_mono` and
+   `interpreter_refines_model` are stated in `wsimK` too. `wsim` is
+   left in `Theory/WSimK/WSimKForget.v`, in the proof of reflexivity
+   (`wsim_Lvrel_refl`, from the library's `wsim_refl`) and in the two
+   proofs of `ImplRefinesModel/InterpreterRefinesModel.v`.
 4. The world structure; the relations of series V as families;
    monotonicity. No proof of V changes.
 5. The rules of the denotation at `wsimK`, then the four files of the

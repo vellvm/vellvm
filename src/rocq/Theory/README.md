@@ -7,7 +7,7 @@ semantics to one another.
 - `I2F/`          soundness of the lowering from the infinite to the finite memory
   model, established from the denotation up to the top level: the finite model, and
   the finite interpreter, refine the infinite model. See `I2F/README.md`.
-- `Refinement/`   refinement of VIR trees (`wsim` of the ctrees library, with the
+- `Refinement/`   refinement of VIR trees (`wsimK` at the world `unit`, with the
   cuts for undefined behaviour and running out of memory) and its rules through the
   interpretation stack (`InterpRefinement.v`); the interpreter refines the model
   (`ExecRefinement.v`, `MemoryExec.v`); examples (`RefinementExamples.v`).
@@ -24,8 +24,8 @@ semantics to one another.
   and neither state holds.  The relations on events (`DenotationRelations.v`), the
   rules (`DenotationRules.v`), then `freeze`, expressions, instructions, the
   intrinsics, the handlers and the top level, each in the file named for it, at any
-  world; `ModelMonotone.v` states the result with no world, as the instance at one
-  world.  The memory is in `MemoryMonotone.v` and `MemIntrinsicsMonotone.v`, and
+  world; `ModelMonotone.v` is the instance at the structure with one world, for
+  `ptr_refine`.  The memory is in `MemoryMonotone.v` and `MemIntrinsicsMonotone.v`, and
   `MemoryInvariant.v` has an invariant of the model's memory.
 - `ImplRefinesModel/`  the implementation of the angel by late binding refines the
   model, and so does the interpreter (`InterpreterRefinesModel.v`).  The world is
