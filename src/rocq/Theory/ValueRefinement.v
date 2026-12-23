@@ -246,3 +246,35 @@ Section ValueRefinement.
   End Trans.
 
 End ValueRefinement.
+
+(** ** A weaker relation on pointers
+
+    The relations on values grow with the relation on pointers. *)
+Section Sub.
+  Context {Pa : Params}.
+  Variables RP RP' : ptr -> ptr -> Prop.
+  Hypothesis SUB : forall p' p, RP p' p -> RP' p' p.
+
+  Lemma bit_refine_sub b' b : bit_refine RP b' b -> bit_refine RP' b' b.
+  Proof. intros []; constructor; auto. Qed.
+
+  Lemma bv_refine_sub {sz} (bv' bv : dvalue_bv sz) : bv_refine RP bv' bv -> bv_refine RP' bv' bv.
+  Proof.
+    unfold bv_refine. intros H. induction H; constructor; [now apply bit_refine_sub | assumption].
+  Qed.
+
+  Lemma base_refine_sub b' b : base_refine RP b' b -> base_refine RP' b' b.
+  Proof. intros []; constructor; auto using @bv_refine_sub. Qed.
+
+  Lemma dvalue_refine_sub v' v : dvalue_refine RP v' v -> dvalue_refine RP' v' v.
+  Proof.
+    intros H. eapply (@dvalue_refine_ind _ RP (dvalue_refine RP')); [| | | | exact H].
+    - intros. constructor.
+    - intros b' b Hb. constructor. now apply base_refine_sub.
+    - intros p s' s _ IH. now constructor.
+    - intros a s' s _ IH. now constructor.
+  Qed.
+
+  Lemma dvalue_refine_at_sub dt v' v : dvalue_refine_at RP dt v' v -> dvalue_refine_at RP' dt v' v.
+  Proof. intros [H HT]. split; [now apply dvalue_refine_sub | exact HT]. Qed.
+End Sub.

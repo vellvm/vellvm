@@ -367,3 +367,41 @@ Section Relations.
     apply dtyp_eqb_eq in U. now subst.
   Qed.
 End Relations.
+
+(** ** A weaker relation on pointers
+
+    What is asked of two events, and what relates two results, grows
+    with the relation on pointers.  With it a statement at a relation
+    on pointers that depends on a world gives one at a relation that
+    every world implies. *)
+Section Sub.
+  Context {Pa : Params}.
+  Variables RP RP' : ptr -> ptr -> Prop.
+  Hypothesis SUB : forall p' p, RP p' p -> RP' p' p.
+
+  Lemma vref_sub v' v : vref RP v' v -> vref RP' v' v.
+  Proof. now apply dvalue_refine_sub. Qed.
+
+  Lemma vat_sub t v' v : vat RP t v' v -> vat RP' t v' v.
+  Proof. now apply dvalue_refine_at_sub. Qed.
+
+  Lemma ref_to_sub t v' v : ref_to RP t v' v -> ref_to RP' t v' v.
+  Proof. intros [H HT]. split; [now apply vref_sub | exact HT]. Qed.
+
+  Lemma targs_sub a' a : targs RP a' a -> targs RP' a' a.
+  Proof.
+    intros H. induction H as [| x y l l' [E V] _ IH]; constructor; [| exact IH].
+    split; [exact E | now apply vat_sub].
+  Qed.
+
+  Lemma ask_ExternalCall_sub {O} (Ro : O -> O -> Prop) A B
+    (e : ExternalCallE O A) (f : ExternalCallE O B) :
+    ask_ExternalCall RP Ro e f -> ask_ExternalCall RP' Ro e f.
+  Proof.
+    destruct e, f; cbn; auto.
+    intros (HO & HT & HF & HA). repeat split; auto using vref_sub, targs_sub.
+  Qed.
+
+  Lemma ask_Exc_sub A B (e : LLVMExcE A) (f : LLVMExcE B) : ask_Exc RP e f -> ask_Exc RP' e f.
+  Proof. destruct e, f; cbn. apply vref_sub. Qed.
+End Sub.
