@@ -401,9 +401,9 @@ undefined behaviour.
 
 *Established:* the LangRef was read on 2026-12-22 (line 12895 of the
 clone); the RFC is quoted from `provenance.md` and was not read again.
-The soundness of the interpreter's rule is proved in the drafts of
-series X (`InBounds_late`, `notes/x-draft/AngelWorld.v`; design log,
-entry 21). That the stricter rule is unsound is an argument on paper,
+The soundness of the interpreter's rule is proved in series X
+(`InBounds_late`, `Theory/ImplRefinesModel/ImplRefinesModel.v`;
+`notes/series-x-design-log.md`, entry 21). That the stricter rule is unsound is an argument on paper,
 on the example above; no pair of programs was run.
 
 ## Not ambiguous, but Vellvm departs from it
