@@ -1,15 +1,22 @@
 (** * The interpreter refines the model
 
     [late_refines_model_main] (ImplRefinesModel.v) is a simulation at
-    the angel's world.  Here the world is forgotten ([wsimK_wsim],
-    Theory/WSimK/WSimKForget.v), for the lens under which an external
-    call sees nothing of the state: the implementation by late binding
-    refines the model in the sense of the ctrees library, and so does
-    the interpreter, which is the implementation with its choices
-    resolved ([interpreter_gen_refines]).
+    the angel's world.  Here the angel's world is forgotten, for the
+    lens under which an external call sees nothing of the state: the
+    implementation by late binding refines the model at the world
+    [unit] ([wsim_unit]), where the label relation says nothing of the
+    answers of the angel, and so does the interpreter, which is the
+    implementation with its choices resolved
+    ([interpreter_gen_refines]).
+
+    The two proofs go through [wsim] of the ctrees library
+    (Theory/WSimK/WSimKForget.v): forgetting a world gives it
+    ([wsimK_wsim]), and so does the composition with the strong
+    simulation of the interpreter ([ssim_wsim_trans]).
 
     It rests on what [late_refines_model_main] rests on: the
-    hypothesis about the lifetime markers (notes/series-x-design-log.md, entry 24). *)
+    hypothesis about the lifetime markers
+    (notes/series-x-design-log.md, entry 24). *)
 
 From Stdlib Require Import List ZArith String Lia Bool.
 From ITree Require Import Basics.HeterogeneousRelations.
@@ -97,7 +104,7 @@ Section Bottom.
     - split; [reflexivity | exact I].
   Qed.
 
-  (** ** C36, without a world *)
+  (** ** C36, at the world [unit] *)
 
   Hypothesis marker_named : forall w t name args' args va' va,
       lookup_intrinsic name = Some Intr_lifetime_start
@@ -108,13 +115,13 @@ Section Bottom.
 
   (** The implementation by late binding refines the model. *)
   Theorem late_refines_model_bottom args prog :
-    wsim L_bottom (@oom_ext Pa no_obs) ub_bot (@no_ang _) ang_bot
+    wsim_unit L_bottom (@oom_ext Pa no_obs) ub_bot (@no_ang _) ang_bot
       (Active (interp_mcfg_late
                  (denote_gen i32 (Name "main") (build_main_args args) prog)
                  (late_init initial_fused_state)))
       (Active (model_gen i32 (Name "main") (build_main_args args) prog)).
   Proof.
-    eapply wsimK_wsim;
+    apply wsim_wsim_unit. eapply wsimK_wsim;
       [| | | | exact (late_refines_model_main marker_named ext_late_no_obs args prog)].
     - intros w a b H. exists w. exact H.
     - intros w A B e f H. exists w. exact H.
@@ -125,11 +132,12 @@ Section Bottom.
   (** The interpreter refines the model: it is the implementation with
       its choices resolved by a scheduler. *)
   Corollary interpreter_refines_model ss args prog :
-    wsim L_bottom (@oom_ext Pa no_obs) ub_bot (@no_ang _) ang_bot
+    wsim_unit L_bottom (@oom_ext Pa no_obs) ub_bot (@no_ang _) ang_bot
       (Active (interpreter_gen ss i32 (Name "main") (build_main_args args) prog))
       (Active (model_gen i32 (Name "main") (build_main_args args) prog)).
   Proof.
-    eapply ssim_wsim_trans; [| apply late_refines_model_bottom].
+    apply wsim_wsim_unit.
+    eapply ssim_wsim_trans; [| apply wsim_unit_wsim, late_refines_model_bottom].
     apply interpreter_gen_refines.
   Qed.
 End Bottom.
