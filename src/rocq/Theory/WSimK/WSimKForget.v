@@ -12,7 +12,10 @@
       the run then goes on in some world.
 
     The last is where the world is forgotten: the relation without a
-    world has to be one that every world accepts.  With it the
+    world has to be one that every world accepts.  This file is the
+    one place where the development meets [wsim]: every refinement of
+    Vellvm is stated with [wsimK], the ones with nothing to learn
+    during a run at the world [unit] ([wsim_unit]).  With it the
     statements at a world reach the library's theorems about [wsim]:
     composition with a strong simulation on the left
     ([ssim_wsim_trans]) and, without angels, the traces
@@ -127,7 +130,7 @@ Section UnitWorld.
   Variable angt : forall Z, E Z -> Prop.
   Variable angs : forall Z, F Z -> Prop.
 
-  Abbreviation ext1 := (fun _ _ : unit => True).
+  Abbreviation ext1 := (@Logic.eq unit).
 
   Theorem wsim_unit_wsim (t : S E C X) (s : S F D Y) :
     wsim_unit L oom ub angt angs t s -> wsim L oom ub angt angs t s.
@@ -153,12 +156,12 @@ Section UnitWorld.
     - intros t' TR. eapply srun_mono; [| exact (Hτ t' TR)].
       intros b s' [U | [[e r] | [wi q]]].
       + now left.
-      + right. exists tt. split; [exact I |]. left. split; [exact e | exact r].
-      + right. exists tt. split; [exact I |]. right. exact q.
+      + right. exists tt. split; [reflexivity |]. left. split; [exact e | exact r].
+      + right. exists tt. split; [reflexivity |]. right. exact q.
     - intros l t' NT NR NA TR. eapply srun_mono; [| exact (Hv l t' NT NR NA TR)].
       intros b s1 [U | [o | (l' & s2 & T & HL & NAs & r)]];
         [now left | right; now left | right; right].
-      exists tt, l', s2. split; [exact I |]. split; [exact T |].
+      exists tt, l', s2. split; [reflexivity |]. split; [exact T |].
       split; [| split; [exact NAs | exact r]].
       destruct HL as [| A B e f HR | A B e f x y HR | x y HR].
       + constructor.
@@ -168,8 +171,8 @@ Section UnitWorld.
     - intros Z e k AN TR. eapply srun_mono; [| exact (Ha Z e k AN TR)].
       intros b s' [U | (x & [[e' r] | [wi q]])].
       + now left.
-      + right. exists tt, x. split; [exact I |]. left. split; [exact e' | exact r].
-      + right. exists tt, x. split; [exact I |]. right. exact q.
+      + right. exists tt, x. split; [reflexivity |]. left. split; [exact e' | exact r].
+      + right. exists tt, x. split; [reflexivity |]. right. exact q.
     - intros l t' RCV TR.
       destruct (Hr l t' RCV TR) as [U | [(l' & s2 & T & HL) ALL]]; [now left | right].
       split.

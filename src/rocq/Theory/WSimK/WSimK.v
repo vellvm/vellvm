@@ -967,5 +967,19 @@ Section Unit.
        KRrcv := fun _ A B e f x y _ => Rrcv L e f x y |}.
 
   Definition wsim_unit : S E C X -> S F D Y -> Prop :=
-    wsimK (fun _ _ => True) unit_klrel oom ub angt angs tt.
+    wsimK (@Logic.eq unit) unit_klrel oom ub angt angs tt.
 End Unit.
+
+(* the goals on the order of worlds that a rule leaves at the world
+   [unit], where the order is equality *)
+Ltac unit_ord :=
+  try match goal with
+      | |- forall w : unit, w = w => reflexivity
+      | |- forall w1 w2 w3 : unit, w1 = w2 -> w2 = w3 -> w1 = w3 =>
+          intros [] [] [] _ _; reflexivity
+      end.
+
+(* [wsimK_bind] at the world [unit]: left are the continuations, then
+   the prefix *)
+Tactic Notation "unit_bind" uconstr(R) :=
+  eapply wsimK_bind with (SS := fun _ : unit => R); unit_ord.
