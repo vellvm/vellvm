@@ -110,7 +110,7 @@ after that is the plan as first written, kept for the record.
 | T, B | not started | unblocked now that P is merged; independent of each other |
 | M | not started | Q24 is answered (decision 36); no Rocq sketch yet; begins with the conjecture about the ghost model |
 | V | done on 2026-12-21, on `series-V-values` (not merged): C6. The relation; the operations, the bytes and the memory; the denotation, with the intrinsics; the handlers of the states; the top level, to `model_angel_main`. Nothing admitted | nothing in the series. Its theorems from the handlers down are about `interp_mcfg_angel`; that the model the interpreter runs refines it is C36, now in X |
-| X | designed (2026-12-21), in the section "Series X: the design" below, with Steve's answers. Drafts outside the build: `notes/x-draft/WSimK.v` and `World.v`, the simulation indexed by a world and the world structure; `notes/c36-draft/LateDraft.v`, late binding as a translation | the interpretation theorem is proved in a draft (`notes/x-draft/WSimKInterp.v`, `wsimK_interp_state`); next, Steve's look at the definitions, then the stages listed there |
+| X | in the tree on 2026-12-23, on `series-X-worlds` (from `series-V-values`; not merged), all stages but 3: `Theory/WSimK/` (stages 1, 2), `Theory/World.v` and the files of series V from `DenotationRelations.v` to `TopLevelMonotone.v` at a world, in place, with `ModelMonotone.v` for the statement with no world (stages 4 to 6), `Theory/ImplRefinesModel/` (stages 7, 9: `late_refines_model_main`, `interpreter_refines_model`). Stage 8 was done before the series (`Handlers/MemoryLate.v`). Nothing admitted. The design log is `notes/series-x-design-log.md` | stage 3 (the older refinements at `wsimK`). C36 assumes `marker_named`, for series W; traces with the angel wait for series O; the lenses other than `no_obs` for series F |
 | W | not started | C51 |
 | R | the order of arguments is done (2026-12-18, merged into `extcall-state` the same day) | the names: C1, C2, and those listed below |
 | O, F, D, L | not started | as in the order table |
@@ -2364,6 +2364,11 @@ Three things the proof taught, each a correction to the proposal.
 Not proved: that at one world `wsimK` is `wsim`.
 
 ### Next
+
+*Status, 2026-12-23.* What follows in this section was written while
+the files were drafts in `notes/x-draft/`.  They are in the tree now,
+under the names given at the head of `notes/series-x-design-log.md`;
+the decisions taken on the way are the entries of that log.
 
 The definitions of stages 1, 2 and 4, for Steve to see before they
 enter the tree: `klrel`, `wsBK`, `wsFK`, `wsimK` and `ans_relK` are in

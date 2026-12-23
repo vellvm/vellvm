@@ -17,6 +17,22 @@ semantics to one another.
   and catching that VIR uses (`WSimK.v` and the files named for each); composition
   (`WSimKTrans.v`); and the way back to `wsim`, with which it coincides at the world
   `unit` (`WSimKForget.v`).
+- `World.v`, `DenotationRelations.v` … `TopLevelMonotone.v`, `ModelMonotone.v`
+  the model refines itself: two runs of one program, on values of which the
+  target's refine the source's, are related.  The relations are indexed by a world
+  (`World.v`): what the relation between the two sides knows at a moment of the run
+  and neither state holds.  The relations on events (`DenotationRelations.v`), the
+  rules (`DenotationRules.v`), then `freeze`, expressions, instructions, the
+  intrinsics, the handlers and the top level, each in the file named for it, at any
+  world; `ModelMonotone.v` states the result with no world, as the instance at one
+  world.  The memory is in `MemoryMonotone.v` and `MemIntrinsicsMonotone.v`, and
+  `MemoryInvariant.v` has an invariant of the model's memory.
+- `ImplRefinesModel/`  the implementation of the angel by late binding refines the
+  model, and so does the interpreter (`InterpreterRefinesModel.v`).  The world is
+  the answers given to the angel so far (`AngelWorld.v`); the memory of the
+  implementation against the model's at that world (`LockstepMemory.v`,
+  `MemoryEventsLate.v`, `IntrinsicsLate.v`); the theorem (`ImplRefinesModel.v`).
+  It assumes that a lifetime marker is asked on the same pointer on the two sides.
 - `Progress/`     no program gets stuck: the
   denotation (`DenotationProgress.v`), the interpreter (`ExecProgress.v`,
   `interpreter_progress`).
