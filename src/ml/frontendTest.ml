@@ -10,22 +10,28 @@ open Assert
  *)
 
 
-let ast_pp_file path =
+let ast_pp_file ?(rocq_module = false) path =
   let _ = Platform.verb @@ Printf.sprintf "* processing file: %s\n" path in
   let file, ext = Platform.path_to_basename_ext path in
   match ext with
   | "ll" ->
       let ll_ast = IO.parse_file path in
+      let suffix, print =
+        if rocq_module then ".v", IO.output_rocq_module
+        else ".v.ast", IO.output_ast
+      in
       let vast_file =
-        Platform.gen_name !Platform.output_path file ".v.ast"
+        Platform.gen_name !Platform.output_path file suffix
       in
       (* Prints the original llvm program *)
       let perm = [Open_append; Open_creat] in
       let channel = open_out_gen perm 0o640 vast_file in
       let oc = Format.formatter_of_out_channel channel in
-      let _ = IO.output_ast ll_ast oc in
+      let _ = print ll_ast oc in
       close_out channel
   | _ -> failwith @@ Printf.sprintf "found unsupported file type: %s" path
+
+let emit_rocq_module = ast_pp_file ~rocq_module:true
 
 let parse_pp_test path =
   let open Platform in

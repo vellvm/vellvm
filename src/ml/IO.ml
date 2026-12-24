@@ -27,6 +27,18 @@ let output_ast ast channel =
   let open Ast_printer in
   toplevel_entities channel ast
 
+let rocq_module_template =
+  format_of_string
+    {|From Stdlib Require Import List String ZArith Number Decimal Hexadecimal.
+From Vellvm Require Import Syntax.LLVMAst.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition prog : toplevel_entities typ (block typ * list (block typ)) :=
+%t.@.|}
+
+let output_rocq_module ast fmt =
+  Format.fprintf fmt rocq_module_template (output_ast ast)
 
 let reset_lexbuf (filename:string) (lnum:int) lexbuf : unit =
   lexbuf.Lexing.lex_curr_p <- {
