@@ -681,12 +681,7 @@ Section ReprInstances.
     | FNATTR_Alignstack a => "(FNATTR_Alignstack " ++ repr a ++ ")"
     (* | FNATTR_Alloc_family (fam) => "(FNATTR_Alloc_family " ++ repr fam ++ ")" *)
     | FNATTR_Allockind (kind) => "(FNATTR_Allockind " ++ repr kind ++ ")"
-    | FNATTR_Allocsize l l2 => let printable_l2 := match l2 with
-                                                 |None => ""
-                                                 |Some s => repr s
-                                                 end in
-
-        "(FNATTR_Allocsize " ++ repr l ++ printable_l2 ++ ")"
+    | FNATTR_Allocsize l l2 => "(FNATTR_Allocsize " ++ repr l ++ " " ++ repr l2 ++ ")"
     | FNATTR_Alwaysinline => "FNATTR_Alwaysinline"
     | FNATTR_Builtin => "FNATTR_Builtin"
     | FNATTR_Cold => "FNATTR_Cold"
