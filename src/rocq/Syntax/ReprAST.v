@@ -635,7 +635,7 @@ Section ReprInstances.
     | CC_Ccc => "CC_Ccc"
     | CC_Fastcc => "CC_Fastcc"
     | CC_Coldcc => "CC_Coldcc"
-    | CC_Cc cc => "CC_Cc cc"
+    | CC_Cc cc => "(CC_Cc " ++ repr cc ++ ")"
     | CC_Webkit_jscc => "CC_Webkit_jscc"
     | CC_Anyregcc  => "CC_Anyregcc"
     | CC_Preserve_allcc => "CC_Preserve_allcc"
@@ -831,7 +831,7 @@ Section ReprInstances.
 
   #[global]
    Instance reprTailcall : Repr tailcall :=
-    {| repr := show_tailcall |}.
+    {| repr := repr_tailcall |}.
 
   Definition repr_ordering (o : ordering) : string :=
       match o with
