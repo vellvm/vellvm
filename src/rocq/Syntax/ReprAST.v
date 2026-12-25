@@ -480,9 +480,9 @@ Section ReprInstances.
     | OP_ShuffleVector v1 v2 mask =>
         "(OP_ShuffleVector " ++ texp v1 ++ " " ++ texp v2 ++ " " ++ texp mask ++ ")"
     | OP_ExtractValue v idxs =>
-        "(OP_ExtractValue " ++ texp v ++ " [" ++ (contents id (List.map show idxs)) ++ "])"
+        "(OP_ExtractValue " ++ texp v ++ " " ++ repr idxs ++ ")"
     | OP_InsertValue v e idxs =>
-        "(OP_ExtractValue " ++ texp v ++ " " ++ texp e ++ " [" ++ (contents id (List.map show idxs)) ++ "])"
+        "(OP_InsertValue " ++ texp v ++ " " ++ texp e ++ " " ++ repr idxs ++ ")"
     | OP_Select fm cnd v1 v2 =>
         "(OP_Select [" ++ (contents id (List.map repr_fast_math fm)) ++
                      "] " ++ texp cnd ++ " " ++ texp v1 ++ " " ++ texp v2 ++ ")"
