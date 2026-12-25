@@ -454,7 +454,7 @@ Section ReprInstances.
     | EXP_Struct fields => "(EXP_Struct [" ++ (contents id (List.map texp fields)) ++ "])"
     | EXP_Packed_struct fields => "(EXP_Packed_struct [" ++ (contents id (List.map texp fields)) ++ "])"
     | EXP_Array fields => "(EXP_Array [" ++ (contents id (List.map texp fields)) ++ "])"
-    | EXP_Vector fields => "(EXP_vector [" ++ (contents id (List.map texp fields)) ++ "])"
+    | EXP_Vector fields => "(EXP_Vector [" ++ (contents id (List.map texp fields)) ++ "])"
     | OP_IBinop iop t v1 v2 =>
       "(OP_IBinop " ++ repr iop ++ " " ++ repr t ++ " " ++ repr_exp v1 ++ " " ++ repr_exp v2 ++ ")"
     | OP_ICmp s cmp t v1 v2 =>
@@ -476,7 +476,7 @@ Section ReprInstances.
     | OP_ExtractElement v i =>
         "(OP_ExtractElement " ++ texp v ++ " " ++ texp i ++ ")"
     | OP_InsertElement v e i =>
-        "(OP_ExtractElement " ++ texp v ++ " " ++ texp e ++ " " ++ texp i ++ ")"
+        "(OP_InsertElement " ++ texp v ++ " " ++ texp e ++ " " ++ texp i ++ ")"
     | OP_ShuffleVector v1 v2 mask =>
         "(OP_ShuffleVector " ++ texp v1 ++ " " ++ texp v2 ++ " " ++ texp mask ++ ")"
     | OP_ExtractValue v idxs =>
@@ -499,7 +499,7 @@ Section ReprInstances.
     | EXP_Metadata md =>
         "(EXP_Metadata " ++ repr_metadata md ++ ")"
     | EXP_Splat elt =>
-        "(EXP_splt " ++ texp elt ++ ")"
+        "(EXP_Splat " ++ texp elt ++ ")"
     | EXP_BlockAddress fn blk =>
         "(EXP_BlockAddress " ++ repr fn ++ " " ++ repr blk ++ ")"
     end with
