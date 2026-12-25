@@ -513,7 +513,7 @@ Section ReprInstances.
     | METADATA_Id id => "(METADATA_Id " ++ repr id ++ ")"
     | METADATA_Node mds => "(METADATA_Node [" ++ (contents id (List.map repr_metadata mds)) ++ "])"
     | METADATA_Pair md1 md2 => "(METADATA_Pair " ++ (repr_metadata md1) ++ " " ++ (repr_metadata md2) ++ ")"
-    | METADATA_Debug s1 s2 => "(METADATA_Debug " ++ repr s1 ++ ", " ++ repr s2 ++ ")"
+    | METADATA_Debug s1 s2 => "(METADATA_Debug " ++ repr s1 ++ " " ++ repr s2 ++ ")"
     | METADATA_File_info f => "(METADATA_File_info " ++ (repr f) ++ ")"
     end.
 
