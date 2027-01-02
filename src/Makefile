@@ -120,6 +120,7 @@ test-rocq-module: vellvm i1-tests
 	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	failed=0; \
 	for file in $$(find ../tests -name '*.ll' -print); do \
+	  echo "TRYING: $$file"; \
 	  ./vellvm -op "$$dir" -emit-rocq-module "$$file" >/dev/null && \
 	    $(ROCQEXEC) "$$dir"/*.v || \
 	    { echo "FAIL $$file"; failed=1; }; \
