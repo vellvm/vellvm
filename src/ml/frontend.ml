@@ -107,6 +107,7 @@ let args =
   ; ("-test-pp-dir", String FrontendTest.test_pp_dir, "run the parsing/pretty-printing tests on all .ll files in the given directory")    
   ; ("-test-pp", Set test_pp, "run the parsing/pretty-printing tests on the provided .ll files (overrides histogram)")
   ; ("-print-ast", String ast_pp_file, "run the parsing on the given .ll file and write its internal ast and domination tree to a .v.ast file in the output directory (see -op)")
+  ; ("-emit-rocq-module", String FrontendTest.emit_rocq_module, "write the given .ll file as a Rocq module defining prog in the output directory (see -op)")
   ; ("-histogram-only", Set histogram_only, "create only the .hist file for each of the .ll inputs")
   ; ("-print-ast-dir", String ast_pp_dir, "run the parsing on the given directory and write its internal ast and domination tree to a .v.ast file in the output directory (see -op)")
   ; ("-op", Set_string Platform.output_path, "set the path to the output files directory  [default='output']")

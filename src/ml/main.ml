@@ -117,6 +117,11 @@ let args =
        representation to a .v.ast file in the output directory."
     )
 
+  ; ( "-emit-rocq-module"
+    , String FrontendTest.emit_rocq_module
+    , "write the given .ll file as a Rocq module defining prog in the output directory (see -op)"
+    )
+
   ; ( "-args"
     , Rest_all (fun args -> command_line_args := args)
     , "interpret the rest of the command line arguments as 'argv' for 

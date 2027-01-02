@@ -12,7 +12,7 @@ From Stdlib Require Import List.
 Import ListNotations.
 
 From Stdlib Require Import
-     ZArith String.
+     ZArith Ascii String.
 
 Set Warnings "-extraction-opaque-accessed,-extraction".
 
@@ -47,10 +47,13 @@ Section ReprInstances.
     {
       repr u := "tt"
     }.
-  
+
   #[global]
    Instance reprString : Repr string
-    := {| repr s := ("" ++ show s ++ "")%string |}.
+    := {| repr s :=
+            let prepend_quoted_char c acc :=
+              if Ascii.eqb c """" then ("""""" ++ acc)%string else String c acc in
+            ("""" ++ fold_right prepend_quoted_char "" (list_ascii_of_string s) ++ """")%string |}.
 
   Definition repr_raw_id (rid : raw_id) : string
     := match rid with
@@ -89,7 +92,7 @@ Section ReprInstances.
                      ++ (repr f.(start_col))  ++ " "
                      ++ (repr f.(end_line)) ++ " "
                      ++ (repr f.(end_col)) ++ ")".
-  
+
   #[global]
    Instance reprFile_info : Repr file_info := {| repr := repr_file_info |}.
 
@@ -104,10 +107,10 @@ Section ReprInstances.
     | FP_ppc_fp128 => "FP_ppc_fp128"
     end.
 
-  
+
   #[global]
   Instance repr_floating_point_variant : Repr floating_point_variant
-   := {| repr := repr_fp_variant |}.                                              
+   := {| repr := repr_fp_variant |}.
 
   Definition repr_dtyp_base (t : dtyp_base) : string :=
     match t with
@@ -127,7 +130,7 @@ Section ReprInstances.
   #[global]
   Instance repr_dtyp_base_Repr : Repr dtyp_base :=
     {| repr := repr_dtyp_base |}.
-  
+
   Fixpoint repr_dtyp (t : dtyp) : string :=
     match t with
     | DTYPE_Base t => "(DTYPE_Base (" ++ repr t ++ "))"
@@ -235,7 +238,7 @@ Section ReprInstances.
    Instance reprFastMath : Repr fast_math :=
     {| repr := repr_fast_math |}.
 
-  
+
   Definition pair_repr {A B : Type} (fa : A -> string) (fb : B -> string) (ab : A * B) : string :=
     match ab with
     | (a, b) =>
@@ -257,7 +260,7 @@ Section ReprInstances.
 
   #[global] Instance ReprPureConversion : Repr pure_conversion :=
     {| repr := repr_pure_conversion |}.
-  
+
   Definition repr_impure_conversion (ct : impure_conversion) : string :=
     match ct with
     | Inttoptr  => "Inttoptr "
@@ -268,7 +271,7 @@ Section ReprInstances.
 
   #[global] Instance ReprImpureConversion : Repr impure_conversion :=
     {| repr := repr_impure_conversion |}.
-  
+
   Definition repr_conversion_type (ct:conversion_type) : string :=
     match ct with
     | CONV_Bitcast => "CONV_Bitcast"
@@ -321,7 +324,7 @@ Section ReprInstances.
     match u with
     | Decimal.Nil => "Decimal.Nil"
     | Decimal.D0 u => "(Decimal.D0 " ++ repr_Decimal_uint u ++ ")"
-    | Decimal.D1 u => "(Decimal.D1 " ++ repr_Decimal_uint u ++ ")"                                    
+    | Decimal.D1 u => "(Decimal.D1 " ++ repr_Decimal_uint u ++ ")"
     | Decimal.D2 u => "(Decimal.D2 " ++ repr_Decimal_uint u ++ ")"
     | Decimal.D3 u => "(Decimal.D3 " ++ repr_Decimal_uint u ++ ")"
     | Decimal.D4 u => "(Decimal.D4 " ++ repr_Decimal_uint u ++ ")"
@@ -335,7 +338,7 @@ Section ReprInstances.
   #[global]
     Instance reprDecimalUINT : Repr (Decimal.uint) :=
     {| repr := repr_Decimal_uint |}.
-  
+
   Definition repr_Decimal_signed_int (d : Decimal.signed_int) : string :=
     match d with
     | Decimal.Pos u => "(Decimal.Pos " ++ repr u ++ ")"
@@ -346,7 +349,7 @@ Section ReprInstances.
     Instance reprDecimalSignedInt : Repr (Decimal.signed_int) :=
     {| repr := repr_Decimal_signed_int |}.
 
-  
+
   Definition repr_Decimal_decimal (d : Decimal.decimal) : string :=
     match d with
     | Decimal.Decimal i f => "(Decimal.Decimal " ++ repr i ++ " " ++ repr f ++ ")"
@@ -362,7 +365,7 @@ Section ReprInstances.
     match u with
     | Hexadecimal.Nil => "Hexadecimal.Nil"
     | Hexadecimal.D0 u => "(Hexadecimal.D0 " ++ repr_Hexadecimal_uint u ++ ")"
-    | Hexadecimal.D1 u => "(Hexadecimal.D1 " ++ repr_Hexadecimal_uint u ++ ")"                                    
+    | Hexadecimal.D1 u => "(Hexadecimal.D1 " ++ repr_Hexadecimal_uint u ++ ")"
     | Hexadecimal.D2 u => "(Hexadecimal.D2 " ++ repr_Hexadecimal_uint u ++ ")"
     | Hexadecimal.D3 u => "(Hexadecimal.D3 " ++ repr_Hexadecimal_uint u ++ ")"
     | Hexadecimal.D4 u => "(Hexadecimal.D4 " ++ repr_Hexadecimal_uint u ++ ")"
@@ -376,13 +379,13 @@ Section ReprInstances.
     | Hexadecimal.Dc u => "(Hexadecimal.Dc " ++ repr_Hexadecimal_uint u ++ ")"
     | Hexadecimal.Dd u => "(Hexadecimal.Dd " ++ repr_Hexadecimal_uint u ++ ")"
     | Hexadecimal.De u => "(Hexadecimal.De " ++ repr_Hexadecimal_uint u ++ ")"
-    | Hexadecimal.Df u => "(Hexadecimal.Df " ++ repr_Hexadecimal_uint u ++ ")"                                            
+    | Hexadecimal.Df u => "(Hexadecimal.Df " ++ repr_Hexadecimal_uint u ++ ")"
     end.
 
   #[global]
     Instance reprHexadecimalUINT : Repr (Hexadecimal.uint) :=
     {| repr := repr_Hexadecimal_uint |}.
-  
+
   Definition repr_Hexadecimal_signed_int (d : Hexadecimal.signed_int) : string :=
     match d with
     | Hexadecimal.Pos u => "(Hexadecimal.Pos " ++ repr u ++ ")"
@@ -402,13 +405,13 @@ Section ReprInstances.
   #[global]
     Instance reprNumberSignedInt : Repr Number.signed_int :=
     {| repr := repr_Number_signed_int |}.
-  
+
   Definition repr_int_syntax (n : int_syntax) := repr_Number_signed_int n.
 
   #[global]
     Instance reprIntSyntax : Repr int_syntax :=
     {| repr := repr_int_syntax |}.
-  
+
   Definition repr_float_hex_type (fp : float_hex_type) : string :=
     match fp with
     | FH_X => "FH_X"
@@ -429,7 +432,7 @@ Section ReprInstances.
     | FS_decimal d => "(FS_decimal " ++ repr d ++ ")"
     | FS_hex t u => "(FS_hex " ++ repr t ++ " " ++ repr u ++ ")"
     end.
-  
+
   #[global]
     Instance reprFloatSyntax : Repr float_syntax :=
     {| repr := repr_float_syntax |}.
@@ -451,7 +454,7 @@ Section ReprInstances.
     | EXP_Struct fields => "(EXP_Struct [" ++ (contents id (List.map texp fields)) ++ "])"
     | EXP_Packed_struct fields => "(EXP_Packed_struct [" ++ (contents id (List.map texp fields)) ++ "])"
     | EXP_Array fields => "(EXP_Array [" ++ (contents id (List.map texp fields)) ++ "])"
-    | EXP_Vector fields => "(EXP_vector [" ++ (contents id (List.map texp fields)) ++ "])"
+    | EXP_Vector fields => "(EXP_Vector [" ++ (contents id (List.map texp fields)) ++ "])"
     | OP_IBinop iop t v1 v2 =>
       "(OP_IBinop " ++ repr iop ++ " " ++ repr t ++ " " ++ repr_exp v1 ++ " " ++ repr_exp v2 ++ ")"
     | OP_ICmp s cmp t v1 v2 =>
@@ -473,13 +476,13 @@ Section ReprInstances.
     | OP_ExtractElement v i =>
         "(OP_ExtractElement " ++ texp v ++ " " ++ texp i ++ ")"
     | OP_InsertElement v e i =>
-        "(OP_ExtractElement " ++ texp v ++ " " ++ texp e ++ " " ++ texp i ++ ")"
+        "(OP_InsertElement " ++ texp v ++ " " ++ texp e ++ " " ++ texp i ++ ")"
     | OP_ShuffleVector v1 v2 mask =>
         "(OP_ShuffleVector " ++ texp v1 ++ " " ++ texp v2 ++ " " ++ texp mask ++ ")"
     | OP_ExtractValue v idxs =>
-        "(OP_ExtractValue " ++ texp v ++ " [" ++ (contents id (List.map show idxs)) ++ "])"
+        "(OP_ExtractValue " ++ texp v ++ " " ++ repr idxs ++ ")"
     | OP_InsertValue v e idxs =>
-        "(OP_ExtractValue " ++ texp v ++ " " ++ texp e ++ " [" ++ (contents id (List.map show idxs)) ++ "])"
+        "(OP_InsertValue " ++ texp v ++ " " ++ texp e ++ " " ++ repr idxs ++ ")"
     | OP_Select fm cnd v1 v2 =>
         "(OP_Select [" ++ (contents id (List.map repr_fast_math fm)) ++
                      "] " ++ texp cnd ++ " " ++ texp v1 ++ " " ++ texp v2 ++ ")"
@@ -496,7 +499,7 @@ Section ReprInstances.
     | EXP_Metadata md =>
         "(EXP_Metadata " ++ repr_metadata md ++ ")"
     | EXP_Splat elt =>
-        "(EXP_splt " ++ texp elt ++ ")"
+        "(EXP_Splat " ++ texp elt ++ ")"
     | EXP_BlockAddress fn blk =>
         "(EXP_BlockAddress " ++ repr fn ++ " " ++ repr blk ++ ")"
     end with
@@ -510,7 +513,7 @@ Section ReprInstances.
     | METADATA_Id id => "(METADATA_Id " ++ repr id ++ ")"
     | METADATA_Node mds => "(METADATA_Node [" ++ (contents id (List.map repr_metadata mds)) ++ "])"
     | METADATA_Pair md1 md2 => "(METADATA_Pair " ++ (repr_metadata md1) ++ " " ++ (repr_metadata md2) ++ ")"
-    | METADATA_Debug s1 s2 => "(METADATA_Debug " ++ repr s1 ++ ", " ++ repr s2 ++ ")"
+    | METADATA_Debug s1 s2 => "(METADATA_Debug " ++ repr s1 ++ " " ++ repr s2 ++ ")"
     | METADATA_File_info f => "(METADATA_File_info " ++ (repr f) ++ ")"
     end.
 
@@ -530,7 +533,7 @@ Section ReprInstances.
    Instance reprMetadata : Repr (metadata typ) :=
     {| repr := repr_metadata |}.
 
-  
+
   Definition repr_opt {A} `{Repr A} (ma : option A) : string
     := match ma with
        | None   => "None"
@@ -632,7 +635,7 @@ Section ReprInstances.
     | CC_Ccc => "CC_Ccc"
     | CC_Fastcc => "CC_Fastcc"
     | CC_Coldcc => "CC_Coldcc"
-    | CC_Cc cc => "CC_Cc cc"
+    | CC_Cc cc => "(CC_Cc " ++ repr cc ++ ")"
     | CC_Webkit_jscc => "CC_Webkit_jscc"
     | CC_Anyregcc  => "CC_Anyregcc"
     | CC_Preserve_allcc => "CC_Preserve_allcc"
@@ -672,18 +675,13 @@ Section ReprInstances.
     Instance reprMemAccessKind : Repr mem_access_kind :=
     {| repr := repr_mem_access_kind |}.
 
-  
+
   Definition repr_fn_attr (fa : fn_attr) : string :=
     match fa with
     | FNATTR_Alignstack a => "(FNATTR_Alignstack " ++ repr a ++ ")"
     (* | FNATTR_Alloc_family (fam) => "(FNATTR_Alloc_family " ++ repr fam ++ ")" *)
     | FNATTR_Allockind (kind) => "(FNATTR_Allockind " ++ repr kind ++ ")"
-    | FNATTR_Allocsize l l2 => let printable_l2 := match l2 with
-                                                 |None => ""
-                                                 |Some s => repr s
-                                                 end in
-
-        "(FNATTR_Allocsize " ++ repr l ++ printable_l2 ++ ")"
+    | FNATTR_Allocsize l l2 => "(FNATTR_Allocsize " ++ repr l ++ " " ++ repr l2 ++ ")"
     | FNATTR_Alwaysinline => "FNATTR_Alwaysinline"
     | FNATTR_Builtin => "FNATTR_Builtin"
     | FNATTR_Cold => "FNATTR_Cold"
@@ -828,7 +826,7 @@ Section ReprInstances.
 
   #[global]
    Instance reprTailcall : Repr tailcall :=
-    {| repr := show_tailcall |}.
+    {| repr := repr_tailcall |}.
 
   Definition repr_ordering (o : ordering) : string :=
       match o with
@@ -843,7 +841,7 @@ Section ReprInstances.
   #[global]
     Instance reprOrdering : Repr ordering :=
     {| repr := repr_ordering |}.
-  
+
   Definition repr_annotation (a : annotation typ) : string :=
     match a with
     | ANN_linkage l => "ANN_linkage " ++ (repr l)
@@ -876,7 +874,7 @@ Section ReprInstances.
     | ANN_fun_attribute f => "ANN_fun_attribute " ++ (repr f)
     | ANN_atomic => "ANN_atomic"
     | ANN_syncscope s => "ANN_syncscope " ++ (repr s)
-    | ANN_ordering o => "ANN_ordering " ++ (repr o)      
+    | ANN_ordering o => "ANN_ordering " ++ (repr o)
     end.
 
   #[global]
@@ -962,7 +960,7 @@ Section ReprInstances.
                    ")"
     |}.
 
-  
+
   Definition repr_instr (i : instr typ) : string
     := match i with
        | INSTR_Comment s => "(INSTR_Comment " ++ s ++ ")"
@@ -1001,10 +999,10 @@ Section ReprInstances.
        |}.
 
   #[global]
-  Instance reprTintLiteral : Repr tint_literal 
-    := {| repr tl := 
-          match tl with 
-            |  TInt_Literal sz x => 
+  Instance reprTintLiteral : Repr tint_literal
+    := {| repr tl :=
+          match tl with
+            |  TInt_Literal sz x =>
                 ("(TInt_Literal " ++ repr sz ++ " " ++ repr x ++ ")")%string
           end
        |}.
@@ -1016,13 +1014,13 @@ Section ReprInstances.
        | TERM_Br te b1 b2 =>
          "(TERM_Br " ++ repr te ++ " " ++ repr b1 ++ " " ++ repr b2 ++ ")"
        | TERM_Br_1 b => "(TERM_Br_1 " ++ repr b ++ ")"
-       | TERM_Switch v dest brs  => 
+       | TERM_Switch v dest brs  =>
           "(TERM_Switch " ++ repr v ++ " " ++ repr dest ++ repr brs ++ ")"
-      | TERM_IndirectBr v brs fn  => 
-          "(TERM_IndirectBr " ++ repr v ++ " " ++ repr brs ++ " " ++ repr fn ++ ")" 
+      | TERM_IndirectBr v brs fn  =>
+          "(TERM_IndirectBr " ++ repr v ++ " " ++ repr brs ++ " " ++ repr fn ++ ")"
       | TERM_Resume v  => "(TERM_Resume " ++ repr v ++ ")"
       | TERM_Invoke fnptrval args to_label unwind_label anns obs  =>
-          "(TERM_Invoke " ++ repr fnptrval ++ " " ++ repr args 
+          "(TERM_Invoke " ++ repr fnptrval ++ " " ++ repr args
           ++ " " ++ repr to_label ++ " " ++ repr unwind_label ++ repr anns ++ repr obs ++ ")"
       | TERM_Unreachable => "TERM_Unreachable"
        end.
@@ -1092,7 +1090,7 @@ Section ReprInstances.
                     ++ repr g_constant ++ " "
                     ++ repr g_exp ++ " "
                     ++ repr g_externally_initialized ++ " "
-                    ++ repr g_alias ++ " "                    
+                    ++ repr g_alias ++ " "
                     ++ repr g_annotations
                     ++ ")"
     end.

@@ -18,7 +18,7 @@ Processing: Any `.ll` files passed as command-line arguments (i.e. without `-l`)
 
 # Output
 
-Processed outputs generated via the `-emit-llvm` or `-print-ast` options are generated (by default) in the `output` directory.
+Processed outputs generated via the `-emit-llvm`, `-print-ast`, or `-emit-rocq-module` options are generated (by default) in the `output` directory.
 
 # Vellvm Testing Infrastructure
 
