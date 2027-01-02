@@ -137,6 +137,9 @@ Proof.
   reflexivity.
 Qed.
 
+Create HintDb bit_ints.
+Create Rewrite HintDb bit_ints.
+
 Section MakeInt.
 
 Context {wordsize: positive}.
@@ -693,45 +696,45 @@ Hint Resolve modulus_pos: bit_ints.
 Definition eqm := eqmod modulus.
 
 Lemma eqm_refl: forall x, eqm x x.
-Proof (eqmod_refl modulus).
+Proof. exact (eqmod_refl modulus). Qed.
 Hint Resolve eqm_refl: bit_ints.
 
 Lemma eqm_refl2:
   forall x y, x = y -> eqm x y.
-Proof (eqmod_refl2 modulus).
+Proof. exact (eqmod_refl2 modulus). Qed.
 Hint Resolve eqm_refl2: bit_ints.
 
 Lemma eqm_sym: forall x y, eqm x y -> eqm y x.
-Proof (eqmod_sym modulus).
+Proof. exact (eqmod_sym modulus). Qed.
 Hint Resolve eqm_sym: bit_ints.
 
 Lemma eqm_trans: forall x y z, eqm x y -> eqm y z -> eqm x z.
-Proof (eqmod_trans modulus).
+Proof. exact (eqmod_trans modulus). Qed.
 Hint Resolve eqm_trans: bit_ints.
 
 Lemma eqm_small_eq:
   forall x y, eqm x y -> 0 <= x < modulus -> 0 <= y < modulus -> x = y.
-Proof (eqmod_small_eq modulus).
+Proof. exact (eqmod_small_eq modulus). Qed.
 Hint Resolve eqm_small_eq: bit_ints.
 
 Lemma eqm_add:
   forall a b c d, eqm a b -> eqm c d -> eqm (a + c) (b + d).
-Proof (eqmod_add modulus).
+Proof. exact (eqmod_add modulus). Qed.
 Hint Resolve eqm_add: bit_ints.
 
 Lemma eqm_neg:
   forall x y, eqm x y -> eqm (-x) (-y).
-Proof (eqmod_neg modulus).
+Proof. exact (eqmod_neg modulus). Qed.
 Hint Resolve eqm_neg: bit_ints.
 
 Lemma eqm_sub:
   forall a b c d, eqm a b -> eqm c d -> eqm (a - c) (b - d).
-Proof (eqmod_sub modulus).
+Proof. exact (eqmod_sub modulus). Qed.
 Hint Resolve eqm_sub: bit_ints.
 
 Lemma eqm_mult:
   forall a b c d, eqm a c -> eqm b d -> eqm (a * b) (c * d).
-Proof (eqmod_mult modulus).
+Proof. exact (eqmod_mult modulus). Qed.
 Hint Resolve eqm_mult: bit_ints.
 
 (** ** Properties of the coercions between [Z] and [int] *)
@@ -1399,7 +1402,7 @@ Qed.
 (** ** Properties of bit-level operations over [Z] *)
 
 Remark Ztestbit_0: forall n, Z.testbit 0 n = false.
-Proof Z.testbit_0_l.
+Proof. exact Z.testbit_0_l. Qed.
 
 Remark Ztestbit_1: forall n, Z.testbit 1 n = zeq n 0.
 Proof.

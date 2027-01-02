@@ -93,7 +93,7 @@ Definition fast_mode_object : fast_mode :=
 
 Section Denotation.
   Context {Pa : Params}.
-  #[local] Notation lift := EOU_to_itree.
+  #[local] Abbreviation lift := EOU_to_itree.
 
   (** ** Ident lookups
       Look-ups depend on the nature of the [ident], that may be local or global.
@@ -171,7 +171,7 @@ Section Denotation.
                      ret (DVALUE_Base v)
     (* LangRef: byte constants are "strictly equivalent to integer
        constants", so [bN k] carries the bits of [iN k]. *)
-    | DTYPE_B sz   => ret (DVALUE_Base (@DVALUE_B _ sz (BYTE_I (repr (denote_int_syntax x)))))
+    | DTYPE_B sz   => ret (DVALUE_Base (DVALUE_B sz (BYTE_I (repr (denote_int_syntax x)))))
     | typ          => raise_error ("bad type for constant int: " ++ show typ)
     end.
 
@@ -700,6 +700,7 @@ Section Denotation.
   Fixpoint select_switch
            (value : dvalue) (default_dest : block_id)
            (switches : list (dvalue * block_id)) : EOU block_id.
+  Proof.
     refine
       (match switches with
        | [] => ret default_dest
@@ -928,7 +929,7 @@ Section Denotation.
          match observe u with
          | RetF a  => Ret (inr (inr a))
          | TauF u' => Ret (inl u')
-         | VisF X e k =>
+         | @VisF _ _ _ X e k =>
              match exc_of_event e with
              | Some x => Ret (inr (inl x))
              | None   => Vis e (fun y => Ret (inl (k y)))

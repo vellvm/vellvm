@@ -30,7 +30,7 @@ Import ITree.Basics.Basics.Monads.
 Section Locals.
   Context {Pa : Params}.
   Definition local_env := rmap dvalue.
-  #[local] Notation map := (local_env).
+  #[local] Abbreviation map := (local_env).
 
   Definition handle_local {E} `{FailureE -< E} : LocalE ~> stateT map (itree E) :=
     fun _ e env =>
@@ -69,8 +69,8 @@ Section Locals.
   Section PARAMS.
     Variable (E F G: Type -> Type).
     Context `{FailureE -< G}.
-    Notation Effin := (E +' F +' LocalE +' G).
-    Notation Effout := (E +' F +' G).
+    Abbreviation Effin := (E +' F +' LocalE +' G).
+    Abbreviation Effout := (E +' F +' G).
 
     Definition E_trigger {M} : forall R, E R -> (stateT M (itree Effout) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).
@@ -95,7 +95,7 @@ Section Locals.
         intros.
         unfold interp_local.
         setoid_rewrite interp_state_bind.
-        apply eq_itree_clo_bind with (UU := Logic.eq).
+        apply eq_itree_bind with (UU := Logic.eq).
         reflexivity.
         intros [] [] EQ; inversion EQ; reflexivity.
       Qed.

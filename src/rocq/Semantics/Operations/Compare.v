@@ -18,6 +18,7 @@ Section Compare.
 
   (* [icmp] on integers (and poison). *)
   Definition eval_icmp_int_base (samesign:bool) (icmp : icmp) (v1 v2 : dvalue_base) : EOU dvalue_base.
+  Proof.
     refine
       (match v1, v2 with
        | DVALUE_I sz1 i1, DVALUE_I sz2 i2 =>

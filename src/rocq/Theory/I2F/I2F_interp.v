@@ -43,7 +43,6 @@ Existing Instance MemoryModelStateV.
 Existing Instance MemoryModelPrimitivesV.
 
 Import Monads State StateFacts.
-From Paco Require Import paco.
 
 (** * Intrinsics (out of the memory model) *)
 
@@ -440,12 +439,12 @@ Proof.
                   | k1 k2 Hget IHget | σ1 σ2 k1 k2 Hσ Hput IHput
                   | c k1 k2 Hc IHc];
     intros s1 s2 HS; cbn.
-  - pstep; constructor; constructor; auto.
+  - rcstep; constructor; constructor; auto.
   - apply ruttc_trigger_cast; constructor.
   - unfold raiseUB, trigger_cast; rewrite bind_trigger.
-    pstep; repeat constructor.
+    rcstep; repeat constructor.
   - unfold raiseOOM, trigger_cast; rewrite bind_trigger.
-    pstep; repeat constructor.
+    rcstep; repeat constructor.
   - now apply IHget.
   - now apply IHput.
   - destruct c; cbn.
@@ -480,7 +479,7 @@ Proof.
   cbn in *.
   eapply ruttc_bind.
   apply I2F_memM_interp; [apply I2F_handle_memoryM; auto |]; auto.
-  intros [] [] []; pstep; do 2 constructor; cbn; auto.
+  intros [] [] []; rcstep; do 2 constructor; cbn; auto.
   constructor; auto.
 Qed.
 
@@ -500,7 +499,7 @@ Proof.
   cbn.
   eapply ruttc_bind.
   apply I2F_memM_interp; [apply I2F_handle_intrinsicM; auto |]; auto.
-  intros [] [] []; pstep; do 2 constructor; cbn; auto.
+  intros [] [] []; rcstep; do 2 constructor; cbn; auto.
   constructor; auto.
 Qed.
 
@@ -573,8 +572,8 @@ Proof.
       intros [] [] Hab; cbnn in Hab; simp I2FA_ExternalCall in Hab;
                   simp I2FA_ExternalCall; auto].
       intros r1 r2 <-; rstep.
-      constructor; auto.
-      cbn; simp I2FA_ExternalCall; auto.
+      all: constructor; auto.
+      all: cbn; simp I2FA_ExternalCall; auto.
     - (* IO_stderr *)
       rbind Logic.eq.
       apply ruttc_trigger;
@@ -582,8 +581,8 @@ Proof.
       intros [] [] Hab; cbnn in Hab; simp I2FA_ExternalCall in Hab;
       simp I2FA_ExternalCall; auto].
       intros r1 r2 <-; rstep.
-      constructor; auto.
-      cbn; simp I2FA_ExternalCall; auto.
+      all: constructor; auto.
+      all: cbn; simp I2FA_ExternalCall; auto.
   }
   destruct e1 as [e1|e1]; destruct e2 as [e2|e2]; cbn in H; cbn; try easy;
     [apply I2F_fused_intrinsic; auto |].
@@ -619,41 +618,39 @@ Lemma ruttc_interp_state_specialized {R1 R2} (RR : R1 -> R2 -> Prop) t1 t2
       (interp_state interp_vellvm_h t1 s1)
       (interp_state interp_vellvm_h t2 s2).
 Proof.
-  ginit.
   revert t1 t2 HR.
-  gcofix cih; intros.
+  coinduction c cih; intros t1 t2 HR s1 s2 HS.
   rewrite 2 unfold_interp_state.
-  punfold HR; red in HR.
-  induction HR; pclearbot.
-  - cbn; gstep; constructor; auto.
-  - cbn; gstep; constructor.
-    gfinal; left; auto.
-  - cbn.
-    (* TODO fix *)
-    guclo (@ruttc_clo_bind
-             (@MCFGEbot PInf) (@MCFGEbot PFin) (@FusedS PInf * R1) (@FusedS PFin * R2)).
-    econstructor.
-    apply I2F_interp_vellvm_h; auto.
+  rcstep in HR.
+  induction HR.
+  - rcsimpl; constructor; auto.
+  - rcsimpl; constructor.
+    auto.
+  - rcsimpl.
+    eapply ruttc_clo_bind_mon.
+    apply I2F_interp_vellvm_h; eauto.
     intros [] [] []; cbn in *.
-    gstep; constructor.
-    gfinal; left; apply cih; auto.
-    apply H1; auto.
-  - cbn. rewrite tau_euttge.
+    constructor.
+    apply cih; auto.
+    apply H0; auto.
+  - rcsimpl. rewrite tau_euttge.
     rewrite unfold_interp_state.
     apply IHHR.
-  - cbn. rewrite tau_euttge.
+  - rcsimpl. rewrite tau_euttge.
     rewrite unfold_interp_state.
     apply IHHR.
-  - cbn.
+  - rcsimpl.
     generalize H; intros tmp.
     dependent induction H.
-    cbnn; rewrite Eqit.bind_bind,bind_trigger.
-    gstep; constructor; auto; constructor.
-   - cbn.
+    rcsimpl; unfold resum, ReSum_id, id_, Id_IFun.
+    rewrite Eqit.bind_bind,bind_trigger.
+    constructor; auto; constructor.
+   - rcsimpl.
     generalize H; intros tmp.
     dependent induction H.
-    cbnn; rewrite Eqit.bind_bind,bind_trigger.
-    gstep; constructor; auto; constructor.
+    rcsimpl; unfold resum, ReSum_id, id_, Id_IFun.
+    rewrite Eqit.bind_bind,bind_trigger.
+    constructor; auto; constructor.
 Qed.
 
 

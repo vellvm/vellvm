@@ -49,9 +49,10 @@ Fixpoint concat_str_sep (sep:string) (l : list string) : string :=
 
 (*  ------------------------------------------------------------------------- *)
 
-Notation sd := string_to_DString.
+Abbreviation sd := string_to_DString.
 
 #[global] Instance Show_Pos : Show positive.
+Proof.
 split.
 exact (fun p => show (Zpos p)).
 Defined.
@@ -1236,7 +1237,7 @@ tag ::= string constant
   Fixpoint remove_file_info (md : list (metadata T)) : list (metadata T) :=
     match md with
     | [] => []
-    | m::rest => if is_METADATA_File_info m then remove_file_info rest else
+    | m::rest => if is_METADATA_File_info m is Some _ then remove_file_info rest else
                  m::(remove_file_info rest)
     end.
   
@@ -1618,18 +1619,21 @@ Definition show_raw_id (id : raw_id) : string := show id.
   {| show := show_typ |}.
 
 Instance DShow_Z : DShow Z.
+Proof.
 split.
 intros x.
 apply (sd (show x)).
 Defined.
 
 Instance DShow_dtyp : DShow dtyp.
+Proof.
 split.
 intros x.
 apply (sd (show_dtyp x)).
 Defined.
 
 #[global] Instance DShow_N : DShow N.
+Proof.
 split; intros x.
 apply (sd (show x)).
 Defined.

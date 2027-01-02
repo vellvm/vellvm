@@ -98,8 +98,8 @@ Section StackMap.
   Section PARAMS.
     Variable (E F G : Type -> Type).
     Context `{FailureE -< E +' F +' G}.
-    Notation Effin := (E +' F +' (LocalE +' StackE) +' G).
-    Notation Effout := (E +' F +' G).
+    Abbreviation Effin := (E +' F +' (LocalE +' StackE) +' G).
+    Abbreviation Effout := (E +' F +' G).
 
     Definition E_trigger {S} : forall R, E R -> (stateT S (itree Effout) R) :=
       fun R e m => r <- trigger e ;; ret (m, r).

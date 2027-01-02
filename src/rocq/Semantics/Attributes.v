@@ -320,7 +320,7 @@ End Attributes.
 Section MemoryChecks.
   Context {Pa : Params} {E : Type -> Type}
     `{FailureE -< E} `{UBE -< E} `{OOME -< E} `{MemoryE -< E}.
-  #[local] Notation lift := EOU_to_itree.
+  #[local] Abbreviation lift := EOU_to_itree.
 
   (** ** Dereferenceable memory
 

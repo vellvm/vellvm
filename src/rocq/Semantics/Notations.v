@@ -4,7 +4,7 @@ From Vellvm Require Import
   
 Module SemNotations.
 
-  Notation ℑs  := interp_mcfg.
+  Abbreviation ℑs  := interp_mcfg.
 
   Notation "⟦ e 'at?' t '⟧e'"  := (denote_exp t e).
   Notation "⟦ e 'at' t '⟧e'"   := (denote_exp (Some t) e).
@@ -15,8 +15,13 @@ Module SemNotations.
   Notation "⟦ i '⟧i'"          := (denote_instr i).
   Notation "⟦ c '⟧c'"          := (denote_code c).
   Notation "⟦ t '⟧t'"          := (denote_terminator t).
-  Notation "⟦ phi '⟧Φ' from"   := (denote_phi from phi) (at level 0, from at next level).
-  Notation "⟦ phis '⟧Φs' from" := (denote_phis from phis) (at level 0, from at next level).
+  (* These two end with a non-terminal, so they would normally not live at
+     level 0; but they share the [⟦ _] prefix with the other brackets, which
+     forces them to the same level. *)
+  #[warning="-level-0-notation-not-closed"]
+  Notation "⟦ phi '⟧Φ' from"   := (denote_phi from phi) (at level 0, from at level 0).
+  #[warning="-level-0-notation-not-closed"]
+  Notation "⟦ phis '⟧Φs' from" := (denote_phis from phis) (at level 0, from at level 0).
   Notation "⟦ bk '⟧b'"         := (denote_block bk).
   Notation "⟦ bks '⟧bs'"       := (denote_ocfg bks).
   Notation "⟦ f '⟧cfg'"        := (denote_cfg f).

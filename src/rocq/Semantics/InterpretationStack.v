@@ -21,7 +21,7 @@ From Vellvm Require Import
   Handlers.
 
 Import MonadNotation.
-#[local] Notation stateT := Monads.stateT.
+#[local] Abbreviation stateT := Monads.stateT.
 #[local] Open Scope monad_scope.
 (* end hide *)
 

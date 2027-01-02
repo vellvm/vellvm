@@ -11,7 +11,7 @@ You should be able to host a local version of the web site (useful for testing) 
 
 ## Key components:
 
-- `.github/workflows/hugo.yml`: specifies the workflow for deploying the site via GitHub actions
+- `.github/workflows/website.yml`: specifies the workflow for deploying the site via GitHub actions
 
 - `docs/content/*.md`: Where most of the content lives (edit those!)
 

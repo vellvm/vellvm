@@ -301,7 +301,7 @@ Section MemoryByte.
             let ssz := store_size_dtyp dt in
             let asz := alloc_size_dtyp dt in
             let '(offset, acc) :=
-              accumulate_padding offset (if pad then Some a else None) acc in
+              accumulate_padding offset (if pad is Some _ then Some a else None) acc in
             (* The field is laid out relative to *its own* start, so the
                recursive call begins at 0 and the parent adds the field's
                extent.  Passing the absolute [offset] down would make a
@@ -761,7 +761,7 @@ Section MemoryByte.
            of a last, partial byte), so the value's own bits can still all be
            poison. *)
         if dvalue_bv_all_poison dv then ret DVALUE_Poison
-        else ret (@DVALUE_B _ sz dv)
+        else ret (DVALUE_B sz dv)
     end.
 
   
@@ -832,8 +832,8 @@ Section MemoryByte.
     | DTYPE_B _ =>
         if forallb is_poison_bit bits then DVALUE_Base DVALUE_Poison
         else if forallb is_int_bit bits
-             then DVALUE_Base (@DVALUE_B _ m (BYTE_I (repr (int_bits_to_Z bits))))
-             else DVALUE_Base (@DVALUE_B _ m (BYTE_Mixed m bits))
+             then DVALUE_Base (DVALUE_B m (BYTE_I (repr (int_bits_to_Z bits))))
+             else DVALUE_Base (DVALUE_B m (BYTE_Mixed m bits))
     | _ =>
         match memory_bits_to_Z bits with
         | raise_ret (NoPois z) => DVALUE_Base (DVALUE_I m (repr z))
@@ -866,7 +866,7 @@ Section MemoryByte.
             (* mirror of the writer: skip the field's leading padding, read its
                store-size bytes, then advance by its alloc size *)
             let padding :=
-              if pad
+              if pad is Some _
               then pad_amount (preferred_alignment (dtyp_alignment dt)) offset
               else 0%N
             in

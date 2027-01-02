@@ -26,7 +26,6 @@ From Vellvm Require Import
   Theory.MemoryBytesFacts
   Theory.I2F.Refinement.
 
-From Paco Require Import paco.
 
 Ltac rstep :=
   first [apply ruttc_trigger; eauto 10; try easy |
@@ -74,10 +73,10 @@ Section FreezeUnfold.
   Variable E : Type -> Type.
   Variables (HD : @DrawE Pa -< E) (HF : FailureE -< E) (HO : OOME -< E) (HU : UBE -< E).
 
-  Local Notation FRZ := (@freeze Pa E HD HF HO HU).
-  Local Notation FRZB := (@freeze_base Pa E HD HF HO HU).
-  Local Notation RAISE := (@raise E _ HF).
-  Local Notation MISMATCH := "freeze_fields: mismatched field types and values".
+  Local Abbreviation FRZ := (@freeze Pa E HD HF HO HU).
+  Local Abbreviation FRZB := (@freeze_base Pa E HD HF HO HU).
+  Local Abbreviation RAISE := (@raise E _ HF).
+  Local Abbreviation MISMATCH := "freeze_fields: mismatched field types and values".
 
   (** The [DVALUE_Struct] loop: walks the values and the field types in
       lockstep, accumulating in reverse. *)
@@ -2242,7 +2241,7 @@ Section SerUnfold.
           let ssz := store_size_dtyp dt in
           let asz := alloc_size_dtyp dt in
           let '(offset, acc) :=
-            accumulate_padding offset (if pad then Some a else None) acc in
+            accumulate_padding offset (if pad is Some _ then Some a else None) acc in
           (* the field is laid out from its own start; the parent adds its
              extent (see [MemoryBytes.acc_dvalue_to_memory_bytes_h]) *)
           '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
@@ -2324,7 +2323,7 @@ Section SerUnfold.
       accumulate_struct_bytes tail_align pad (f::fs) (dt::dts) offset acc =
         let a := preferred_alignment (dtyp_alignment dt) in
         let '(offset, acc) :=
-          accumulate_padding offset (if pad then Some a else None) acc in
+          accumulate_padding offset (if pad is Some _ then Some a else None) acc in
         '(coff, bs) <- acc_dvalue_to_memory_bytes_h dt f 0%N None acc ;;
         let '(offset'', bs') :=
           accumulate_padding_bytes (offset + coff)%N
@@ -2408,7 +2407,7 @@ Proof.
   - (* B *) now apply I2F_memory_byte_of_dvalue_bv.
 Qed.
 
-Local Notation SER :=
+Local Abbreviation SER :=
   (fun (a : @dvalue PInf) (b : @dvalue PFin) =>
      forall dt offset pad_to acc acc',
        Forall2 I2F_memory_byte acc acc' ->

@@ -73,7 +73,7 @@ Section PARAMS.
   Context {Pa : Params}.
   Variable (E F : Type -> Type).
   Context `{MemoryE -< F} `{FailureE -< F} `{UBE -< F} `{OOME -< F} `{LLVMExcE -< F}.
-  Notation Eff := (E +' IntrinsicE +' F).
+  Abbreviation Eff := (E +' IntrinsicE +' F).
 
   Definition E_trigger : Handler E Eff := fun _ e => trigger e.
   Definition F_trigger : Handler F Eff := fun _ e => trigger e.

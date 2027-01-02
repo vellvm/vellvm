@@ -1,10 +1,5 @@
 -R rocq Vellvm
 
--arg -w -arg -masking-absolute-name
--arg -w -arg -deprecated-hint-without-locality
--arg -w -arg -deprecated-hint-rewrite-without-locality
--arg -w -arg -require-in-module
-
 ./rocq/Numeric/Archi.v
 ./rocq/Numeric/Rocqlib.v
 ./rocq/Numeric/Zbits.v

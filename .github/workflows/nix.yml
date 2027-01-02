@@ -1,15 +1,23 @@
-name: "Nix build for vellvm"
+name: "Build & Test Vellvm (Nix)"
 on:
   pull_request:
     branches:
       - main
     paths-ignore:
-      - 'web/**'
+      - 'docs/**'
   push:
     branches:
       - main
     paths-ignore:
-      - 'web/**'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+# Cancel on new push to PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -19,13 +27,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v6
-    - uses: cachix/install-nix-action@v31
-    - uses: cachix/cachix-action@v17
+    - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+    - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
       with:
         name: vellvm
         authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
     - name: Build
       run: nix build -L "."
+
   test:
     needs: build
     strategy:
@@ -34,8 +43,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v6
-    - uses: cachix/install-nix-action@v31
-    - uses: cachix/cachix-action@v17
+    - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+    - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
       with:
         name: vellvm
         authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'

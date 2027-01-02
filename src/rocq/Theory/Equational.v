@@ -1,3 +1,5 @@
+From Coinduction Require Import all.
+
 From ITree Require Import
   ITree
   ITreeFacts
@@ -36,6 +38,7 @@ Section withParams.
 
   Import SemNotations.
 
+  #[local] Create Rewrite HintDb rwexp.
   #[local] Hint Rewrite @bind_ret_l : rwexp.
   #[local] Hint Rewrite @bind_bind : rwexp.
   #[local] Hint Rewrite @translate_ret : rwexp.
@@ -47,7 +50,7 @@ Section withParams.
   #[local] Ltac eqbind :=
     first [
         apply eutt_eq_bind; intros |
-        eapply eq_itree_clo_bind with (UU := eq); [reflexivity | intros ? ? ->]
+        eapply eq_itree_bind with (UU := eq); [reflexivity | intros ? ? ->]
       ].
   
   (** [denote_code] *)
@@ -290,7 +293,7 @@ Section withParams.
            apply raiseOOM_has_all_posts ||
            apply raiseUB_has_all_posts ||
            apply raiseLLVM_has_all_posts).
-    #[local] Notation TT1 := (fun _ => True).
+    #[local] Abbreviation TT1 := (fun _ => True).
     #[local] Infix "⊕"  := (sum_pred) (at level 10). 
     #[local] Infix "⊗"  := (prod_pred) (at level 10). 
     
@@ -484,24 +487,23 @@ Section withParams.
   Proof.
     intros * NOBACK.
     revert fto.
-    einit.
-    ecofix CIH.
+    coinduction c CIH.
     intros [f to].
     destruct (find_block bks1 to) eqn:FIND.
     - unfold denote_ocfg, denote_ocfg_map.
       setoid_rewrite unfold_iter.
-      cbn. go.
+      cbn -[eqit_mon]. go.
       rewrite 2 ocfg_map_find_block, !FIND.
       go.
       pose proof find_block_some_app bks1 bks2 to FIND as FIND_APP.
       rewrite FIND_APP.
-      cbn; go.
-      ebind; econstructor; [reflexivity | intros ? ? <-].
-      break_match_goal; [| go; estep].
+      cbn -[eqit_mon]; go.
+      eapply eqit_bind_chain with (c := chain_b c) (UU := eq); [reflexivity | intros ? ? <-].
+      break_match_goal; [| go; now constructor].
       go.
       rewrite bind_tau.
-      etau.
-    - efinal.
+      constructor; apply CIH.
+    - apply (gfp_bchain c).
       rewrite denote_ocfg_app_no_edges; auto.
       rewrite denote_ocfg_unfold_not_in with (bks := bks1); auto.
       rewrite bind_ret_l; reflexivity.
@@ -557,14 +559,12 @@ Section withParams.
   .
   Proof.
     intros * ->; revert from to.
-    einit.
-    ecofix CIH.
-    clear CIHH.
+    coinduction c CIH.
     intros * WF.
     destruct (find_block bks' to) as [bk |] eqn:EQ.
     - unfold denote_ocfg at 1 3.
       setoid_rewrite KTreeFacts.unfold_iter_ktree.
-      cbn; rewrite !bind_bind.
+      cbn -[eqit_mon]; rewrite !bind_bind.
       assert (find_block (prefix ++ bks' ++ postfix) to = Some bk).
       {
         erewrite find_block_app_r_wf; eauto.
@@ -574,11 +574,11 @@ Section withParams.
       rewrite 2 ocfg_map_find_block.
       do 2 match_rewrite.
       go.
-      ebind; econstructor; [reflexivity | intros [] ? <-].
+      eapply eqit_bind_chain with (c := chain_b c) (UU := eq); [reflexivity | intros [] ? <-].
       + go.
-        rewrite bind_tau; etau.
+        rewrite bind_tau; constructor; now apply CIH.
       + go; reflexivity.
-    - edrop.
+    - apply (gfp_bchain c).
       rewrite (denote_ocfg_unfold_not_in vararg bks'); auto.
       rewrite bind_ret_l.
       reflexivity.

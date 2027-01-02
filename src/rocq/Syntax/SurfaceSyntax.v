@@ -17,6 +17,11 @@ Open Scope Z.
    scope because Rocq re-runs the prefix check at every
    [Import VIR_Notations] site, where local suppressions don't reach. *)
 Set Warnings "-notation-incompatible-prefix".
+(* Every notation in this file is [only printing]. The warnings below give
+   advice on levels that matters for parsing; here the levels only encode
+   printing precedence (where parentheses appear), so we keep them as
+   designed and silence the advice. *)
+Set Warnings "-closed-notation-not-level-0,-postfix-notation-not-level-1,-level-0-notation-not-closed".
 (* end hide *)
 
 (** * Surface syntax for VIR
@@ -1397,6 +1402,7 @@ Section SurfaceSyntaxTest.
  Variable P: mcfg typ -> Prop.
  Variable Q: cfg typ -> Prop.
  Goal P add_twice.
+ Proof.
    unfold add_twice.
    unfold mcfg_of_tle.
    unfold modul_of_toplevel_entities.
@@ -1499,6 +1505,7 @@ Section SurfaceSyntaxTest.
         |}].
 
  Goal P test_branch.
+ Proof.
    unfold test_branch.
    (* Inspect interactively — surface-syntax printers exercised here:
         - compact [modul], [func], [cfg]

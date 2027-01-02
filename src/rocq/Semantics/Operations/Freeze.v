@@ -54,14 +54,14 @@ Section Freeze.
     | DVALUE_Poison => draw dt
     (* bytes freeze per bit: draw the replacement bits as an integer of the
        byte's width (a non-integer answer leaves them all 0) *)
-    | @DVALUE_B _ sz (BYTE_Mixed bits) =>
+    | DVALUE_B sz (BYTE_Mixed bits) =>
         if existsb is_poison_bit bits then
           x <- draw (DTYPE_I sz) ;;
           let z := match x with
                    | DVALUE_Base (DVALUE_I _ i) => unsigned i
                    | _ => 0%Z
                    end in
-          ret (DVALUE_Base (DVALUE_B (freeze_mixed_bits sz z bits)))
+          ret (DVALUE_Base (DVALUE_B sz (freeze_mixed_bits sz z bits)))
         else DVALUE_Base <$> ret dv
     | _ => DVALUE_Base <$> ret dv
     end.

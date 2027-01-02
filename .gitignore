@@ -55,6 +55,8 @@ CoqMakefile.conf
 RocqMakefile
 .RocqMakefile.d
 RocqMakefile.conf
+META.rocq-vellvm
+/src/META
 .#*
 
 CLAUDE.md

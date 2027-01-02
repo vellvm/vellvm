@@ -11,7 +11,7 @@ EXTRACTDIR = ml/extracted
 
 ROCQINCLUDES=$(foreach d, $(ROCQDIR), -R $(d) Vellvm) -R $(EXTRACTDIR) Extract
 ROCQEXEC="$(ROCQBIN)rocq" top -q -w none $(ROCQINCLUDES) -batch -load-vernac-source
-ROCQMAKEFILE="$(ROCQBIN)rocq" makefile
+ROCQMAKEFILE="$(ROCQBIN)rocq" makefile --rocq-package rocq-vellvm
 
 ######## The full vellvm executable
 VELLVM_EXE=_build/default/ml/main.exe
